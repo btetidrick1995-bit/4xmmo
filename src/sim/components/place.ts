@@ -1,7 +1,7 @@
 import { byId, create, each } from '../entities.ts';
 import type { With } from '../entities.ts';
 import type { Game } from '../game.ts';
-import { islandRadius, nearIsland, onLand } from '../islands.ts';
+import { distanceToNearestShoreline, onLand } from '../islands.ts';
 import type { Harbor } from '../islands.ts';
 import { addItem, createStorage, ITEMS, removeItem, storageStacks } from '../items.ts';
 import { def, KINDS } from '../kinds.ts';
@@ -215,13 +215,10 @@ export function goOverboard(c: Person, ship: Ship, harbors: Harbor[]): void {
   if (Math.abs(deck.y) < 0.3) {
     // Something to step onto on one side only (a pier, a beach)? Go that way.
     const dry = (s: number) => onLand(harbors, at(s).x, at(s).y);
-    const isl = nearIsland(ship.pos.x, ship.pos.y, 150);
     if (dry(1) !== dry(-1)) side = dry(1) ? 1 : -1;
-    else if (isl) {
-      const shoreGap = (s: number) => {
-        const p = at(s);
-        return Math.hypot(p.x - isl.x, p.y - isl.y) - islandRadius(isl, Math.atan2(p.y - isl.y, p.x - isl.x));
-      };
+    else if (distanceToNearestShoreline(ship.pos.x, ship.pos.y) < 150) {
+      // Near a shore, over the side that is nearer to it.
+      const shoreGap = (s: number) => distanceToNearestShoreline(at(s).x, at(s).y);
       side = shoreGap(-1) < shoreGap(1) ? -1 : 1;
     }
   }

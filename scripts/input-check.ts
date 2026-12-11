@@ -12,7 +12,7 @@ import { each } from '../src/sim/entities.ts';
 import { dropItems } from '../src/sim/components/stack.ts';
 import type { GameEvent, World } from '../src/sim/game.ts';
 import { placeGhost } from '../src/sim/components/building.ts';
-import { nearIsland } from '../src/sim/islands.ts';
+import { distanceToNearestShoreline } from '../src/sim/islands.ts';
 import { defaults } from '../src/state.ts';
 import type { State } from '../src/state.ts';
 import { TOAST_MS } from '../src/toasts.ts';
@@ -48,7 +48,7 @@ search: for (let r = 1; r < 8; r++)
   for (let cy = -r; cy <= r; cy++)
     for (let cx = -r; cx <= r; cx++) {
       const p = { x: (cx + 0.5) * 700, y: (cy + 0.5) * 700 };
-      if (!nearIsland(p.x, p.y, 450)) { SEA = p; break search; }
+      if (distanceToNearestShoreline(p.x, p.y) >= 450) { SEA = p; break search; }
     }
 const atHelm = (): State => client(soloGame(1, SEA));
 

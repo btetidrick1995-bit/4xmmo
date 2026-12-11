@@ -1,5 +1,5 @@
 import type { Game, World } from '../game.ts';
-import { HOME, islandRadius, nearIsland, nearLand } from '../islands.ts';
+import { directionAwayFromNearestLand, distanceToNearestShoreline, homePoint, nearLand } from '../islands.ts';
 import type { Harbor } from '../islands.ts';
 import { addItem, BULK_ITEMS } from '../items.ts';
 import { def, KINDS, kindDef } from '../kinds.ts';
@@ -107,9 +107,12 @@ export function avoidLand(ship: Ship, harbors: Harbor[], reach = Infinity): numb
   const fy = Math.sin(ship.heading);
   for (const d of [0, 60, 130]) {
     if (d > reach) break;
-    const isl = nearLand(harbors, ship.pos.x + fx * d, ship.pos.y + fy * d, 35);
-    if (!isl) continue;
-    const toStarboard = fx * (isl.y - ship.pos.y) - fy * (isl.x - ship.pos.x) > 0;
+    const x = ship.pos.x + fx * d;
+    const y = ship.pos.y + fy * d;
+    if (!nearLand(harbors, x, y, 35)) continue;
+    // Turn the way that leads away from the land there.
+    const away = directionAwayFromNearestLand(x, y);
+    const toStarboard = fy * away.x - fx * away.y > 0;
     return toStarboard ? -1 : 1;
   }
   return 0;
@@ -147,17 +150,16 @@ function pickEnemy(game: Game): KindId {
 /** An enemy arrives, under sail and laden: one of this kind, or of whichever kind comes up. */
 export function spawnEnemy(game: Game, kind: KindId = pickEnemy(game)): Ship {
   // In the water around the home island, wherever a player is, so the starting waters are never empty.
-  const isle = HOME.island;
   const others = ships(game);
-  let x = isle.x;
-  let y = isle.y;
+  let { x, y } = homePoint(0, 0);
   for (let i = 0; i < 20; i++) {
     const a = game.rng() * TAU;
-    const d = islandRadius(isle, a) + ENEMY_OFFSHORE_MIN + game.rng() * ENEMY_OFFSHORE_SPREAD;
-    x = isle.x + Math.cos(a) * d;
-    y = isle.y + Math.sin(a) * d;
+    const d = ENEMY_OFFSHORE_MIN + game.rng() * ENEMY_OFFSHORE_SPREAD;
+    const shore = homePoint(a, 1);
+    x = shore.x + Math.cos(a) * d;
+    y = shore.y + Math.sin(a) * d;
     const clear = others.every((o) => Math.hypot(o.pos.x - x, o.pos.y - y) > 80);
-    if (clear && !nearIsland(x, y, 80)) break;
+    if (clear && distanceToNearestShoreline(x, y) >= 80) break;
   }
   const s = createShip(game, kind, x, y);
   face(s, game.rng() * TAU - Math.PI);

@@ -3,7 +3,7 @@ import { create, each, remove } from '../entities.ts';
 import type { With } from '../entities.ts';
 import { hurtPlayer } from '../components/fighter.ts';
 import type { Game, World } from '../game.ts';
-import { HOME, islandRadius, nearIsland } from '../islands.ts';
+import { distanceToNearestShoreline, HOME, homePoint } from '../islands.ts';
 import { def, has, kindDef } from '../kinds.ts';
 import type { KindId } from '../kinds.ts';
 import type { WeaponDef } from '../kinds/weapons.ts';
@@ -77,15 +77,13 @@ export function creatures(world: World): Generator<CreatureEntity> {
 
 /** Where creatures live on the home island: crabs round the beach, boars in the interior, gulls over the shallows. */
 export function homeSpawns(): CreatureSpawn[] {
-  const isl = HOME.island;
   const rng = makeRng(7);
   const out: CreatureSpawn[] = [];
   const place = (kind: KindId, angle: number, f: number) => {
-    const r = islandRadius(isl, angle) * f;
-    out.push({ kind, x: isl.x + Math.cos(angle) * r, y: isl.y + Math.sin(angle) * r, respawn: 0 });
+    out.push({ kind, ...homePoint(angle, f), respawn: 0 });
   };
   // Keep the stretch of beach by the pier clear so a new player isn't jumped on arrival.
-  const pierAngle = Math.atan2(HOME.pier.y1 - isl.y, HOME.pier.x1 - isl.x);
+  const pierAngle = Math.atan2(HOME.pier.y1 - HOME.pier.y0, HOME.pier.x1 - HOME.pier.x0);
   for (let i = 0; i < 7; i++) {
     const a = pierAngle + 0.6 + ((TAU - 1.2) * (i + rng() * 0.6)) / 7;
     place('crab', a, 0.86 + rng() * 0.08);
@@ -125,7 +123,7 @@ function moveToward(e: CreatureEntity, tx: number, ty: number, speed: number, dt
   const nx = e.pos.x + (dx / d) * step;
   const ny = e.pos.y + (dy / d) * step;
   const body = def(e, 'body');
-  if (body.flies || nearIsland(nx, ny, -body.radius)) place(e.pos, nx, ny);
+  if (body.flies || distanceToNearestShoreline(nx, ny) < -body.radius) place(e.pos, nx, ny);
 }
 
 /** Who a creature has eyes for: the nearest person ashore within its leash, else the nearest ashore at all. */
@@ -283,7 +281,7 @@ export function separateCreatures(game: Game): void {
       const dy = a.pos.y - c.pos.y;
       const d = Math.hypot(dx, dy) || 1e-6;
       const min = ab.radius + 0.5;
-      if (d < min && nearIsland(c.pos.x + (dx / d) * min, c.pos.y + (dy / d) * min, -ab.radius)) {
+      if (d < min && distanceToNearestShoreline(c.pos.x + (dx / d) * min, c.pos.y + (dy / d) * min) < -ab.radius) {
         place(a.pos, c.pos.x + (dx / d) * min, c.pos.y + (dy / d) * min);
       }
     }

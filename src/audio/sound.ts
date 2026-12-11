@@ -1,7 +1,7 @@
 import type { GameEvent, Player } from '../sim/game.ts';
 import { ITEMS } from '../sim/items.ts';
 import { speed as speedOf } from '../sim/components/motion.ts';
-import { nearIsland } from '../sim/islands.ts';
+import { distanceToNearestShoreline } from '../sim/islands.ts';
 import { isAboard, isSwimming } from '../sim/components/place.ts';
 
 // Sound effects. Everything is made in code with Web Audio: short tones and
@@ -277,9 +277,10 @@ export class Sound {
     const c = me.person;
     const ashore = !isAboard(c) && !isSwimming(c);
     const speed = isAboard(c) ? speedOf(me.ship.motion) : 0;
-    const shore = nearIsland(c.pos.x, c.pos.y, 15) ? 1 : nearIsland(c.pos.x, c.pos.y, 70) ? 0.45 : 0;
+    const off = distanceToNearestShoreline(c.pos.x, c.pos.y);
+    const shore = off < 15 ? 1 : off < 70 ? 0.45 : 0;
     // Well inland the sea is only a murmur.
-    const inland = ashore && nearIsland(c.pos.x, c.pos.y, -35) ? 0.35 : 1;
+    const inland = ashore && off < -35 ? 0.35 : 1;
     const set = (g: GainNode, v: number) => g.gain.setTargetAtTime(v, ac.currentTime, 0.4);
     set(this.sea, 0.07 * inland);
     set(this.wash, Math.min(1, speed / 10) * 0.09);

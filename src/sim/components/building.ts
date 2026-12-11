@@ -1,7 +1,7 @@
 import { create, each, remove } from '../entities.ts';
 import type { With } from '../entities.ts';
 import type { Game, World } from '../game.ts';
-import { HOME, islandRadius, nearIsland, pierClosest } from '../islands.ts';
+import { directionAwayFromNearestLand, distanceToNearestShoreline, HOME, pierClosest } from '../islands.ts';
 import { addItem, createStorage, removeItem, storageStacks } from '../items.ts';
 import type { ItemId } from '../items.ts';
 import { kindDef } from '../kinds.ts';
@@ -151,7 +151,7 @@ function fits(world: World, kind: KindId, x: number, y: number): Placement {
     // Whole-metre grid.
     const p = { x: Math.round(x), y: Math.round(y), rot: 0 };
     const r = radiusOf(kind);
-    if (!nearIsland(p.x, p.y, -r - 0.7)) return { ok: false, reason: 'Must stand on dry land', ...p };
+    if (distanceToNearestShoreline(p.x, p.y) >= -r - 0.7) return { ok: false, reason: 'Must stand on dry land', ...p };
     for (const e of buildings(world)) {
       if (defOf(e.kind).site === 'land' && Math.hypot(e.pos.x - p.x, e.pos.y - p.y) < r + radiusOf(e.kind)) return { ok: false, reason: 'Something is already there', ...p };
     }
@@ -159,12 +159,11 @@ function fits(world: World, kind: KindId, x: number, y: number): Placement {
   }
 
   // A harbour snaps to the nearest shoreline and runs straight out to sea.
-  const island = nearIsland(x, y, SHORE_SNAP);
-  if (!island) return { ok: false, reason: 'Place it on a shoreline', x, y, rot: 0 };
-  const rot = Math.atan2(y - island.y, x - island.x);
-  const shore = islandRadius(island, rot);
-  if (Math.abs(Math.hypot(x - island.x, y - island.y) - shore) > SHORE_SNAP) return { ok: false, reason: 'Place it on a shoreline', x, y, rot };
-  const p = { x: island.x + Math.cos(rot) * shore, y: island.y + Math.sin(rot) * shore, rot };
+  const off = distanceToNearestShoreline(x, y);
+  if (off >= SHORE_SNAP || off < -SHORE_SNAP) return { ok: false, reason: 'Place it on a shoreline', x, y, rot: 0 };
+  const seaward = directionAwayFromNearestLand(x, y);
+  const rot = Math.atan2(seaward.y, seaward.x);
+  const p = { x: x - seaward.x * off, y: y - seaward.y * off, rot };
   const planned = [...buildings(world)].filter((e) => !e.building.built && defOf(e.kind).site === 'shore').map((e) => e.pos);
   const feet = [...world.harbors.map((h) => ({ x: h.pier.x0, y: h.pier.y0 })), ...planned];
   for (const f of feet) {
@@ -172,7 +171,7 @@ function fits(world: World, kind: KindId, x: number, y: number): Placement {
   }
   // The largest pier this could grow into must reach open water.
   for (const out of [40, 80, 110]) {
-    if (nearIsland(p.x + Math.cos(rot) * out, p.y + Math.sin(rot) * out, 15)) return { ok: false, reason: 'Not enough open water', ...p };
+    if (distanceToNearestShoreline(p.x + Math.cos(rot) * out, p.y + Math.sin(rot) * out) < 15) return { ok: false, reason: 'Not enough open water', ...p };
   }
   return { ok: true, reason: '', ...p };
 }

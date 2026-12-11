@@ -30,7 +30,7 @@ import { drive, speed } from '../src/sim/components/motion.ts';
 import { ARRIVE } from '../src/sim/orders/move.ts';
 import { ENEMY_KINDS } from '../src/sim/components/patrol.ts';
 import { orderSail, sail, stow, topSpeed } from '../src/sim/components/sails.ts';
-import { getHarbor, HOME, islandInCell, islandRadius, nearIsland, onLand } from '../src/sim/islands.ts';
+import { getHarbor, HOME, islandInCell, distanceToNearestShoreline, islandRadius, onLand } from '../src/sim/islands.ts';
 
 const STEP = 1 / 60;
 /** The harbours of a world where nothing has been built, for checks that sail a ship with no world round it. */
@@ -107,7 +107,7 @@ search: for (let r = 1; r < 8; r++)
   for (let cy = -r; cy <= r; cy++)
     for (let cx = -r; cx <= r; cx++) {
       const p = { x: (cx + 0.5) * 700, y: (cy + 0.5) * 700 };
-      if (!nearIsland(p.x, p.y, 450)) { SPAWN = p; break search; }
+      if (distanceToNearestShoreline(p.x, p.y) >= 450) { SPAWN = p; break search; }
     }
 let failures = 0;
 function check(name: string, ok: boolean, detail: string): void {
@@ -530,7 +530,7 @@ check('out of range falls short', far.hulk.health.hp === def(far.hulk, 'health')
   const boars = creaturesOf(g).filter((m) => m.kind === BOAR).length;
   const gulls = creaturesOf(g).filter((m) => m.kind === GULL).length;
   const nearest = Math.min(...creaturesOf(g).map((m) => Math.hypot(m.x - c0.pos.x, m.y - c0.pos.y)));
-  check('the home island is populated, with none on top of the player', crabs >= 5 && boars >= 3 && gulls >= 2 && creaturesOf(g).every((m) => !!m.kind.flies !== nearIsland(m.x, m.y, 0)) && nearest > 25, `${crabs} crabs, ${boars} boars, ${gulls} gulls off the beach, nearest ${nearest.toFixed(0)} m away`);
+  check('the home island is populated, with none on top of the player', crabs >= 5 && boars >= 3 && gulls >= 2 && creaturesOf(g).every((m) => !!m.kind.flies !== distanceToNearestShoreline(m.x, m.y) < 0) && nearest > 25, `${crabs} crabs, ${boars} boars, ${gulls} gulls off the beach, nearest ${nearest.toFixed(0)} m away`);
 
   // Left alone, they amble about near home and never bother a player who keeps away. Those on foot never leave dry land.
   let wet = 0, strayed = 0;
@@ -538,7 +538,7 @@ check('out of range falls short', far.hulk.health.hp === def(far.hulk, 'health')
     tick(g, { turn: 0 }, STEP);
     if (i % 30) continue;
     for (const m of creaturesOf(g)) {
-      if (!m.kind.flies && !nearIsland(m.x, m.y, 0)) wet++;
+      if (!m.kind.flies && distanceToNearestShoreline(m.x, m.y) >= 0) wet++;
       if (Math.hypot(m.x - m.homeX, m.y - m.homeY) > 8) strayed++;
     }
   }
@@ -860,8 +860,8 @@ check('out of range falls short', far.hulk.health.hp === def(far.hulk, 'health')
     // Run for the sea (due south, past the pier) and float there.
     let t = 0, wetCreature = 0;
     while (t < 40) {
-      tick(d.g, { turn: 0, moveX: 0.3, moveY: isSwimming(c) && nearIsland(c.pos.x, c.pos.y, 12) === null ? 0 : 1 }, STEP);
-      if (!nearIsland(d.m.x, d.m.y, 0)) wetCreature++;
+      tick(d.g, { turn: 0, moveX: 0.3, moveY: isSwimming(c) && distanceToNearestShoreline(c.pos.x, c.pos.y) >= 12 ? 0 : 1 }, STEP);
+      if (distanceToNearestShoreline(d.m.x, d.m.y) >= 0) wetCreature++;
       t += STEP;
     }
     check('creatures do not follow into the sea, and health comes back', isSwimming(c) && wetCreature === 0 && hurtTo < def(c, 'health').max && c.health.hp === def(c, 'health').max && d.m.state === 'idle', `hurt to ${hurtTo}, back to ${c.health.hp} after swimming off; boar went ${d.m.state}`);
@@ -1204,7 +1204,7 @@ check('out of range falls short', far.hulk.health.hp === def(far.hulk, 'health')
   const ship = g.player;
   const c = g.person;
   const berth = { x: ship.pos.x, y: ship.pos.y };
-  check('starts on the home beach, off the ship', !isAboard(c) && !isAtHelm(c) && !!nearIsland(c.pos.x, c.pos.y, 0), `${Math.hypot(c.pos.x - ship.pos.x, c.pos.y - ship.pos.y).toFixed(0)} m from the ship`);
+  check('starts on the home beach, off the ship', !isAboard(c) && !isAtHelm(c) && distanceToNearestShoreline(c.pos.x, c.pos.y) < 0, `${Math.hypot(c.pos.x - ship.pos.x, c.pos.y - ship.pos.y).toFixed(0)} m from the ship`);
 
   for (let i = 0; i < 20 / STEP; i++) tick(g, { turn: 0 }, STEP);
   const drift = Math.hypot(ship.pos.x - berth.x, ship.pos.y - berth.y);
@@ -1217,7 +1217,7 @@ check('out of range falls short', far.hulk.health.hp === def(far.hulk, 'health')
     if (isSwimming(c)) wet++;
     t += STEP;
   }
-  const onPier = !nearIsland(c.pos.x, c.pos.y, 0) && onLand(g.harbors, c.pos.x, c.pos.y);
+  const onPier = distanceToNearestShoreline(c.pos.x, c.pos.y) >= 0 && onLand(g.harbors, c.pos.x, c.pos.y);
   check('can walk down the pier without getting wet', wet === 0 && t < 30, `reached boarding range in ${t.toFixed(1)} s`);
   const boarded = interact(g, g.local);
   check('boards from the pier and takes the helm', onPier && boarded === 'board' && isAtHelm(c), `action ${boarded}`);

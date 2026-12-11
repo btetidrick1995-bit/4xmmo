@@ -1,7 +1,7 @@
 import { create, each, remove } from '../entities.ts';
 import { ownerOf } from '../game.ts';
 import type { Game } from '../game.ts';
-import { nearIsland } from '../islands.ts';
+import { distanceToNearestShoreline } from '../islands.ts';
 import { def } from '../kinds.ts';
 import { older, spent } from './flight.ts';
 import { shift } from './pos.ts';
@@ -38,7 +38,7 @@ export function stepCannonballs(game: Game, dt: number): void {
       game.events.push({ type: 'hit', x, y });
       const from = ships(game).find((o) => o.id === e.cannonball.from);
       damageShip(game, struck, def(e, 'cannonball').damage, from ? ownerOf(game, from) : null);
-    } else if (nearIsland(x, y, 0)) game.events.push({ type: 'thud', x, y });
+    } else if (distanceToNearestShoreline(x, y) < 0) game.events.push({ type: 'thud', x, y });
     else if (spent(e.flight)) game.events.push({ type: 'splash', x, y });
     else continue;
     remove(e);

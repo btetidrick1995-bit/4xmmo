@@ -56,20 +56,57 @@ export function islandRadius(isl: Island, angle: number): number {
   return isl.r * f;
 }
 
-/** The island whose shore is within `margin` metres of a point, if any. */
-export function nearIsland(x: number, y: number, margin: number): Island | null {
+// What the rest of the game may ask about land. Nothing outside this file and the drawing of
+// terrain knows that an island is a middle and a radius; everything else asks these two.
+
+/** How far out to sea a point is from this island's shore, in metres. Negative on the island. */
+function offShore(isl: Island, x: number, y: number): number {
+  const dx = x - isl.x;
+  const dy = y - isl.y;
+  return Math.hypot(dx, dy) - islandRadius(isl, Math.atan2(dy, dx));
+}
+
+/** The island whose shore is nearest a point. None if there is no island in the cells round it. */
+function nearestIsland(x: number, y: number): Island | null {
   const cx = Math.floor(x / CELL);
   const cy = Math.floor(y / CELL);
+  let nearest: Island | null = null;
+  let least = Infinity;
   for (let iy = cy - 1; iy <= cy + 1; iy++) {
     for (let ix = cx - 1; ix <= cx + 1; ix++) {
       const isl = islandInCell(ix, iy);
       if (!isl) continue;
-      const dx = x - isl.x;
-      const dy = y - isl.y;
-      if (Math.hypot(dx, dy) < islandRadius(isl, Math.atan2(dy, dx)) + margin) return isl;
+      const d = offShore(isl, x, y);
+      if (d < least) {
+        least = d;
+        nearest = isl;
+      }
     }
   }
-  return null;
+  return nearest;
+}
+
+/**
+ * How far a point is from the nearest shoreline, in metres: more than nothing at sea, less
+ * than nothing on land. Infinity where there is no land anywhere near.
+ */
+export function distanceToNearestShoreline(x: number, y: number): number {
+  const isl = nearestIsland(x, y);
+  return isl ? offShore(isl, x, y) : Infinity;
+}
+
+/**
+ * Which way to go from a point to get further from the nearest land, or further out of it:
+ * a vector one metre long, along which distanceToNearestShoreline grows fastest. On a
+ * shoreline it points straight out to sea. Nothing, (0, 0), where there is no land anywhere near.
+ */
+export function directionAwayFromNearestLand(x: number, y: number): { x: number; y: number } {
+  const isl = nearestIsland(x, y);
+  if (!isl) return { x: 0, y: 0 };
+  const dx = x - isl.x;
+  const dy = y - isl.y;
+  const d = Math.hypot(dx, dy) || 1e-6;
+  return { x: dx / d, y: dy / d };
 }
 
 // --- Piers ---------------------------------------------------------------------
@@ -82,8 +119,6 @@ export interface Pier {
   x1: number;
   y1: number;
   width: number;
-  /** The island it is built on. */
-  island: Island;
 }
 
 /** One slot in a harbour: a stretch of pier edge a ship can lie alongside. */
@@ -130,22 +165,21 @@ export const HARBOR_TIERS: Record<HarborTier, { length: number; berths: [number,
   large: { length: 80, berths: [[29, 1, 30], [24, -1, 22], [63, 1, 30], [50, -1, 22]] },
 };
 
-/** Lay out a harbour whose pier leaves an island's shore at `angle` (as seen from the island's centre). */
-export function layoutHarbor(id: number, name: string, island: Island, angle: number, tier: HarborTier): Harbor {
+/** Lay out a harbour whose pier leaves the shore at a point on it and runs out the way `angle` points. */
+export function layoutHarbor(id: number, name: string, x: number, y: number, angle: number, tier: HarborTier): Harbor {
   const dx = Math.cos(angle);
   const dy = Math.sin(angle);
-  const shore = islandRadius(island, angle);
-  // A point `out` metres from the island centre along the pier, `side` metres to its left looking out to sea.
+  // A point `out` metres from the shore along the pier, `side` metres to its left looking out to sea.
   const at = (out: number, side = 0) => ({
-    x: island.x + dx * out + dy * side,
-    y: island.y + dy * out - dx * side,
+    x: x + dx * out + dy * side,
+    y: y + dy * out - dx * side,
   });
   const width = 4;
-  const start = at(shore - 8);
-  const end = at(shore + HARBOR_TIERS[tier].length);
-  const pier: Pier = { x0: start.x, y0: start.y, x1: end.x, y1: end.y, width, island };
+  const start = at(-8);
+  const end = at(HARBOR_TIERS[tier].length);
+  const pier: Pier = { x0: start.x, y0: start.y, x1: end.x, y1: end.y, width };
   const berths = HARBOR_TIERS[tier].berths.map(([out, side, maxLength]): Berth => ({
-    ...at(shore + out, (side * width) / 2),
+    ...at(out, (side * width) / 2),
     nx: dy * side,
     ny: -dx * side,
     heading: angle, // bows point out to sea
@@ -154,12 +188,23 @@ export function layoutHarbor(id: number, name: string, island: Island, angle: nu
   return { id, name, pier, berths };
 }
 
+/**
+ * A point on or off the home island: in this direction from its middle, and this part of the
+ * way to the shore. 0 is the middle, 1 the shoreline, and more than 1 is out at sea.
+ */
+export function homePoint(angle: number, part: number): { x: number; y: number } {
+  const island = islandInCell(0, 0)!;
+  const r = islandRadius(island, angle) * part;
+  return { x: island.x + Math.cos(angle) * r, y: island.y + Math.sin(angle) * r };
+}
+
 /** Where a new game starts: the home island, its harbour and where the player stands. */
 function makeHome() {
   const island = islandInCell(0, 0)!;
   const angle = Math.PI / 2; // the pier runs due south off the beach
-  const harbor = layoutHarbor(0, 'Home Harbour', island, angle, 'large');
   const shore = islandRadius(island, angle);
+  const foot = homePoint(angle, 1);
+  const harbor = layoutHarbor(0, 'Home Harbour', foot.x, foot.y, angle, 'large');
   return {
     island,
     pier: harbor.pier,
@@ -180,18 +225,14 @@ export function getHarbor(harbors: Harbor[], id: number): Harbor | undefined {
 
 /** Can a person stand here? Islands and piers count. */
 export function onLand(harbors: Harbor[], x: number, y: number): boolean {
-  if (nearIsland(x, y, 0)) return true;
+  if (distanceToNearestShoreline(x, y) < 0) return true;
   for (const { pier } of harbors) if (pierClosest(pier, x, y).d <= pier.width / 2) return true;
   return false;
 }
 
-/**
- * Like nearIsland, but piers count too. Returns the island to steer away from
- * (for a pier, the island it is built on).
- */
-export function nearLand(harbors: Harbor[], x: number, y: number, margin: number): Island | null {
-  const isl = nearIsland(x, y, margin);
-  if (isl) return isl;
-  for (const { pier } of harbors) if (pierClosest(pier, x, y).d <= pier.width / 2 + margin) return pier.island;
-  return null;
+/** Is there an island or a pier within `margin` metres of a point? */
+export function nearLand(harbors: Harbor[], x: number, y: number, margin: number): boolean {
+  if (distanceToNearestShoreline(x, y) < margin) return true;
+  for (const { pier } of harbors) if (pierClosest(pier, x, y).d <= pier.width / 2 + margin) return true;
+  return false;
 }

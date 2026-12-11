@@ -40,8 +40,8 @@ What "better" means here, as for the rules as a whole: easier to extend and easi
 ```ts
 /** How far this point is from the nearest shoreline, in metres. Negative on land. */
 distanceToNearestShoreline(x, y): number
-/** The direction from this point straight away from the nearest land, as a unit vector. */
-directionToNearestShoreline(x, y): { x: number; y: number }
+/** Which way to go from this point to get further from the nearest land, or further out of it: a vector one metre long. */
+directionAwayFromNearestLand(x, y): { x: number; y: number }
 ```
 
 Everything that asks about land today can be written with these two:
@@ -57,7 +57,7 @@ Everything that asks about land today can be written with these two:
 | a creature kept on land | distance `<= -radius` |
 | sound of surf (`sound.ts`) | the distance itself |
 
-The names say what is measured. `shore(x, y)` was proposed first and turned down as ambiguous.
+The names say what is measured. `shore(x, y)` was proposed first and turned down as ambiguous. The second was first called `directionToNearestShoreline`, which was wrong at sea: there the vector points away from the shoreline, not to it. It is the way the distance grows, on land and at sea alike, so a ship pushed along it leaves the land whichever side of the line she is on.
 
 ### Land is made of shapes
 
@@ -81,7 +81,7 @@ Obstacles answer the same two questions as terrain:
 
 ```ts
 distanceToNearestObstacle(world, x, y, mover): number
-directionToNearestObstacle(world, x, y, mover): { x: number; y: number }
+directionAwayFromNearestObstacle(world, x, y, mover): { x: number; y: number }
 ```
 
 `mover` is who is asking, because the answer differs: a pier stops a ship and carries a person. How that is said in a kind's data is not settled (see "Open questions").
@@ -123,9 +123,9 @@ Not in this plan. Orders still sail and walk in a straight line. When routes are
 
 ## The changes, in order
 
-Each is one change: made, checked, reported, and then the next is asked for. Play should be the same after each of the first two.
+Each is one change: made, checked, reported, and then the next is asked for. Play should be the same after each of the first two. Change 1 is done.
 
-1. **The shoreline questions, answered by today's islands.** `distanceToNearestShoreline` and `directionToNearestShoreline` in `src/sim/islands.ts`, and every caller in `src/sim` and `src/audio` moved onto them: `hull.ts`, `patrol.ts`, `place.ts`, `building.ts`, `pier.ts`, `creature.ts`, `cannonball.ts`, `burst.ts`, `orders/move.ts`, `orders/gather.ts`, `sound.ts`. After it, only `islands.ts` and `render/draw/terrain.ts` know an island is a centre and a radius.
+1. **The shoreline questions, answered by today's islands.** Done. `distanceToNearestShoreline` and `directionAwayFromNearestLand` in `src/sim/islands.ts`, and every caller in `src/sim` and `src/audio` moved onto them: `hull.ts`, `patrol.ts`, `place.ts`, `building.ts`, `pier.ts`, `creature.ts`, `cannonball.ts`, `burst.ts`, `orders/move.ts`, `orders/gather.ts`, `sound.ts`. Only `islands.ts` and `render/draw/terrain.ts` now know an island is a centre and a radius. `layoutHarbor` takes the point where the pier leaves the shore, and a pier no longer names its island. `homePoint(angle, part)` gives a place on the home island for the things that are set out round it, until the home island is a piece that says where they go. A step of the world with 20 players went from about 0.19 ms to about 0.23 ms.
 2. **Shapes.** The shape kinds and their distance functions, with today's wobbly island as the first. Land is a list of shapes.
 3. **Adding and cutting.** A home island with a bay, as the first piece made by hand.
 4. **Drawing from the traced coast.** `terrain.ts` stops knowing about circles.

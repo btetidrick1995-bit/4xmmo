@@ -1,7 +1,7 @@
 import { create, each } from '../entities.ts';
 import type { With } from '../entities.ts';
 import type { Game, Player, World } from '../game.ts';
-import { CELL, islandInCell, islandRadius, pierClosest } from '../islands.ts';
+import { directionAwayFromNearestLand, distanceToNearestShoreline, pierClosest } from '../islands.ts';
 import type { Harbor } from '../islands.ts';
 import { createStorage } from '../items.ts';
 import { def, kindDef } from '../kinds.ts';
@@ -147,25 +147,18 @@ export function stepGrounding(world: World, dt: number): void {
 export function collideShip(s: Ship, harbors: Harbor[], dt: number): void {
   const { length, beam } = def(s, 'hull');
   s.hull.aground = false;
-  const cx = Math.floor(s.pos.x / CELL);
-  const cy = Math.floor(s.pos.y / CELL);
   const fx = Math.cos(s.heading);
   const fy = Math.sin(s.heading);
 
-  for (let iy = cy - 1; iy <= cy + 1; iy++) {
-    for (let ix = cx - 1; ix <= cx + 1; ix++) {
-      const isl = islandInCell(ix, iy);
-      if (!isl) continue;
-      // Test bow, midships and stern.
-      for (let p = -1; p <= 1; p++) {
-        const off = p * length * 0.4;
-        const dx = s.pos.x + fx * off - isl.x;
-        const dy = s.pos.y + fy * off - isl.y;
-        const d = Math.hypot(dx, dy) || 1e-6;
-        const shore = islandRadius(isl, Math.atan2(dy, dx)) + beam * 0.4;
-        if (d < shore) ground(s, dx / d, dy / d, shore - d, dt);
-      }
-    }
+  // Test bow, midships and stern against the shore.
+  for (let p = -1; p <= 1; p++) {
+    const off = p * length * 0.4;
+    const px = s.pos.x + fx * off;
+    const py = s.pos.y + fy * off;
+    const depth = beam * 0.4 - distanceToNearestShoreline(px, py);
+    if (depth <= 0) continue;
+    const out = directionAwayFromNearestLand(px, py);
+    ground(s, out.x, out.y, depth, dt);
   }
 
   // Piers: same three-point test against the walkway.

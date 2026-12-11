@@ -1,5 +1,5 @@
 import type { Entity, With } from '../entities.ts';
-import { HOME, layoutHarbor, nearIsland } from '../islands.ts';
+import { distanceToNearestShoreline, HOME, layoutHarbor } from '../islands.ts';
 import type { Harbor, HarborTier } from '../islands.ts';
 import { kindDef } from '../kinds.ts';
 import type { KindId } from '../kinds.ts';
@@ -17,9 +17,9 @@ export interface PierDef {
 export function harborAt(kind: KindId, x: number, y: number, rot: number, id = -1, name = ''): Harbor | null {
   const tier = kindDef(kind).pier?.tier;
   if (!tier) return null;
-  const island = nearIsland(x - Math.cos(rot) * 4, y - Math.sin(rot) * 4, 0);
-  if (!island) return null;
-  return layoutHarbor(id, name, island, rot, tier);
+  // Its foot has to be on a shore: there is land a little way back from it.
+  if (distanceToNearestShoreline(x - Math.cos(rot) * 4, y - Math.sin(rot) * 4) >= 0) return null;
+  return layoutHarbor(id, name, x, y, rot, tier);
 }
 
 /** The harbour a building is, or would be once built (or once improved into another kind). */
