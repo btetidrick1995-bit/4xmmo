@@ -1861,4 +1861,57 @@ check('every kind is well formed', checkKinds().length === 0, checkKinds().join(
   check('an admin is put where they ask, on foot or with the ship they steer, and nobody else is', refused && walked && swam && moored && sailed && notAshore, `not an admin, stayed: ${refused}; inland on foot: ${walked}; in the bay, swimming: ${swam}; at the helm, ship and all, cast off: ${sailed}; the ship not put on land: ${notAshore}`);
 }
 
+// A tree is felled and a rock broken by swinging at it; each gives what it is made of, and comes back.
+{
+  const g = soloGame();
+  g.maxEnemies = 0; g.ships = [g.player];
+  for (const m of creatures(g)) remove(m);
+  g.creatureSpawns.length = 0;
+  tick(g, { turn: 0 }, STEP);
+  const c = g.person;
+  const standing = (kind: string) => g.entities.filter((e) => e.kind === kind && !e.removed) as (Entity & { pos: { x: number; y: number }; health: { hp: number } })[];
+  const nearest = (kind: string) => standing(kind).reduce((a, b) => (Math.hypot(a.pos.x - HOME.spawn.x, a.pos.y - HOME.spawn.y) < Math.hypot(b.pos.x - HOME.spawn.x, b.pos.y - HOME.spawn.y) ? a : b));
+  const tree = nearest('tree');
+  const rock = nearest('rock');
+  const events = (type: string) => g.events.filter((e) => e.type === type).length;
+  /** Stand just south of something, facing it, and swing until it is gone or `most` swings have been made. */
+  const swingAt = (e: { pos: { x: number; y: number }; removed?: true }, most: number) => {
+    putAshore(c, e.pos.x, e.pos.y + kindDef((e as Entity).kind).footprint!.size[0] / 2 + PERSON_RADIUS + 0.1, -Math.PI / 2);
+    const before = events('swing');
+    for (let i = 0; i < 30 / STEP && !e.removed && events('swing') - before < most; i++) tick(g, { turn: 0, attack: true, aim: -Math.PI / 2 }, STEP);
+    for (let i = 0; i < 1 / STEP; i++) tick(g, { turn: 0 }, STEP);
+    return events('swing') - before;
+  };
+  const stacksOf = (item: string) => [...each(g, 'pos', 'stack')].filter((e) => e.stack.item === item).reduce((n, e) => n + e.stack.qty, 0);
+
+  // Each blow tells, and the last brings it down.
+  const whole = kindDef('tree').health!.max;
+  swingAt(tree, 1);
+  const bitten = tree.health.hp < whole && tree.health.hp > 0 && events('chop') === 1;
+  const seen = inspect(g, { kind: 'nature', id: tree.id }, g.local)!;
+  const told = seen.info.lines.some((l) => l.t === 'text' && l.left === 'Timber' && l.right === '4') && seen.info.lines.some((l) => l.t === 'bar' && l.frac < 1);
+  const blows = 1 + swingAt(tree, 10);
+  // With no store near, what it gave lies where it stood.
+  const felled = tree.removed === true && blows === 3 && events('felled') === 1 && stacksOf('timber') === 4 && distanceToNearestObstacle(g, tree.pos.x, tree.pos.y, 'ground') > 0;
+  check('a tree is felled with three blows and gives timber, which lies where it stood if no store is near', bitten && told && felled, `one blow leaves it on ${whole - 34} of ${whole}: ${bitten}; its details say what is to be had: ${told}; down in ${blows} blows; ${stacksOf('timber')} timber lying there; out of the way: ${distanceToNearestObstacle(g, tree.pos.x, tree.pos.y, 'ground') > 0}`);
+
+  // With a storehouse whose area covers the spot, what is got goes straight into it.
+  const house = placeGhost(g, 'storehouse', Math.round(HOME.spawn.x), Math.round(HOME.spawn.y) - 30)!;
+  for (let i = 0; i < 20 / STEP && !house.built; i++) tick(g, { turn: 0 }, STEP);
+  const rockBlows = swingAt(rock, 10);
+  check('a rock is broken with five blows, and its stone goes into a storehouse that serves the spot', house.built && rock.removed === true && rockBlows === 5 && house.storage?.items.stone === 3 && stacksOf('stone') === 0, `broken in ${rockBlows} blows; the storehouse holds ${house.storage?.items.stone} stone, and ${stacksOf('stone')} lies loose`);
+
+  // Each comes back where it stood when its time is up, the sooner felled the sooner back.
+  const queue = g.regrowth.map((r) => `${r.kind} at ${r.at.toFixed(0)}`);
+  const ordered = g.regrowth.length === 2 && g.regrowth[0].kind === 'tree' && g.regrowth[0].at < g.regrowth[1].at;
+  const trees = standing('tree').length;
+  putAshore(c, HOME.spawn.x, HOME.spawn.y, 0);
+  const wait = g.regrowth[0].at - g.time;
+  for (let i = 0; i < (wait - 1) / STEP; i++) stepGame(g, STEP);
+  const notYet = standing('tree').length === trees;
+  for (let i = 0; i < 2 / STEP; i++) stepGame(g, STEP);
+  const back = standing('tree').find((e) => e.pos.x === tree.pos.x && e.pos.y === tree.pos.y);
+  check('what was felled comes back where it stood after its time, whole, and is in the way again', ordered && notYet && !!back && back.id !== tree.id && back.health.hp === kindDef('tree').health!.max && g.regrowth.length === 1 && distanceToNearestObstacle(g, tree.pos.x, tree.pos.y, 'ground') < 0, `waiting: ${queue.join(', ')}; a second before its time, back: ${!notYet}; a second after: ${!!back}; ${g.regrowth.length} still waiting`);
+}
+
 process.exit(failures ? 1 : 0);

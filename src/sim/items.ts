@@ -7,7 +7,7 @@ import type { WeaponDef } from './kinds/weapons.ts';
 // simply does not fit in a pack.
 
 export type ItemId =
-  | 'timber' | 'iron' | 'sailcloth' | 'gunpowder' | 'rum'
+  | 'timber' | 'iron' | 'stone' | 'sailcloth' | 'gunpowder' | 'rum'
   | 'cutlass' | 'mace' | 'pistol' | 'musket' | 'blunderbuss' | 'bow'
   | 'grenade'
   | 'crabmeat' | 'shell' | 'hide' | 'tusk' | 'feather';
@@ -34,6 +34,7 @@ const SMALL = 1;
 export const ITEMS: Record<ItemId, ItemDef> = {
   timber: { id: 'timber', name: 'Timber', volume: CRATE, color: '176, 128, 78', bulk: true },
   iron: { id: 'iron', name: 'Iron', volume: CRATE, color: '128, 138, 150', bulk: true },
+  stone: { id: 'stone', name: 'Stone', volume: CRATE, color: '150, 148, 140', bulk: true },
   sailcloth: { id: 'sailcloth', name: 'Sailcloth', volume: CRATE, color: '236, 226, 200', bulk: true },
   gunpowder: { id: 'gunpowder', name: 'Gunpowder', volume: CRATE, color: '72, 72, 80', bulk: true },
   rum: { id: 'rum', name: 'Rum', volume: CRATE, color: '176, 84, 52', bulk: true },

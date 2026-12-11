@@ -28,6 +28,8 @@ import type { Ship } from './components/hull.ts';
 import { berthPose, berthTaken, castOff, dockCheck, moor, stepMoorings } from './components/mooring.ts';
 import type { DockRefusal } from './components/mooring.ts';
 import { stepChunks } from './chunks.ts';
+import { stepRegrowth } from './components/resource.ts';
+import type { Regrowth } from './components/resource.ts';
 import { nearLand, stepFootprints } from './components/footprint.ts';
 import type { Obstacles } from './components/footprint.ts';
 import { drive } from './components/motion.ts';
@@ -62,6 +64,9 @@ type Happening =
   | { type: 'supplied'; item: ItemId; x: number; y: number }
   | { type: 'built'; name: string; x: number; y: number }
   | { type: 'demolished'; name: string; x: number; y: number }
+  /** A tool bites into a tree or a rock, and one is spent and comes down. */
+  | { type: 'chop'; x: number; y: number }
+  | { type: 'felled'; x: number; y: number }
   | { type: 'pickup'; item: ItemId; qty: number; into: 'hold' | 'pack' }
   | { type: 'no-room'; item: ItemId; into: 'hold' | 'pack' };
 
@@ -116,6 +121,8 @@ export interface Game extends World {
   workTimers: Map<number, number>;
   /** The chunks whose trees and rocks have been put into the world (see chunks.ts). */
   chunks: Set<string>;
+  /** What has been felled or broken and is waiting to come back, soonest first (see resource.ts). */
+  regrowth: Regrowth[];
   /** Where creatures live, and how long until each empty one is filled again. */
   creatureSpawns: CreatureSpawn[];
 }
@@ -147,6 +154,7 @@ export function createWorld(seed = 1): Game {
     harbors: harborsOf([]),
     workTimers: new Map(),
     chunks: new Set(),
+    regrowth: [],
     creatureSpawns: homeSpawns(),
   };
   createHomeBuilding(game);
@@ -356,6 +364,7 @@ function removeSunk(game: Game): void {
 export function stepGame(game: Game, dt: number): void {
   applyCommands(game);
   stepChunks(game);
+  stepRegrowth(game);
   stepFootprints(game);
 
   // Decide: everything that acts is given its intent, by whoever is in charge of it.

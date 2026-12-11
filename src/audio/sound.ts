@@ -139,6 +139,7 @@ const EVENT_SOUND: Record<GameEvent['type'], SoundId> = {
   swing: 'swing', 'creature-hit': 'punch', 'creature-die': 'creatureDie', 'player-hit': 'hurt', 'player-die': 'death',
   docked: 'docked', 'cast-off': 'castOff', 'dock-refused': 'refused',
   supplied: 'hammer', built: 'built', demolished: 'demolished',
+  chop: 'thud', felled: 'demolished',
   pickup: 'pickup', 'no-room': 'noRoom',
 };
 

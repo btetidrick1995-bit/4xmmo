@@ -259,8 +259,10 @@ export async function startServer(port: number, store: Store, onCrash: () => voi
       for (const e of game.events) for (const s of sessions.values()) if (e.to === undefined || e.to === s.player.id) s.events.push(e);
       game.events.length = 0;
       if (tick % every === 0) {
-        // What stands is sent again when a building changes in any way, or when there is more or less standing.
-        const standing = JSON.stringify([...buildings(game)]) + game.entities.filter(stands).length;
+        // What stands is sent again when a building changes in any way, when there is more or less standing, or when a tree or rock has been worked.
+        let worked = 0;
+        for (const e of game.entities) if (stands(e) && !e.building && e.health) worked += e.health.hp;
+        const standing = JSON.stringify([...buildings(game)]) + game.entities.filter(stands).length + '/' + worked;
         for (const s of sessions.values()) {
           send(s.ws, encode(game, s.player, tick, s.ack, s.events, standing !== s.standing));
           s.standing = standing;

@@ -15,6 +15,7 @@ import { heal, hurt, mend } from './health.ts';
 import { IDLE } from './intent.ts';
 import { push } from './motion.ts';
 import { isAboard, isSwimming, putAshore } from './place.ts';
+import { work } from './resource.ts';
 import type { Person } from './place.ts';
 import { spill } from './stack.ts';
 
@@ -117,6 +118,8 @@ function swing(game: Game, c: Person, aim?: number): void {
     if (Math.abs(wrapAngle(Math.atan2(dy, dx) - c.heading)) > weapon.arc) continue;
     strike(game, m, weapon, dx, dy);
   }
+  // The same swing lands on whatever tree or rock is in front of them.
+  work(game, c);
 }
 
 /** Is the person somewhere they can fight? Not aboard, and not swimming. */

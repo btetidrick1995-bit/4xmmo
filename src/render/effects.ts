@@ -79,6 +79,12 @@ export class Effects {
         this.burst(e.x, e.y, 9, [5, 14], { life: 0.6, r0: 0.3, r1: 0.12, color: '70, 55, 40', drag: 3 });
         this.burst(e.x, e.y, 4, [0.5, 2], { life: 1.6, r0: 0.8, r1: 2.6, color: '70, 60, 55', alpha: 0.45, drag: 2 });
         break;
+      case 'chop':
+        this.burst(e.x, e.y, 4, [2, 6], { life: 0.4, r0: 0.16, r1: 0.06, color: '205, 180, 130', drag: 4 });
+        break;
+      case 'felled':
+        this.burst(e.x, e.y, 9, [2, 7], { life: 0.9, r0: 0.5, r1: 1.6, color: '205, 190, 150', alpha: 0.6, drag: 3 });
+        break;
       case 'thud':
         this.burst(e.x, e.y, 4, [2, 7], { life: 0.9, r0: 0.8, r1: 2.6, color: '215, 195, 140', alpha: 0.7, drag: 3 });
         break;
