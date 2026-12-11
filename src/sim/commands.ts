@@ -38,7 +38,7 @@ export type Command =
   /** Move items between an open container and whatever it trades with: `in` puts them into the container. */
   | { c: 'transfer'; building: number; item: ItemId; qty: number; dir: 'in' | 'out' };
 
-const REF_KINDS = ['creature', 'drop', 'ship', 'building'];
+const REF_KINDS = ['creature', 'drop', 'ship', 'building', 'nature'];
 const num = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
 
 /**

@@ -20,6 +20,7 @@ import { nearContainer } from './components/storage.ts';
 import type { Container } from './components/storage.ts';
 import { sources, supplier } from './components/supply.ts';
 import type { KindId } from './kinds.ts';
+import type { Layer } from './components/footprint.ts';
 import { getHarbor, HARBOR_TIERS, pierClosest } from './islands.ts';
 import { isAboard } from './components/place.ts';
 
@@ -31,7 +32,7 @@ import { isAboard } from './components/place.ts';
 // Descriptions and actions are plain data, and an action is carried out by
 // `act(game, ref, id)`, so a server can answer the same three questions.
 
-export type EntityKind = 'creature' | 'drop' | 'ship' | 'building';
+export type EntityKind = 'creature' | 'drop' | 'ship' | 'building' | 'nature';
 
 /** A selection: which thing, by kind and id. Never a live object. */
 export interface Ref {
@@ -141,6 +142,31 @@ const drop: Inspectable<With<'pos' | 'stack'>> = {
         { t: 'text', left: 'Quantity', right: String(d.stack.qty) },
         { t: 'text', left: 'Space each', right: String(def.volume) },
         { t: 'text', left: def.bulk ? 'Too big to carry: sail over it to collect' : 'Walk, swim or sail over it to collect', tone: 'dim' },
+      ],
+    };
+  },
+  actions: () => [],
+  act: () => ({}),
+};
+
+// --- Trees and rocks ----------------------------------------------------------------------
+
+/** What each layer is called when saying what something is in the way of. */
+const STOPS: Record<Layer, string> = { ground: 'whoever walks', water: 'ships', shot: 'what is fired or thrown' };
+
+/** What stands on the land of its own accord: whatever takes up ground and was not built. */
+const nature: Inspectable<With<'pos'>> = {
+  all: (world) => [...each(world, 'pos')].filter((e) => kindDef(e.kind).footprint && !e.building),
+  hit: (_g, e, x, y, slop) => Math.hypot(e.pos.x - x, e.pos.y - y) < componentDef(e, 'footprint').radius + slop,
+  bounds: (_g, e) => ({ x: e.pos.x, y: e.pos.y, r: componentDef(e, 'footprint').radius + 0.4 }),
+  describe: (_g, e) => {
+    const { size, blocks } = componentDef(e, 'footprint');
+    return {
+      title: kindDef(e.kind).name,
+      lines: [
+        { t: 'text', left: 'Part of the land', tone: 'dim' },
+        { t: 'text', left: 'Across', right: `${size[0].toFixed(1)} m` },
+        { t: 'text', left: `In the way of ${blocks.map((layer) => STOPS[layer]).join(', and of ')}`, tone: 'dim' },
       ],
     };
   },
@@ -325,6 +351,7 @@ const KINDS: [EntityKind, Inspectable<{ id: number }>][] = [
   ['drop', drop as unknown as Inspectable<{ id: number }>],
   ['ship', ship as unknown as Inspectable<{ id: number }>],
   ['building', building as unknown as Inspectable<{ id: number }>],
+  ['nature', nature as unknown as Inspectable<{ id: number }>],
 ];
 const BY_KIND = new Map(KINDS);
 

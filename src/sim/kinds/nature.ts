@@ -8,11 +8,12 @@ export const NATURE = {
   tree: {
     name: 'Tree',
     family: 'tree',
-    footprint: { size: [1.2, 1.2], round: true, radius: 1.6, blocks: ['ground', 'shot'] },
+    // Its radius is that of its leaves at their least, so a click anywhere on them picks it.
+    footprint: { size: [1.2, 1.2], round: true, radius: 2.6, blocks: ['ground', 'shot'] },
   },
   rock: {
     name: 'Rock',
     family: 'rock',
-    footprint: { size: [2.6, 2.6], round: true, radius: 2.3, blocks: ['ground', 'shot'] },
+    footprint: { size: [2.6, 2.6], round: true, radius: 1.6, blocks: ['ground', 'shot'] },
   },
 } satisfies Record<string, KindDef>;

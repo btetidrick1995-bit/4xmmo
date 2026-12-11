@@ -1816,6 +1816,13 @@ check('every kind is well formed', checkKinds().length === 0, checkKinds().join(
   const beside = checkPlacement(g, 'chest', Math.round(HOME.spawn.x), Math.round(HOME.spawn.y) - 20);
   check('a tree turns aside someone walking into it, and nothing can be built on a rock', gap >= trunk + PERSON_RADIUS - 1e-6 && gap < trunk + PERSON_RADIUS + 0.01 && c.pos.y < tree.pos.y - 1 && !onRock.ok && beside.ok, `never nearer than ${gap.toFixed(2)} m to its middle, and ended ${(tree.pos.y - c.pos.y).toFixed(1)} m past it; a chest on a rock: "${onRock.reason}"`);
 
+  // Each can be picked and looked at, as a building can, though there is nothing yet to do to one.
+  const picked = pickAt(g, tree.pos.x + 0.4, tree.pos.y);
+  const looked = picked && inspect(g, picked, g.local);
+  const rockSeen = inspect(g, { kind: 'nature', id: rock.id }, g.local);
+  applyCommand(g, g.local, { c: 'act', ref: { kind: 'nature', id: tree.id }, id: 'fell' });
+  check('a tree or a rock can be picked and looked at', picked?.kind === 'nature' && picked.id === tree.id && looked?.info.title === 'Tree' && looked.actions.length === 0 && rockSeen?.info.title === 'Rock' && Math.abs(rockSeen.info.x - rock.pos.x) < 1e-9 && pickAt(g, tree.pos.x + 6, tree.pos.y)?.id !== tree.id, `picked ${picked?.kind} "${looked?.info.title}": ${looked?.info.lines.map((l) => ('left' in l ? l.left + (l.right ? ' ' + l.right : '') : '')).join('; ')}`);
+
   // A client is told of them with the buildings, when they change, and not in every snapshot.
   const first = encode(g, g.local, 1, 0, [], true);
   const later = encode(g, g.local, 2, 0, [], false);
