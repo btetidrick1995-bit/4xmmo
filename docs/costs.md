@@ -1,0 +1,50 @@
+# Costs taken on, and not yet paid
+
+Written 2026-12-11, as the starting point for a plan. Each of these was accepted while the changes in `docs/terrain-plan.md` went in, because paying it then would have made that change too big. None is urgent with a handful of players and one island. Each gets worse as the world fills.
+
+They are in the order I would take them.
+
+## 1. Nothing finds its way round anything
+
+Whatever moves under its own direction goes in a straight line at what it wants, and steers away from land only when it is about to hit it.
+
+- A ship under orders gets stuck on the hooks of the home bay, or inside it.
+- An enemy ship that arrives on the far side of the home island from a player does not find them.
+- A creature squarely behind a wall from its prey pushes at the wall.
+
+**Where to start:** the terrain plan already says how, under "Finding a route": a coarse grid of what is passable, worked out from the shapes and the footprints, and searched. 0 A.D. does this. The grid is for routes only, never for collision or drawing. Two grids are needed, one for what floats and one for what walks. Open: how often it is worked out again as things are built and felled.
+
+## 2. Every player is sent everything that stands, anywhere
+
+What stands (buildings, trees, rocks) is sent as one list, to every player, whenever any of it changes: a chunk grown, a building built, a tree hurt or felled. With a few hundred trees that is tens of kilobytes at each change.
+
+The server also writes out every building as text, twenty times a second, to see whether one has changed.
+
+**Where to start:** send by chunk. A client is told of the chunks near it, and of a chunk again only when something in that chunk changes. The server keeps a number for each chunk that goes up when it changes, in place of comparing text. This is the same idea as "interest management" in other networked games. What moves (ships, creatures, shot) could later be limited by distance in the same way.
+
+## 3. Every system looks at every entity
+
+`each(world, ...)` scans the whole list each time it is called, and about twenty-five systems call it every step. A step of the world with 20 players took 0.19 ms before there were trees and 0.41 ms with 280 of them. `byId` also scans the list.
+
+**Where to start:** measure which systems cost most before changing anything. Two cheap things are likely to cover it: keep what stands in a list of its own, since almost no system cares about it, and keep a map from id to entity. `docs/ecs-plan.md` chose scanning on purpose, so that nothing kept could fall out of step with the entities; whatever replaces it has to keep that promise.
+
+## 4. An admin is whoever gives an admin's name
+
+`ADMINS=anne` makes an admin of any connection that says its name is anne. The name comes from the client.
+
+**Where to start:** the account is already a secret token the client keeps (`server/store.ts`). Put the flag on the account in the store, and have a way to set it from the server's own console. This wants doing before anyone outside a group of friends can connect.
+
+## 5. The game does not say why something did not work
+
+- A grenade thrown across a building goes off at the wall, with nothing at the cursor to show it would.
+- A teleport of a ship too near land does nothing, with the same sound as one that worked.
+
+**Where to start:** the throw already draws where it will land (`drawThrow`); ask `firstObstacleBetween` for the same line and draw the place it would stop. For commands that are refused, the server could say so to the one who sent it, as it does for "no room".
+
+## Also noted, and not looked into
+
+Three notes from an earlier review, kept here so they are not lost. None has been checked.
+
+- Whether the game loop handles a frame rate that varies.
+- Whether what the server sends can leave a client in an inconsistent state when the connection is slow.
+- Whether there are races, promise rejections that nothing handles, or things not cleaned up when the server shuts down.

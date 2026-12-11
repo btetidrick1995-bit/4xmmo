@@ -162,7 +162,11 @@ Each is one change: made, checked, reported, and then the next is asked for. Pla
 
 ## Open questions
 
-- **How a harvested thing comes back**, if it does: a tree regrowing after a time, or gone for good. To settle before change 8.
-- **Harvesting by a unit under orders**, beside a person with a tool. The `gather` order is the place for it. Not in the changes above.
-- **How hand-made pieces are written**: as TypeScript data like kinds, or drawn in an editor. TypeScript data first.
+- **Harvesting by a unit under orders.** Decided on 2026-12-11, and not built, since nothing that walks can yet be given orders: the unit harvests and puts what it gets into the nearest storage. If there is none within some distance, it harvests until what it carries is full, and then goes on to the next of its orders.
+- **How hand-made pieces are written**: as TypeScript data like kinds, or drawn in an editor. TypeScript data so far.
 - **Whether a client is sent the land or works it out.** Working it out from the seed is the plan; it stops being possible if land ever changes while the world runs.
+- **Generated islands** are still one blob to a cell. Only the home island is made of several shapes.
+
+Settled: a harvested thing comes back after a set time, kept in a queue in the order they are due (change 10).
+
+What these changes cost and have not yet paid for is in `docs/costs.md`.
