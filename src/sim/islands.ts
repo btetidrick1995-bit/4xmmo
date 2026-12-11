@@ -1,4 +1,6 @@
 import { hash2 } from './math.ts';
+import { blobRadius, directionAwayFromShape, distanceToShape } from './shapes.ts';
+import type { Blob, Ripple, Shape } from './shapes.ts';
 
 // The ocean is infinite: islands are generated deterministically per grid cell,
 // so every client (and eventually the server) agrees on the map from the seed alone.
@@ -6,18 +8,8 @@ import { hash2 } from './math.ts';
 export const CELL = 700;
 const ISLAND_CHANCE = 0.45;
 
-interface Harmonic {
-  k: number;
-  amp: number;
-  phase: number;
-}
-
-export interface Island {
-  x: number;
-  y: number;
-  r: number;
-  harmonics: Harmonic[];
-}
+/** The one piece of land in a cell of the sea, so far always a blob. */
+export type Island = Blob;
 
 const cache = new Map<string, Island | null>();
 
@@ -30,19 +22,20 @@ export function islandInCell(cx: number, cy: number): Island | null {
   // Cell (0, 0) always holds the home island: a big, fairly round one in the middle of the cell.
   const isHome = cx === 0 && cy === 0;
   if (isHome || hash2(cx, cy, 0) < ISLAND_CHANCE) {
-    const harmonics: Harmonic[] = [];
+    const ripples: Ripple[] = [];
     for (let i = 0; i < 3; i++) {
-      harmonics.push({
+      ripples.push({
         k: i + 2,
         amp: ((isHome ? 0.12 : 0.22) * hash2(cx, cy, 10 + i)) / (i + 1),
         phase: hash2(cx, cy, 20 + i) * Math.PI * 2,
       });
     }
     isl = {
+      shape: 'blob',
       x: (cx + (isHome ? 0.5 : 0.3 + 0.4 * hash2(cx, cy, 1))) * CELL,
       y: (cy + (isHome ? 0.5 : 0.3 + 0.4 * hash2(cx, cy, 2))) * CELL,
       r: isHome ? 130 : 60 + 90 * hash2(cx, cy, 3),
-      harmonics,
+      ripples,
     };
   }
   cache.set(key, isl);
@@ -51,35 +44,33 @@ export function islandInCell(cx: number, cy: number): Island | null {
 
 /** Shoreline distance from the island centre in a given direction. */
 export function islandRadius(isl: Island, angle: number): number {
-  let f = 1;
-  for (const h of isl.harmonics) f += h.amp * Math.sin(h.k * angle + h.phase);
-  return isl.r * f;
+  return blobRadius(isl, angle);
 }
 
-// What the rest of the game may ask about land. Nothing outside this file and the drawing of
-// terrain knows that an island is a middle and a radius; everything else asks these two.
-
-/** How far out to sea a point is from this island's shore, in metres. Negative on the island. */
-function offShore(isl: Island, x: number, y: number): number {
-  const dx = x - isl.x;
-  const dy = y - isl.y;
-  return Math.hypot(dx, dy) - islandRadius(isl, Math.atan2(dy, dx));
+/** The land in a cell of the sea, as the shapes it is made of. None where the cell is open water. */
+function landInCell(cx: number, cy: number): Shape[] {
+  const isl = islandInCell(cx, cy);
+  return isl ? [isl] : [];
 }
 
-/** The island whose shore is nearest a point. None if there is no island in the cells round it. */
-function nearestIsland(x: number, y: number): Island | null {
+// What the rest of the game may ask about land. Land is a list of shapes (`shapes.ts`), and
+// nothing that asks these two knows what shapes they are. Only the drawing of terrain still
+// knows that an island is a blob.
+
+/** The shape of land whose edge is nearest a point. None if there is no land in the cells round it. */
+function nearestLand(x: number, y: number): Shape | null {
   const cx = Math.floor(x / CELL);
   const cy = Math.floor(y / CELL);
-  let nearest: Island | null = null;
+  let nearest: Shape | null = null;
   let least = Infinity;
   for (let iy = cy - 1; iy <= cy + 1; iy++) {
     for (let ix = cx - 1; ix <= cx + 1; ix++) {
-      const isl = islandInCell(ix, iy);
-      if (!isl) continue;
-      const d = offShore(isl, x, y);
-      if (d < least) {
-        least = d;
-        nearest = isl;
+      for (const shape of landInCell(ix, iy)) {
+        const d = distanceToShape(shape, x, y);
+        if (d < least) {
+          least = d;
+          nearest = shape;
+        }
       }
     }
   }
@@ -91,8 +82,8 @@ function nearestIsland(x: number, y: number): Island | null {
  * than nothing on land. Infinity where there is no land anywhere near.
  */
 export function distanceToNearestShoreline(x: number, y: number): number {
-  const isl = nearestIsland(x, y);
-  return isl ? offShore(isl, x, y) : Infinity;
+  const land = nearestLand(x, y);
+  return land ? distanceToShape(land, x, y) : Infinity;
 }
 
 /**
@@ -101,12 +92,8 @@ export function distanceToNearestShoreline(x: number, y: number): number {
  * shoreline it points straight out to sea. Nothing, (0, 0), where there is no land anywhere near.
  */
 export function directionAwayFromNearestLand(x: number, y: number): { x: number; y: number } {
-  const isl = nearestIsland(x, y);
-  if (!isl) return { x: 0, y: 0 };
-  const dx = x - isl.x;
-  const dy = y - isl.y;
-  const d = Math.hypot(dx, dy) || 1e-6;
-  return { x: dx / d, y: dy / d };
+  const land = nearestLand(x, y);
+  return land ? directionAwayFromShape(land, x, y) : { x: 0, y: 0 };
 }
 
 // --- Piers ---------------------------------------------------------------------

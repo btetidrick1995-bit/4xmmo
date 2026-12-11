@@ -30,6 +30,8 @@ import { drive, speed } from '../src/sim/components/motion.ts';
 import { ARRIVE } from '../src/sim/orders/move.ts';
 import { ENEMY_KINDS } from '../src/sim/components/patrol.ts';
 import { orderSail, sail, stow, topSpeed } from '../src/sim/components/sails.ts';
+import { blobRadius, directionAwayFromShape, distanceToShape } from '../src/sim/shapes.ts';
+import type { Shape } from '../src/sim/shapes.ts';
 import { getHarbor, HOME, islandInCell, distanceToNearestShoreline, islandRadius, onLand } from '../src/sim/islands.ts';
 
 const STEP = 1 / 60;
@@ -1613,6 +1615,35 @@ check('every kind is well formed', checkKinds().length === 0, checkKinds().join(
   stepGame(g, STEP);
   const dropped = me.ship.sails.notch === before - 1 && g.pending.length === 0;
   check('a command changes nothing until the next step, and one from a player who has left is dropped', waiting && applied && dropped, `sail ${before} while waiting, ${before - 1} after the step; after leaving: ${me.ship.sails.notch}`);
+}
+
+// Shapes say how far a point is from their edge, and which way leads away from them.
+{
+  const near = (a: number, b: number) => Math.abs(a - b) < 1e-6;
+  const dist = (s: Shape, x: number, y: number) => distanceToShape(s, x, y);
+  const circle: Shape = { shape: 'circle', x: 10, y: 0, r: 5 };
+  const capsule: Shape = { shape: 'capsule', x0: 0, y0: 0, x1: 20, y1: 0, r: 3 };
+  const box: Shape = { shape: 'box', x: 0, y: 0, length: 20, width: 10, rot: Math.PI / 2, round: 0 };
+  const rounded: Shape = { ...box, rot: 0, round: 2 };
+  const square: Shape = { shape: 'polygon', points: [[0, 0], [10, 0], [10, 10], [0, 10]] };
+  const notch: Shape = { shape: 'polygon', points: [[0, 0], [10, 0], [10, 10], [5, 2], [0, 10]] };
+  check('a circle measures from its edge', near(dist(circle, 20, 0), 5) && near(dist(circle, 10, 2), -3), `${dist(circle, 20, 0)} outside, ${dist(circle, 10, 2)} inside`);
+  check('a capsule measures from its line and round its ends', near(dist(capsule, 10, 7), 4) && near(dist(capsule, 24, 3), 2) && near(dist(capsule, 5, 0), -3), `${dist(capsule, 10, 7)} beside, ${dist(capsule, 24, 3)} off the end, ${dist(capsule, 5, 0)} on the line`);
+  check('a box measures from its sides however it is turned', near(dist(box, 0, 14), 4) && near(dist(box, 9, 0), 4) && near(dist(box, 8, 14), 5) && near(dist(box, 0, 0), -5), `${dist(box, 0, 14)} off its end, ${dist(box, 9, 0)} off its side, ${dist(box, 8, 14)} off a corner, ${dist(box, 0, 0)} in the middle`);
+  check('a rounded box is cut back at its corners only', near(dist(rounded, 14, 0), 4) && near(dist(rounded, 10, 5), 2 * Math.SQRT2 - 2), `${dist(rounded, 14, 0)} off its end, ${dist(rounded, 10, 5).toFixed(3)} at a corner`);
+  check('a polygon measures from its nearest edge, inside and out', near(dist(square, 5, 5), -5) && near(dist(square, 13, 14), 5) && dist(notch, 5, 6) > 0 && dist(notch, 5, 1) < 0, `${dist(square, 5, 5)} in the middle, ${dist(square, 13, 14)} off a corner; in the notch ${dist(notch, 5, 6).toFixed(2)}, under it ${dist(notch, 5, 1).toFixed(2)}`);
+  // Away from a shape is the way its distance grows: a step that way adds a step to the distance.
+  const isl = HOME.island;
+  const all: [string, Shape, number, number][] = [['circle', circle, 18, 3], ['capsule', capsule, 25, 4], ['box', box, 7, 3], ['rounded box', rounded, 12, 7], ['polygon', square, 14, 12], ['polygon, inside', square, 2, 5]];
+  const wrong = all.filter(([, s, x, y]) => {
+    const away = directionAwayFromShape(s, x, y);
+    return !near(Math.hypot(away.x, away.y), 1) || Math.abs(dist(s, x + away.x * 0.5, y + away.y * 0.5) - dist(s, x, y) - 0.5) > 1e-3;
+  });
+  const out = directionAwayFromShape(isl, isl.x + 300, isl.y);
+  check('away from a shape is the way that gets further from it', wrong.length === 0 && near(out.x, 1) && near(out.y, 0), `wrong for: ${wrong.map(([name]) => name).join(', ') || 'none'}; from east of the home island (${out.x}, ${out.y})`);
+  // The home island is a blob among the shapes, and the shoreline is its edge.
+  const east = { x: isl.x + blobRadius(isl, 0) + 7, y: isl.y };
+  check('land is made of shapes: the shoreline of the home island is the edge of a blob', isl.shape === 'blob' && near(distanceToNearestShoreline(east.x, east.y), 7) && near(distanceToNearestShoreline(isl.x - 10, isl.y), 10 - blobRadius(isl, Math.PI)), `${distanceToNearestShoreline(east.x, east.y).toFixed(3)} m off the east shore, ${distanceToNearestShoreline(isl.x - 10, isl.y).toFixed(1)} near the middle`);
 }
 
 process.exit(failures ? 1 : 0);

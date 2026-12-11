@@ -123,10 +123,10 @@ Not in this plan. Orders still sail and walk in a straight line. When routes are
 
 ## The changes, in order
 
-Each is one change: made, checked, reported, and then the next is asked for. Play should be the same after each of the first two. Change 1 is done.
+Each is one change: made, checked, reported, and then the next is asked for. Play should be the same after each of the first two. Changes 1 and 2 are done.
 
 1. **The shoreline questions, answered by today's islands.** Done. `distanceToNearestShoreline` and `directionAwayFromNearestLand` in `src/sim/islands.ts`, and every caller in `src/sim` and `src/audio` moved onto them: `hull.ts`, `patrol.ts`, `place.ts`, `building.ts`, `pier.ts`, `creature.ts`, `cannonball.ts`, `burst.ts`, `orders/move.ts`, `orders/gather.ts`, `sound.ts`. Only `islands.ts` and `render/draw/terrain.ts` now know an island is a centre and a radius. `layoutHarbor` takes the point where the pier leaves the shore, and a pier no longer names its island. `homePoint(angle, part)` gives a place on the home island for the things that are set out round it, until the home island is a piece that says where they go. A step of the world with 20 players went from about 0.19 ms to about 0.23 ms.
-2. **Shapes.** The shape kinds and their distance functions, with today's wobbly island as the first. Land is a list of shapes.
+2. **Shapes.** Done. `src/sim/shapes.ts` holds the five kinds of shape, `distanceToShape` and `directionAwayFromShape`. An island is a `blob`, and the land in a cell of the sea is a list of shapes that so far holds one. The circle, capsule, box and polygon are checked but nothing is made of them yet.
 3. **Adding and cutting.** A home island with a bay, as the first piece made by hand.
 4. **Drawing from the traced coast.** `terrain.ts` stops knowing about circles.
 5. **The obstacle questions, over buckets.** `footprint` becomes a shape, and buildings block through it.
