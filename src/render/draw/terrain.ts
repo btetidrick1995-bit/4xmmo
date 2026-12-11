@@ -80,7 +80,7 @@ function tracePatch(x0: number, y0: number): Patch | null {
   return bands.some((b) => b) ? { bands, decor: decorIn(x0, y0) } : null;
 }
 
-/** Pebbles on the beach. They are only paint: the trees and rocks that are in the way are entities, drawn in nature.ts. */
+/** Pebbles on the beach, too small to be taken for a rock. They are only paint: the trees and rocks that are in the way are entities, drawn in nature.ts. */
 function decorIn(x0: number, y0: number): Decor[] {
   const list: Decor[] = [];
   for (let gy = Math.ceil(y0 / DECOR_GRID); gy * DECOR_GRID < y0 + PATCH; gy++) {
@@ -89,7 +89,7 @@ function decorIn(x0: number, y0: number): Decor[] {
       const y = (gy + hash2(gx, gy, 32)) * DECOR_GRID;
       const inland = -distanceToNearestShoreline(x, y);
       const pick = hash2(gx, gy, 33);
-      if (inland > 5 && inland < 20 && pick < 0.12) list.push({ x, y, r: 0.4 + 0.7 * hash2(gx, gy, 34) });
+      if (inland > 5 && inland < 20 && pick < 0.12) list.push({ x, y, r: 0.12 + 0.2 * hash2(gx, gy, 34) });
     }
   }
   return list;
