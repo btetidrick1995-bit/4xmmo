@@ -238,6 +238,7 @@ const building: Inspectable<BuildingEntity> = {
   hit: (world, s, x, y) => buildingAt(world, x, y) === s,
   bounds: (_g, s) => {
     const def = kindDef(s.kind);
+    if (def.building!.turns) return { x: s.pos.x, y: s.pos.y, r: def.footprint!.size[0] / 2 + 0.6 };
     if (def.building!.site === 'land') return { x: s.pos.x, y: s.pos.y, r: (def.footprint?.radius ?? 1) + 1 };
     const len = HARBOR_TIERS[def.pier!.tier].length;
     return { x: s.pos.x + (Math.cos(s.heading) * len) / 2, y: s.pos.y + (Math.sin(s.heading) * len) / 2, r: len / 2 + 6 };

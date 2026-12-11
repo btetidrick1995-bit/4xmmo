@@ -1,4 +1,4 @@
-import { attack, closeContainer, openContainer, select, showMenu, startHold, takeInHand } from './actions.ts';
+import { attack, closeContainer, openContainer, select, showMenu, startHold, takeInHand, turnPiece } from './actions.ts';
 import { step } from './outputs.ts';
 import type { Output, Step } from './outputs.ts';
 import { action as keyAction } from './sim/game.ts';
@@ -38,10 +38,12 @@ const detailLayer: Layer = {
 };
 
 // With the hammer in hand, a click sets out the chosen piece where the mouse is. A right click (see handle.ts)
-// opens the list of pieces. Escape puts the hammer away.
+// opens the list of pieces. R turns a piece that can face any way. Escape puts the hammer away.
 const hammerLayer: Layer = {
   active: (s) => s.hand === 'hammer',
   key(s, code) {
+    // R turns the piece, for one that can face any way.
+    if (code === 'KeyR') return step(turnPiece(s), { play: 'click' });
     if (code !== 'Escape') return null;
     // Escape puts the list away if it is open, and the hammer if not.
     return step(s.menu ? showMenu(s, false) : takeInHand(s, 'weapon'), { play: 'click' });
@@ -51,7 +53,7 @@ const hammerLayer: Layer = {
     if (s.menu) return step(showMenu(s, false));
     const { x, y } = pointerWorld(s);
     // The same test the rules will make, so the sound says whether it will take.
-    return step(s, { play: planAt(s.world, s.me, s.piece, x, y).ok ? 'place' : 'error' }, { send: { c: 'place', kind: s.piece, x, y } });
+    return step(s, { play: planAt(s.world, s.me, s.piece, x, y, s.pieceRot).ok ? 'place' : 'error' }, { send: { c: 'place', kind: s.piece, x, y, rot: s.pieceRot } });
   },
 };
 

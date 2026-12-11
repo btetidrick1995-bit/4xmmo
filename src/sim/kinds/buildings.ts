@@ -38,6 +38,13 @@ export const BUILDINGS = {
   storehouse: { ...STOREHOUSE, name: 'Storehouse', building: { cost: { timber: 10, iron: 2 }, site: 'land', upgradeTo: 'storehouse-2' }, storage: { capacity: 2500, open: true } },
   'storehouse-2': { ...STOREHOUSE, name: 'Large storehouse', building: { cost: { timber: 24, iron: 6 }, site: 'land', upgradeTo: 'storehouse-3' }, storage: { capacity: 8000, open: true } },
   'storehouse-3': { ...STOREHOUSE, name: 'Great storehouse', building: { cost: { timber: 50, iron: 16 }, site: 'land' }, storage: { capacity: 25000, open: true } },
+  /** A length of wall. Lengths set end to end, turned as needed, make a wall round whatever is to be kept. */
+  wall: {
+    name: 'Wall',
+    family: 'building',
+    building: { cost: { stone: 2 }, site: 'land', turns: true },
+    footprint: { size: [4, 1], radius: 0.6, blocks: ['ground', 'shot'] },
+  },
   'harbor-small': {
     name: 'Small harbour',
     family: 'building',

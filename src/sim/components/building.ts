@@ -6,7 +6,8 @@ import { addItem, createStorage, removeItem, storageStacks } from '../items.ts';
 import type { ItemId } from '../items.ts';
 import { kindDef } from '../kinds.ts';
 import type { KindId } from '../kinds.ts';
-import { distanceToNearestObstacle, stepFootprints } from './footprint.ts';
+import { distanceToNearestObstacle, outline, stepFootprints } from './footprint.ts';
+import { distanceToShape } from '../shapes.ts';
 import { harborOf, harborsOf } from './pier.ts';
 import { dropItems } from './stack.ts';
 import { sources } from './supply.ts';
@@ -32,6 +33,11 @@ export interface BuildingDef {
   site: 'land' | 'shore';
   /** The kind it can be improved into, by id. */
   upgradeTo?: string;
+  /**
+   * It can be set out facing any way, as a wall can. It is then not put on the whole-metre
+   * grid, and an end of it set down near an end of another is joined to it.
+   */
+  turns?: boolean;
 }
 
 export interface Building {
@@ -55,7 +61,9 @@ export interface Building {
 export type BuildingEntity = With<'pos' | 'heading' | 'building'>;
 
 /** What a player can set out with the hammer (bigger kinds are reached by improving these). */
-export const BUILDABLE: KindId[] = ['chest', 'storehouse', 'harbor-small'];
+export const BUILDABLE: KindId[] = ['chest', 'storehouse', 'wall', 'harbor-small'];
+/** An end of something that turns, set down within this of an end of another, is joined to it, in metres. */
+const JOIN = 1;
 /** Seconds per unit of material carried to a site, or per building taken down. */
 export const WORK_TIME = 0.35;
 /** How far from themselves a person can set something out to be built, in metres. */
@@ -140,11 +148,52 @@ export interface Placement {
  * Where a building would go if placed at a point, and whether it may. `by` is whoever is
  * placing it: it has to go within their reach. Without one, only the ground is considered.
  */
-export function checkPlacement(world: World, kind: KindId, x: number, y: number, by?: { x: number; y: number }): Placement {
-  const p = fits(world, kind, x, y);
+export function checkPlacement(world: World, kind: KindId, x: number, y: number, by?: { x: number; y: number }, rot = 0): Placement {
+  const p = defOf(kind).turns ? fitsTurned(world, kind, x, y, rot) : fits(world, kind, x, y);
   // For a harbour, where the pier meets the shore is what has to be in reach.
   if (p.ok && by && Math.hypot(p.x - by.x, p.y - by.y) > BUILD_REACH) return { ...p, ok: false, reason: 'Too far away' };
   return p;
+}
+
+/** The two ends of something that turns, standing at a point and facing a way. */
+function endsOf(kind: KindId, x: number, y: number, rot: number): { x: number; y: number }[] {
+  const half = kindDef(kind).footprint!.size[0] / 2;
+  return [-half, half].map((d) => ({ x: x + Math.cos(rot) * d, y: y + Math.sin(rot) * d }));
+}
+
+/**
+ * Whether the ground will take something that turns, such as a wall, at a point and facing a
+ * way. An end near the end of another is first joined to it. Then it must stand on dry land
+ * along its whole length, and lie across nothing: its ends may touch what is there, its middle may not.
+ */
+function fitsTurned(world: World, kind: KindId, x: number, y: number, rot: number): Placement {
+  const [length, width] = kindDef(kind).footprint!.size;
+  const others = [...buildings(world)].filter((e) => defOf(e.kind).site === 'land');
+  join: for (const end of endsOf(kind, x, y, rot)) {
+    for (const e of others) {
+      if (!defOf(e.kind).turns) continue;
+      for (const theirs of endsOf(e.kind, e.pos.x, e.pos.y, e.heading)) {
+        if (Math.hypot(theirs.x - end.x, theirs.y - end.y) > JOIN) continue;
+        x += theirs.x - end.x;
+        y += theirs.y - end.y;
+        break join;
+      }
+    }
+  }
+  const p = { x, y, rot };
+  // Places along its middle line, stopping far enough short of each end that another may meet it there square on.
+  const span = length - 2.2 * width;
+  const along = [-0.5, -0.25, 0, 0.25, 0.5].map((t) => ({ x: x + Math.cos(rot) * t * span, y: y + Math.sin(rot) * t * span }));
+  if (endsOf(kind, x, y, rot).some((end) => distanceToNearestShoreline(end.x, end.y) >= -0.7)) return { ok: false, reason: 'Must stand on dry land', ...p };
+  for (const at of along) {
+    // What is planned is not yet in the way of anyone, so it is asked of each building's own outline, and then of trees and rocks.
+    for (const e of others) {
+      const shape = outline(e, kindDef(e.kind).footprint!);
+      if (distanceToShape(shape, at.x, at.y) < width / 2 - 0.1) return { ok: false, reason: 'Something is already there', ...p };
+    }
+    if (distanceToNearestObstacle(world, at.x, at.y, 'ground') < width / 2 - 0.1) return { ok: false, reason: 'Something is already there', ...p };
+  }
+  return { ok: true, reason: '', ...p };
 }
 
 /** Whether the ground will take a building at a point, whoever is asking. */
@@ -180,9 +229,9 @@ function fits(world: World, kind: KindId, x: number, y: number): Placement {
   return { ok: true, reason: '', ...p };
 }
 
-/** Leave a ghost. Costs nothing; it is built when materials arrive. `by` is where whoever is placing it stands, who must be within reach, and `who` is the player whose job it is. */
-export function placeGhost(game: Game, kind: KindId, x: number, y: number, by?: { x: number; y: number }, who?: number): BuildingEntity | null {
-  const p = checkPlacement(game, kind, x, y, by);
+/** Leave a ghost. Costs nothing; it is built when materials arrive. `by` is where whoever is placing it stands, who must be within reach, `who` is the player whose job it is, and `rot` is the way it faces, for a kind that turns. */
+export function placeGhost(game: Game, kind: KindId, x: number, y: number, by?: { x: number; y: number }, who?: number, rot = 0): BuildingEntity | null {
+  const p = checkPlacement(game, kind, x, y, by, rot);
   if (!p.ok) return null;
   return create(game, kind, {
     pos: { x: p.x, y: p.y },
@@ -194,7 +243,9 @@ export function placeGhost(game: Game, kind: KindId, x: number, y: number, by?: 
 /** The building or ghost under a point, if any: the newest first. */
 export function buildingAt(world: World, x: number, y: number): BuildingEntity | null {
   for (const e of [...buildings(world)].reverse()) {
-    if (defOf(e.kind).site === 'land') {
+    if (defOf(e.kind).turns) {
+      if (distanceToShape(outline(e, kindDef(e.kind).footprint!), x, y) < 0.3) return e;
+    } else if (defOf(e.kind).site === 'land') {
       if (Math.hypot(e.pos.x - x, e.pos.y - y) < radiusOf(e.kind) + 0.3) return e;
     } else {
       const h = harborOf(e);

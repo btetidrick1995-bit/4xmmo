@@ -239,6 +239,20 @@ const frame = (s: State, now: number, keyPresses: Press[] = [], events: GameEven
   check('the wheel zooms for what you are doing, and losing the window lets every key go', zoomed.zoom.foot > 14 && zoomed.zoom.ship === 2.6 && lost.keys.size === 0, `foot zoom ${zoomed.zoom.foot.toFixed(1)}, ship zoom ${zoomed.zoom.ship}; keys down after blur: ${lost.keys.size}`);
 }
 
+// --- Turning a wall ------------------------------------------------------------------------
+{
+  const hammer = play(ashore(), [key('Digit2')]).state;
+  const wall = frozen({ ...hammer, piece: 'wall' as const });
+  const c = wall.me.person;
+  const there = { x: c.pos.x - 2.4, y: c.pos.y - 3.7 };
+  const straight = sent(play(at(wall, there.x, there.y), [click()]))[0] as Extract<Command, { c: 'place' }> | undefined;
+  const twice = play(wall, [key('KeyR'), { on: 'keyup', code: 'KeyR' }, key('KeyR')]).state;
+  const turned = sent(play(at(twice, there.x, there.y), [click()]))[0] as Extract<Command, { c: 'place' }> | undefined;
+  const round = play(wall, Array.from({ length: 12 }, () => [key('KeyR'), { on: 'keyup' as const, code: 'KeyR' }]).flat()).state;
+  const unarmed = play(ashore(), [key('KeyR')]).state;
+  check('R turns the piece in the hammer a step at a time, and a click sets it out facing that way', straight?.kind === 'wall' && straight.rot === 0 && straight.x === there.x && Math.abs((turned?.rot ?? 0) - Math.PI / 6) < 1e-9 && Math.abs(round.pieceRot) < 1e-9 && unarmed.pieceRot === 0, `unturned: rot ${straight?.rot}; after two presses: ${((turned?.rot ?? 0) * 180 / Math.PI).toFixed(0)} degrees; after twelve: ${(round.pieceRot * 180 / Math.PI).toFixed(0)}; without the hammer R does nothing: ${unarmed.pieceRot === 0}`);
+}
+
 // --- An admin puts themselves somewhere ---------------------------------------------------
 {
   const g = soloGame();

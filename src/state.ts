@@ -53,6 +53,8 @@ export interface State {
   readonly hand: Hand;
   /** What the hammer builds: the piece last chosen for it. */
   readonly piece: KindId;
+  /** The way a piece that turns will face when set out, in radians. */
+  readonly pieceRot: number;
   /** The hammer's list of pieces is open, to choose one from. */
   readonly menu: boolean;
 
@@ -87,6 +89,7 @@ export function defaults(world: World, you: number, viewport: Viewport, now: num
     holds: new Map(),
     hand: 'weapon',
     piece: 'chest',
+    pieceRot: 0,
     menu: false,
     attacking: false,
     keys: new Set(),

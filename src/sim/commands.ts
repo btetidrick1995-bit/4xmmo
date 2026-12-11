@@ -31,7 +31,8 @@ export type Command =
   | { c: 'teleport'; x: number; y: number }
   /** Throw a grenade at a spot in the world. */
   | { c: 'throw'; x: number; y: number }
-  | { c: 'place'; kind: KindId; x: number; y: number }
+  /** Set out a piece to be built. `rot` is the way it faces, for a piece that turns. */
+  | { c: 'place'; kind: KindId; x: number; y: number; rot?: number }
   | { c: 'upgrade' | 'demolish' | 'cancel'; id: number }
   /** One of the actions the detail view offered on something. */
   | { c: 'act'; ref: Ref; id: string }
@@ -86,7 +87,7 @@ export function applyCommand(game: Game, who: Player, raw: unknown): void {
       if (num(cmd.x) && num(cmd.y)) throwGrenade(game, who, cmd.x, cmd.y);
       return;
     case 'place':
-      if (num(cmd.x) && num(cmd.y) && BUILDABLE.includes(cmd.kind as KindId)) placeGhost(game, cmd.kind as KindId, cmd.x, cmd.y, who.person.pos, who.id);
+      if (num(cmd.x) && num(cmd.y) && BUILDABLE.includes(cmd.kind as KindId)) placeGhost(game, cmd.kind as KindId, cmd.x, cmd.y, who.person.pos, who.id, num(cmd.rot) ? cmd.rot : 0);
       return;
     case 'upgrade':
     case 'demolish':

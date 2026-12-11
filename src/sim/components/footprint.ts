@@ -61,7 +61,7 @@ const BUCKET = 16;
 const bucket = (bx: number, by: number) => (bx + 32768) * 65536 + (by + 32768);
 
 /** The outline of an entity that takes up ground, where it stands now. */
-function outline(e: Entity & { pos: { x: number; y: number } }, def: FootprintDef): Shape & { shape: 'box' | 'circle' } {
+export function outline(e: Entity & { pos: { x: number; y: number } }, def: FootprintDef): Shape & { shape: 'box' | 'circle' } {
   const rot = e.heading ?? 0;
   const ahead = def.ahead ?? 0;
   const x = e.pos.x + Math.cos(rot) * ahead;

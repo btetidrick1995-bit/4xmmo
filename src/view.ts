@@ -32,8 +32,8 @@ export function pick(s: State, x: number, y: number): Ref | null {
 }
 
 /** Where a piece would go if set out at a world point, and whether the rules will let it. The ghost and the click both go by this. */
-export function planAt(world: World, me: Player, piece: KindId, x: number, y: number): BuildView {
-  const placement = checkPlacement(world, piece, x, y, me.person.pos);
+export function planAt(world: World, me: Player, piece: KindId, x: number, y: number, rot = 0): BuildView {
+  const placement = checkPlacement(world, piece, x, y, me.person.pos, rot);
   return { piece, x, y, placement, note: placement.reason, ok: placement.ok };
 }
 
@@ -41,7 +41,7 @@ export function planAt(world: World, me: Player, piece: KindId, x: number, y: nu
 export function buildView(s: State): BuildView | null {
   if (s.hand !== 'hammer') return null;
   const { x, y } = pointerWorld(s);
-  return planAt(s.world, s.me, s.piece, x, y);
+  return planAt(s.world, s.me, s.piece, x, y, s.pieceRot);
 }
 
 /** The detail view, as the HUD needs it: what is selected, what to say about it, and what can be done to it. */

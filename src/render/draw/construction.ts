@@ -22,9 +22,14 @@ export function drawGhost(f: Frame, kind: KindId, at: { x: number; y: number; ro
   ctx.strokeStyle = `rgba(${rgb}, 0.9)`;
   if (kindDef(kind).building!.site === 'land') {
     const [w, h] = kindDef(kind).footprint?.size ?? [1.2, 0.9];
+    // Only a piece that turns is drawn turned; the rest stand square whatever they are told.
+    ctx.save();
+    ctx.translate(at.x, at.y);
+    if (kindDef(kind).building!.turns) ctx.rotate(at.rot);
     ctx.lineWidth = Math.max(0.08, w * 0.03);
-    ctx.fillRect(at.x - w / 2, at.y - h / 2, w, h);
-    ctx.strokeRect(at.x - w / 2, at.y - h / 2, w, h);
+    ctx.fillRect(-w / 2, -h / 2, w, h);
+    ctx.strokeRect(-w / 2, -h / 2, w, h);
+    ctx.restore();
     return;
   }
   const h = harborAt(kind, at.x, at.y, at.rot);
@@ -64,7 +69,33 @@ export function drawBuilding(f: Frame, e: BuildingEntity): void {
   const land = kindDef(s.kind).building!.site === 'land';
   const [sw, sh] = kindDef(s.kind).footprint?.size ?? [1.2, 0.9];
   if (land && !s.built) drawGhost(f, s.kind, s);
-  else if (land && kindDef(s.kind).supply) {
+  else if (land && kindDef(s.kind).building!.turns) {
+    // A length of wall: dressed stone, with a walk along the top between two parapets.
+    ctx.save();
+    ctx.translate(s.x, s.y);
+    ctx.rotate(s.rot);
+    ctx.fillStyle = 'rgba(0, 20, 20, 0.25)';
+    ctx.fillRect(-sw / 2 + 0.25, -sh / 2 + 0.3, sw, sh);
+    ctx.fillStyle = '#8f8d86';
+    ctx.strokeStyle = '#4a4944';
+    ctx.lineWidth = 0.1;
+    ctx.fillRect(-sw / 2, -sh / 2, sw, sh);
+    ctx.fillStyle = '#b3b1a9';
+    ctx.fillRect(-sw / 2, -sh / 4, sw, sh / 2);
+    ctx.strokeRect(-sw / 2, -sh / 2, sw, sh);
+    // The joints between its stones.
+    ctx.lineWidth = 0.06;
+    ctx.beginPath();
+    for (let px = -sw / 2 + 1; px < sw / 2; px += 1) {
+      ctx.moveTo(px, -sh / 2);
+      ctx.lineTo(px, -sh / 4);
+      ctx.moveTo(px + 0.5, sh / 4);
+      ctx.lineTo(px + 0.5, sh / 2);
+    }
+    ctx.strokeStyle = 'rgba(74, 73, 68, 0.6)';
+    ctx.stroke();
+    ctx.restore();
+  } else if (land && kindDef(s.kind).supply) {
     // A storehouse: a long shed with a pitched roof and a wide door, bigger tiers gaining roof bands.
     if (s.upgrade) drawGhost(f, s.upgrade, { x: s.x, y: s.y, rot: 0 });
     const x = s.x - sw / 2;

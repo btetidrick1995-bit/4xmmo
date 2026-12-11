@@ -10,7 +10,7 @@ const HELP = {
   deck: '<b>W A S D</b> walk the deck · <b>F</b> take the helm (at the wheel) · <b>Hold F</b> jump overboard · <b>Scroll</b> zoom',
   foot: '<b>W A S D</b> walk / swim · <b>Left click</b> attack toward the cursor · <b>F</b> climb aboard (when beside your ship) · <b>Scroll</b> zoom',
 };
-const HAMMER_HELP = '<b>Left click</b> build the piece at the cursor · <b>Right click</b> choose a piece · <b>Middle click</b> remove · <b>1</b> or <b>Esc</b> put the hammer away · <b>W A S D</b> still move';
+const HAMMER_HELP = '<b>Left click</b> build the piece at the cursor · <b>Right click</b> choose a piece · <b>Middle click</b> remove · <b>R</b> turn a wall · <b>1</b> or <b>Esc</b> put the hammer away · <b>W A S D</b> still move';
 const ORDER_HELP = ' · <b>Right click</b> send the selected ship there, against a ship, or to gather floating goods (<b>Shift</b> to add to her orders)';
 const ADMIN_HELP = ' · <b>T + click</b> put yourself, or the ship you steer, there';
 const GRENADE_HELP = '<b>Left click</b> throw a grenade to the cursor · <b>1</b> or <b>Esc</b> put them away · <b>W A S D</b> still move';

@@ -144,6 +144,14 @@ export function pickPiece(s: State, piece: KindId): State {
   return { ...s, piece, menu: false };
 }
 
+/** How far one press turns the piece in hand, in radians. */
+const TURN = Math.PI / 12;
+
+/** Turn the piece the hammer will set out, one step round. */
+export function turnPiece(s: State): State {
+  return { ...s, pieceRot: (s.pieceRot + TURN) % Math.PI };
+}
+
 /** Open the hammer's list of pieces, or put it away. It only opens with the hammer in hand. */
 export function showMenu(s: State, open: boolean): State {
   return { ...s, menu: open && s.hand === 'hammer' };

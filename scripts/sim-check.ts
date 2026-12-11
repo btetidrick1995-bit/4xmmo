@@ -1914,4 +1914,41 @@ check('every kind is well formed', checkKinds().length === 0, checkKinds().join(
   check('what was felled comes back where it stood after its time, whole, and is in the way again', ordered && notYet && !!back && back.id !== tree.id && back.health.hp === kindDef('tree').health!.max && g.regrowth.length === 1 && distanceToNearestObstacle(g, tree.pos.x, tree.pos.y, 'ground') < 0, `waiting: ${queue.join(', ')}; a second before its time, back: ${!notYet}; a second after: ${!!back}; ${g.regrowth.length} still waiting`);
 }
 
+// Walls: lengths that face any way, join end to end, and keep out whoever walks and whatever is shot.
+{
+  const g = soloGame();
+  g.maxEnemies = 0; g.ships = [g.player];
+  for (const m of creatures(g)) remove(m);
+  g.creatureSpawns.length = 0;
+  addItem(g.player.storage, 'stone', 12);
+  const c = g.person;
+  const at = { x: HOME.spawn.x - 3.3, y: HOME.spawn.y - 14.6 };
+  // The first lies east and west where it is put, off the grid. The second is set down turned, with an end near the first's, and is joined to it.
+  const first = placeGhost(g, 'wall', at.x, at.y, undefined, undefined, 0)!;
+  const eastEnd = { x: at.x + 2, y: at.y };
+  const turned = Math.PI / 2;
+  const second = placeGhost(g, 'wall', eastEnd.x + 0.4, eastEnd.y - 2.3, undefined, undefined, turned)!;
+  const joined = !!second && Math.abs(second.x - eastEnd.x) < 1e-9 && Math.abs(second.y - (eastEnd.y - 2)) < 1e-9 && second.rot === turned;
+  const third = placeGhost(g, 'wall', at.x + 4.2, at.y + 0.3, undefined, undefined, 0);
+  const inLine = !!third && Math.abs(third.x - (at.x + 4)) < 1e-9 && Math.abs(third.y - at.y) < 1e-9;
+  // One laid across another, or on top of it, is refused, and so is one in the sea.
+  const across = checkPlacement(g, 'wall', at.x, at.y, undefined, Math.PI / 2);
+  const onTop = checkPlacement(g, 'wall', at.x + 0.3, at.y, undefined, 0);
+  const wet = checkPlacement(g, 'wall', HOME.bay.x, HOME.bay.y, undefined, 0);
+  const farOff = checkPlacement(g, 'wall', at.x, at.y - 20, c.pos, 0);
+  check('lengths of wall face any way and join end to end; one across another, in the sea or out of reach is refused', first.x === at.x && first.rot === 0 && joined && inLine && !across.ok && !onTop.ok && !wet.ok && wet.reason === 'Must stand on dry land' && !farOff.ok, `first at (${(first.x - at.x).toFixed(1)}, ${(first.y - at.y).toFixed(1)}); second joined at its end: ${joined}; third in line: ${inLine}; across: "${across.reason}"; on top: "${onTop.reason}"; in the bay: "${wet.reason}"; 20 m off: "${farOff.reason}"`);
+
+  // Built of stone from the ship, they are in the way: of someone walking, and of a shot.
+  for (let i = 0; i < 20 / STEP && !(first.built && second.built && third!.built); i++) tick(g, { turn: 0 }, STEP);
+  tick(g, { turn: 0 }, STEP);
+  const stoneLeft = g.player.storage.items.stone ?? 0;
+  putAshore(c, at.x, at.y + 4, -Math.PI / 2);
+  for (let i = 0; i < 3 / STEP; i++) tick(g, { turn: 0, moveX: 0, moveY: -1 }, STEP);
+  const held = Math.abs(c.pos.y - (at.y + 0.5 + PERSON_RADIUS)) < 0.01;
+  const shot = firstObstacleBetween(g, at.x, at.y + 4, at.x, at.y - 4, 'shot');
+  const corner = distanceToNearestObstacle(g, eastEnd.x - 0.2, eastEnd.y - 0.2, 'ground');
+  const picked = pickAt(g, at.x - 1, at.y + 0.2);
+  check('a built wall costs stone, stops whoever walks into it and whatever is shot at it, and can be picked', first.built && second.built && third!.built && stoneLeft === 6 && held && shot?.id === first.id && corner < 0 && picked?.kind === 'building' && picked.id === first.id, `all three built: ${first.built && second.built && third!.built}; ${stoneLeft} stone left of 12; stopped at its face: ${held}; a shot across it meets it: ${shot?.id === first.id}; no gap at the corner: ${corner < 0}`);
+}
+
 process.exit(failures ? 1 : 0);
