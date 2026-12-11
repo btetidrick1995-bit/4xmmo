@@ -61,13 +61,39 @@ export interface Blob {
   ripples: Ripple[];
 }
 
-export type Shape = Circle | Capsule | Box | Polygon | Blob;
+/**
+ * Several shapes taken as one: everywhere inside any of `add` that is not inside any of `cut`.
+ * An island with a bay is a blob added and a circle cut.
+ *
+ * A shape that is cut should cross the edge of what it is cut from squarely, and go well past
+ * it. Where the edge of a cut runs along just outside the land, the open water between the
+ * two measures as nearer a shore than it is.
+ */
+export interface Compound {
+  shape: 'compound';
+  add: Shape[];
+  cut: Shape[];
+  /**
+   * How far from where two of its shapes meet the corner between them is rounded off, in
+   * metres. Nothing leaves the corners sharp.
+   */
+  blend: number;
+}
+
+export type Shape = Circle | Capsule | Box | Polygon | Blob | Compound;
 
 /** How far from its middle the edge of a blob lies, in a given direction. */
 export function blobRadius(b: Blob, angle: number): number {
   let f = 1;
   for (const h of b.ripples) f += h.amp * Math.sin(h.k * angle + h.phase);
   return b.r * f;
+}
+
+/** The lesser of two distances, eased from one to the other where they are within `blend` of each other. */
+function lesser(a: number, b: number, blend: number): number {
+  if (blend <= 0) return Math.min(a, b);
+  const h = Math.max(blend - Math.abs(a - b), 0) / blend;
+  return Math.min(a, b) - (h * h * blend) / 4;
 }
 
 /** How far a point is from the nearest point of a line from (x0, y0) to (x1, y1). */
@@ -81,7 +107,8 @@ function distanceToLine(x0: number, y0: number, x1: number, y1: number, x: numbe
 /**
  * How far a point is from the edge of a shape, in metres: more than nothing outside it, less
  * than nothing inside. For a blob this is measured along the line to its middle, which is
- * right at the edge and a little long far from it.
+ * right at the edge and a little long far from it. For a compound it is right at the edge and
+ * a little short near where its shapes meet.
  */
 export function distanceToShape(s: Shape, x: number, y: number): number {
   switch (s.shape) {
@@ -112,6 +139,14 @@ export function distanceToShape(s: Shape, x: number, y: number): number {
         if (yi > y !== yj > y && x < xi + ((y - yi) * (xj - xi)) / (yj - yi)) inside = !inside;
       }
       return inside ? -least : least;
+    }
+    case 'compound': {
+      // Inside what is added is whichever of them is nearest. Cutting a shape out turns its
+      // distance about: inside it counts as outside.
+      let d = Infinity;
+      for (const a of s.add) d = lesser(d, distanceToShape(a, x, y), s.blend);
+      for (const c of s.cut) d = -lesser(-d, distanceToShape(c, x, y), s.blend);
+      return d;
     }
     case 'blob': {
       const dx = x - s.x;

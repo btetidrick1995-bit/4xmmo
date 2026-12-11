@@ -3,7 +3,7 @@ import { create, each, remove } from '../entities.ts';
 import type { With } from '../entities.ts';
 import { hurtPlayer } from '../components/fighter.ts';
 import type { Game, World } from '../game.ts';
-import { distanceToNearestShoreline, HOME, homePoint } from '../islands.ts';
+import { distanceToNearestShoreline, firstPointWithin, HOME } from '../islands.ts';
 import { def, has, kindDef } from '../kinds.ts';
 import type { KindId } from '../kinds.ts';
 import type { WeaponDef } from '../kinds/weapons.ts';
@@ -75,25 +75,31 @@ export function creatures(world: World): Generator<CreatureEntity> {
   return each(world, 'pos', 'heading', 'health', 'creature');
 }
 
-/** Where creatures live on the home island: crabs round the beach, boars in the interior, gulls over the shallows. */
+/** Where creatures live on the home island: crabs on the beach round the bay, boars inland behind it, gulls over the water of the bay. */
 export function homeSpawns(): CreatureSpawn[] {
   const rng = makeRng(7);
   const out: CreatureSpawn[] = [];
-  const place = (kind: KindId, angle: number, f: number) => {
-    out.push({ kind, ...homePoint(angle, f), respawn: 0 });
+  const { bay, spawn } = HOME;
+  /** Looking out from the middle of the bay on a bearing, the place this far inland of its shore. Less than nothing is out over the water. */
+  const ashore = (kind: KindId, bearing: number, inland: number) => {
+    out.push({ kind, ...firstPointWithin(bay.x, bay.y, bearing, -inland), respawn: 0 });
   };
-  // Keep the stretch of beach by the pier clear so a new player isn't jumped on arrival.
-  const pierAngle = Math.atan2(HOME.pier.y1 - HOME.pier.y0, HOME.pier.x1 - HOME.pier.x0);
+  // The pier, as seen from the middle of the bay. Crabs keep to either side of it, so a new player isn't jumped on arrival.
+  const pier = Math.atan2(spawn.y - bay.y, spawn.x - bay.x);
   for (let i = 0; i < 7; i++) {
-    const a = pierAngle + 0.6 + ((TAU - 1.2) * (i + rng() * 0.6)) / 7;
-    place('crab', a, 0.86 + rng() * 0.08);
+    const side = i % 2 ? 1 : -1;
+    ashore('crab', pier + side * (0.5 + (1.5 * (Math.floor(i / 2) + rng() * 0.6)) / 4), 6 + rng() * 10);
   }
+  // Boars roam the ground behind the beach.
+  const back = spawn.facing + Math.PI;
   for (let i = 0; i < 4; i++) {
-    place('boar', (TAU * (i + rng() * 0.7)) / 4, 0.25 + rng() * 0.3);
+    const a = (TAU * (i + rng() * 0.7)) / 4;
+    const far = 60 + rng() * 40;
+    out.push({ kind: 'boar', x: spawn.x + Math.cos(back) * 150 + Math.cos(a) * far, y: spawn.y + Math.sin(back) * 150 + Math.sin(a) * far, respawn: 0 });
   }
-  // Gulls keep to the far side of the island from the pier, just off the beach.
+  // Gulls keep to the shores of the bay well away from the pier, just off the beach.
   for (let i = 0; i < 3; i++) {
-    place('gull', pierAngle + Math.PI + (i - 1) * 1.3 + (rng() - 0.5) * 0.5, 1.08 + rng() * 0.1);
+    ashore('gull', pier + (i - 1) * 1.7 + (i === 1 ? 2.2 : 0) + (rng() - 0.5) * 0.3, -(10 + rng() * 12));
   }
   return out;
 }

@@ -1,5 +1,5 @@
 import type { Game, World } from '../game.ts';
-import { directionAwayFromNearestLand, distanceToNearestShoreline, homePoint, nearLand } from '../islands.ts';
+import { directionAwayFromNearestLand, firstPointWithin, HOME, nearLand } from '../islands.ts';
 import type { Harbor } from '../islands.ts';
 import { addItem, BULK_ITEMS } from '../items.ts';
 import { def, KINDS, kindDef } from '../kinds.ts';
@@ -151,15 +151,14 @@ function pickEnemy(game: Game): KindId {
 export function spawnEnemy(game: Game, kind: KindId = pickEnemy(game)): Ship {
   // In the water around the home island, wherever a player is, so the starting waters are never empty.
   const others = ships(game);
-  let { x, y } = homePoint(0, 0);
+  let { x, y } = HOME.middle;
   for (let i = 0; i < 20; i++) {
+    // Coming in from the open sea towards the island, as far off its shore as she is to arrive.
     const a = game.rng() * TAU;
-    const d = ENEMY_OFFSHORE_MIN + game.rng() * ENEMY_OFFSHORE_SPREAD;
-    const shore = homePoint(a, 1);
-    x = shore.x + Math.cos(a) * d;
-    y = shore.y + Math.sin(a) * d;
-    const clear = others.every((o) => Math.hypot(o.pos.x - x, o.pos.y - y) > 80);
-    if (clear && distanceToNearestShoreline(x, y) >= 80) break;
+    const off = ENEMY_OFFSHORE_MIN + game.rng() * ENEMY_OFFSHORE_SPREAD;
+    const far = HOME.reach + 2 * (ENEMY_OFFSHORE_MIN + ENEMY_OFFSHORE_SPREAD);
+    ({ x, y } = firstPointWithin(HOME.middle.x + Math.cos(a) * far, HOME.middle.y + Math.sin(a) * far, a + Math.PI, off));
+    if (others.every((o) => Math.hypot(o.pos.x - x, o.pos.y - y) > 80)) break;
   }
   const s = createShip(game, kind, x, y);
   face(s, game.rng() * TAU - Math.PI);

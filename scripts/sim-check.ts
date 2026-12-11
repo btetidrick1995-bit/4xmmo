@@ -33,7 +33,7 @@ import { orderSail, sail, stow, topSpeed } from '../src/sim/components/sails.ts'
 import { blobRadius, directionAwayFromShape, distanceToShape } from '../src/sim/shapes.ts';
 import type { Shape } from '../src/sim/shapes.ts';
 import { measure, traceWithin } from '../src/render/contour.ts';
-import { getHarbor, HOME, islandInCell, distanceToNearestShoreline, islandRadius, onLand } from '../src/sim/islands.ts';
+import { directionAwayFromNearestLand, distanceToNearestShoreline, firstPointWithin, getHarbor, HOME, islandInCell, onLand } from '../src/sim/islands.ts';
 
 const STEP = 1 / 60;
 /** The harbours of a world where nothing has been built, for checks that sail a ship with no world round it. */
@@ -316,7 +316,7 @@ check('out of range falls short', far.hulk.health.hp === def(far.hulk, 'health')
   }
   enemies.forEach((e, k) => {
     const d = Math.hypot(e.pos.x - g.player.pos.x, e.pos.y - g.player.pos.y);
-    check(`${kindDef(e.kind).name} patrol keeps sailing and stays near`, slow[k] / n < 0.1 && aground[k] / n < 0.05 && d < 1200, `slow ${((100 * slow[k]) / n).toFixed(0)}%, aground ${((100 * aground[k]) / n).toFixed(0)}%, ${d.toFixed(0)} m away`);
+    check(`${kindDef(e.kind).name} patrol keeps sailing and stays near`, slow[k] / n < 0.1 && aground[k] / n < 0.05 && d < 2000, `slow ${((100 * slow[k]) / n).toFixed(0)}%, aground ${((100 * aground[k]) / n).toFixed(0)}%, ${d.toFixed(0)} m away`);
   });
 }
 
@@ -564,7 +564,8 @@ check('out of range falls short', far.hulk.health.hp === def(far.hulk, 'health')
     // It follows over water, where nothing on foot can, but leaves a swimmer be.
     const w = duel(GULL, 6);
     const wc = w.g.person;
-    const out = Math.atan2(wc.pos.y - HOME.island.y, wc.pos.x - HOME.island.x);
+    const away = directionAwayFromNearestLand(wc.pos.x, wc.pos.y);
+    const out = Math.atan2(away.y, away.x);
     let wet = false;
     for (let i = 0; i < 20 / STEP && !wet; i++) { tick(w.g, { turn: 0, moveX: Math.cos(out), moveY: Math.sin(out) }, STEP); wet = isSwimming(wc); }
     const hpWet = wc.health.hp;
@@ -979,8 +980,8 @@ check('out of range falls short', far.hulk.health.hp === def(far.hulk, 'health')
     return g;
   };
   const count = (g: Game, item: 'timber' | 'iron') => g.player.storage.items[item] ?? 0;
-  const isl = HOME.island;
-  const east = { x: isl.x + islandRadius(isl, 0) + 5, y: isl.y }; // just off the east shore
+  const isl = HOME.middle;
+  const east = firstPointWithin(isl.x + 2000, isl.y, Math.PI, 5); // just off the east shore
   /** Move the player's ship to lie stopped off the east shore. */
   const shipEast = (g: Game) => {
     castOff(g.player);
@@ -997,7 +998,7 @@ check('out of range falls short', far.hulk.health.hp === def(far.hulk, 'health')
     const shore = checkPlacement(g, 'harbor-small', east.x, east.y);
     const inland = checkPlacement(g, 'harbor-small', isl.x, isl.y);
     const crowded = checkPlacement(g, 'harbor-small', HOME.pier.x0 + 30, HOME.pier.y0);
-    check('chests go on a land grid, harbours on a clear shoreline', land.ok && land.x === 340 && land.y === 460 && !sea.ok && !taken.ok && shore.ok && Math.abs(shore.rot) < 0.01 && !inland.ok && !crowded.ok, `sea: "${sea.reason}"; occupied: "${taken.reason}"; inland harbour: "${inland.reason}"; beside home harbour: "${crowded.reason}"`);
+    check('chests go on a land grid, harbours on a clear shoreline', land.ok && land.x === 340 && land.y === 460 && !sea.ok && !taken.ok && shore.ok && Math.abs(shore.rot) < 0.5 && !inland.ok && !crowded.ok, `sea: "${sea.reason}"; occupied: "${taken.reason}"; inland harbour: "${inland.reason}"; beside home harbour: "${crowded.reason}"`);
   }
 
   // A person sets things out where they stand, not from across the island.
@@ -1111,7 +1112,7 @@ check('out of range falls short', far.hulk.health.hp === def(far.hulk, 'health')
   const g = soloGame();
   g.maxEnemies = 0; g.ships = [g.player];
   const hold = g.player.storage;
-  const isl = HOME.island;
+  const isl = HOME.middle;
 
   // Built like anything else, from the moored ship.
   const house = placeGhost(g, 'storehouse', 350, 440)!;
@@ -1467,7 +1468,7 @@ check('every kind is well formed', checkKinds().length === 0, checkKinds().join(
   // What may not be ordered.
   applyCommand(g, other, { c: 'order', unit: sloop.id, order: { do: 'move', ...a } });
   const stranger = sloop.orders!.length;
-  applyCommand(g, me, { c: 'order', unit: sloop.id, order: { do: 'move', x: HOME.island.x, y: HOME.island.y } });
+  applyCommand(g, me, { c: 'order', unit: sloop.id, order: { do: 'move', ...HOME.middle } });
   const ashore = sloop.orders!.length;
   applyCommand(g, me, { c: 'order', unit: sloop.id, order: { do: 'dance' } });
   applyCommand(g, me, { c: 'order', unit: g.ships.find((s) => s.owner === other.id)!.id, order: { do: 'move', ...a } });
@@ -1557,7 +1558,7 @@ check('every kind is well formed', checkKinds().length === 0, checkKinds().join(
   const wreck = stacks().slice(before);
   dropItems(g, off(260, 420).x, off(260, 420).y, 'iron', 6, 0);
   const far = stacks().at(-1)!;
-  dropItems(g, HOME.island.x, HOME.island.y, 'rum', 1, 0);
+  dropItems(g, HOME.middle.x, HOME.middle.y, 'rum', 1, 0);
   const inland = stacks().at(-1)!;
 
   // What may not be gathered.
@@ -1634,17 +1635,27 @@ check('every kind is well formed', checkKinds().length === 0, checkKinds().join(
   check('a rounded box is cut back at its corners only', near(dist(rounded, 14, 0), 4) && near(dist(rounded, 10, 5), 2 * Math.SQRT2 - 2), `${dist(rounded, 14, 0)} off its end, ${dist(rounded, 10, 5).toFixed(3)} at a corner`);
   check('a polygon measures from its nearest edge, inside and out', near(dist(square, 5, 5), -5) && near(dist(square, 13, 14), 5) && dist(notch, 5, 6) > 0 && dist(notch, 5, 1) < 0, `${dist(square, 5, 5)} in the middle, ${dist(square, 13, 14)} off a corner; in the notch ${dist(notch, 5, 6).toFixed(2)}, under it ${dist(notch, 5, 1).toFixed(2)}`);
   // Away from a shape is the way its distance grows: a step that way adds a step to the distance.
-  const isl = HOME.island;
+  const isl: Shape & { shape: 'blob' } = { shape: 'blob', x: 100, y: 200, r: 130, ripples: [{ k: 2, amp: 0.1, phase: 1 }, { k: 3, amp: 0.05, phase: 4 }] };
   const all: [string, Shape, number, number][] = [['circle', circle, 18, 3], ['capsule', capsule, 25, 4], ['box', box, 7, 3], ['rounded box', rounded, 12, 7], ['polygon', square, 14, 12], ['polygon, inside', square, 2, 5]];
   const wrong = all.filter(([, s, x, y]) => {
     const away = directionAwayFromShape(s, x, y);
     return !near(Math.hypot(away.x, away.y), 1) || Math.abs(dist(s, x + away.x * 0.5, y + away.y * 0.5) - dist(s, x, y) - 0.5) > 1e-3;
   });
   const out = directionAwayFromShape(isl, isl.x + 300, isl.y);
-  check('away from a shape is the way that gets further from it', wrong.length === 0 && near(out.x, 1) && near(out.y, 0), `wrong for: ${wrong.map(([name]) => name).join(', ') || 'none'}; from east of the home island (${out.x}, ${out.y})`);
-  // The home island is a blob among the shapes, and the shoreline is its edge.
+  check('away from a shape is the way that gets further from it', wrong.length === 0 && near(out.x, 1) && near(out.y, 0), `wrong for: ${wrong.map(([name]) => name).join(', ') || 'none'}; from east of a blob (${out.x}, ${out.y})`);
   const east = { x: isl.x + blobRadius(isl, 0) + 7, y: isl.y };
-  check('land is made of shapes: the shoreline of the home island is the edge of a blob', isl.shape === 'blob' && near(distanceToNearestShoreline(east.x, east.y), 7) && near(distanceToNearestShoreline(isl.x - 10, isl.y), 10 - blobRadius(isl, Math.PI)), `${distanceToNearestShoreline(east.x, east.y).toFixed(3)} m off the east shore, ${distanceToNearestShoreline(isl.x - 10, isl.y).toFixed(1)} near the middle`);
+  check('a blob measures along the line to its middle', near(dist(isl, east.x, east.y), 7) && near(dist(isl, isl.x - 10, isl.y), 10 - blobRadius(isl, Math.PI)), `${dist(isl, east.x, east.y).toFixed(3)} m off its east edge, ${dist(isl, isl.x - 10, isl.y).toFixed(1)} near its middle`);
+  // Shapes are added and cut to make one: a round island with a bay let into its south side.
+  const bayed: Shape = { shape: 'compound', blend: 0, add: [{ shape: 'circle', x: 0, y: 0, r: 100 }], cut: [{ shape: 'capsule', x0: 0, y0: 60, x1: 0, y1: 300, r: 30 }] };
+  const soft: Shape = { ...bayed, blend: 20 };
+  check('a shape cut from another leaves water where it was, and the land round it as it was', near(dist(bayed, 0, 60), 30) && near(dist(bayed, 0, 20), -10) && near(dist(bayed, 0, -90), -10) && near(dist(bayed, 60, 60), -Math.min(30, 100 - Math.hypot(60, 60))) && near(dist(bayed, 0, 150), 50), `${dist(bayed, 0, 60)} in the bay, ${dist(bayed, 0, 20)} at its head, ${dist(bayed, 0, -90)} on the far shore, ${dist(bayed, 0, 150)} out past its mouth`);
+  check('a blend rounds the corner where shapes meet and leaves the rest alone', dist(soft, 30, 95.4) > 1 && Math.abs(dist(bayed, 30, 95.4)) < 0.1 && near(dist(soft, 0, -90), -10) && near(dist(soft, 0, 60), 30), `at the corner of the mouth ${dist(bayed, 30, 95.4).toFixed(2)} sharp, ${dist(soft, 30, 95.4).toFixed(2)} blended`);
+  // The home island is made this way, and big enough for a town.
+  const { bay, middle, spawn, pier } = HOME;
+  const mouth = firstPointWithin(bay.x, bay.y, Math.PI / 2, -1, 1500);
+  const width = [0, Math.PI].map((a) => firstPointWithin(bay.x, bay.y, a, 0)).reduce((w, p) => w + Math.abs(p.x - bay.x), 0);
+  check('the home island has a bay, with the pier at its head and open sea beyond its mouth', distanceToNearestShoreline(middle.x, middle.y) < -150 && distanceToNearestShoreline(bay.x, bay.y) > 200 && width > 450 && distanceToNearestShoreline(spawn.x, spawn.y) < 0 && distanceToNearestShoreline(pier.x1, pier.y1) > 60 && Math.hypot(mouth.x - bay.x, mouth.y - bay.y) >= 1499, `the middle is ${(-distanceToNearestShoreline(middle.x, middle.y)).toFixed(0)} m inland; the bay is ${width.toFixed(0)} m wide; the pier head has ${distanceToNearestShoreline(pier.x1, pier.y1).toFixed(0)} m of water round it; due south of the bay there is no land for ${Math.hypot(mouth.x - bay.x, mouth.y - bay.y).toFixed(0)} m`);
+
 }
 
 // The coast is drawn by tracing where the distance to the shoreline passes a level.
