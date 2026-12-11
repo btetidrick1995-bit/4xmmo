@@ -123,12 +123,12 @@ Not in this plan. Orders still sail and walk in a straight line. When routes are
 
 ## The changes, in order
 
-Each is one change: made, checked, reported, and then the next is asked for. Play should be the same after each of the first two. Changes 1 and 2 are done.
+Each is one change: made, checked, reported, and then the next is asked for. Play should be the same after each of the first two. Changes 1 to 3 are done.
 
 1. **The shoreline questions, answered by today's islands.** Done. `distanceToNearestShoreline` and `directionAwayFromNearestLand` in `src/sim/islands.ts`, and every caller in `src/sim` and `src/audio` moved onto them: `hull.ts`, `patrol.ts`, `place.ts`, `building.ts`, `pier.ts`, `creature.ts`, `cannonball.ts`, `burst.ts`, `orders/move.ts`, `orders/gather.ts`, `sound.ts`. Only `islands.ts` and `render/draw/terrain.ts` now know an island is a centre and a radius. `layoutHarbor` takes the point where the pier leaves the shore, and a pier no longer names its island. `homePoint(angle, part)` gives a place on the home island for the things that are set out round it, until the home island is a piece that says where they go. A step of the world with 20 players went from about 0.19 ms to about 0.23 ms.
 2. **Shapes.** Done. `src/sim/shapes.ts` holds the five kinds of shape, `distanceToShape` and `directionAwayFromShape`. An island is a `blob`, and the land in a cell of the sea is a list of shapes that so far holds one. The circle, capsule, box and polygon are checked but nothing is made of them yet.
-3. **Adding and cutting.** A home island with a bay, as the first piece made by hand.
-4. **Drawing from the traced coast.** `terrain.ts` stops knowing about circles.
+3. **Drawing from the traced coast.** Done, and moved ahead of the bay so that the bay can be seen the day it is made. `render/contour.ts` measures the distance to the shoreline on a grid and finds the outline where it passes a level. `render/draw/terrain.ts` takes the world a patch of 350 m at a time, traces each band of colour once, and keeps it. It no longer knows what land is made of. The bands are now so many metres from the shoreline, where they were parts of an island's radius, so a small island has less grass than it had.
+4. **Adding and cutting.** A home island with a bay, as the first piece made by hand.
 5. **The obstacle questions, over buckets.** `footprint` becomes a shape, and buildings block through it.
 6. **Saving what changes in a chunk.** Done together with saving every entity worth keeping, and with seeds and named worlds.
 7. **Chunk generation with the new shapes**, placing rocks and trees as entities.

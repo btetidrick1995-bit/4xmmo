@@ -32,6 +32,7 @@ import { ENEMY_KINDS } from '../src/sim/components/patrol.ts';
 import { orderSail, sail, stow, topSpeed } from '../src/sim/components/sails.ts';
 import { blobRadius, directionAwayFromShape, distanceToShape } from '../src/sim/shapes.ts';
 import type { Shape } from '../src/sim/shapes.ts';
+import { measure, traceWithin } from '../src/render/contour.ts';
 import { getHarbor, HOME, islandInCell, distanceToNearestShoreline, islandRadius, onLand } from '../src/sim/islands.ts';
 
 const STEP = 1 / 60;
@@ -1644,6 +1645,22 @@ check('every kind is well formed', checkKinds().length === 0, checkKinds().join(
   // The home island is a blob among the shapes, and the shoreline is its edge.
   const east = { x: isl.x + blobRadius(isl, 0) + 7, y: isl.y };
   check('land is made of shapes: the shoreline of the home island is the edge of a blob', isl.shape === 'blob' && near(distanceToNearestShoreline(east.x, east.y), 7) && near(distanceToNearestShoreline(isl.x - 10, isl.y), 10 - blobRadius(isl, Math.PI)), `${distanceToNearestShoreline(east.x, east.y).toFixed(3)} m off the east shore, ${distanceToNearestShoreline(isl.x - 10, isl.y).toFixed(1)} near the middle`);
+}
+
+// The coast is drawn by tracing where the distance to the shoreline passes a level.
+{
+  const circle: Shape = { shape: 'circle', x: 52, y: 47, r: 30 };
+  const field = measure((x, y) => distanceToShape(circle, x, y), 0, 0, 100, 5);
+  // The area of a closed outline, from its corners.
+  const area = (o: number[]) => {
+    let sum = 0;
+    for (let i = 0; i < o.length; i += 2) sum += o[i] * o[(i + 3) % o.length] - o[(i + 2) % o.length] * o[i + 1];
+    return Math.abs(sum) / 2;
+  };
+  const traced = (level: number) => traceWithin(field, level).reduce((sum, o) => sum + area(o), 0);
+  const corners = traceWithin(field, 0).flatMap((o) => o.flatMap((_, i) => (i % 2 ? [] : [distanceToShape(circle, o[i], o[i + 1])])));
+  const furthest = Math.max(...corners);
+  check('tracing a circle on a grid gives its area, and nothing outside it', Math.abs(traced(0) / (Math.PI * 900) - 1) < 0.01 && Math.abs(traced(10) / (Math.PI * 1600) - 1) < 0.01 && traced(-40) === 0 && furthest < 0.05, `${traced(0).toFixed(0)} of ${(Math.PI * 900).toFixed(0)} m2; 10 m out ${traced(10).toFixed(0)} of ${(Math.PI * 1600).toFixed(0)}; furthest corner ${furthest.toFixed(3)} m outside`);
 }
 
 process.exit(failures ? 1 : 0);

@@ -12,7 +12,7 @@ import { drawCreature } from './draw/creature.ts';
 import { drawBuildCursor, drawNames, drawOrders, drawSelection, drawSupplyRanges, drawThrow } from './draw/overlay.ts';
 import { drawBalls, drawGrenades, drawShots } from './draw/projectiles.ts';
 import { drawFiringArcs, drawShip } from './draw/ship.ts';
-import { drawLand, drawShallows, drawWaves, islandsInView, WATER } from './draw/terrain.ts';
+import { drawLand, drawShallows, drawWaves, WATER } from './draw/terrain.ts';
 import { visible } from './frame.ts';
 import type { Frame } from './frame.ts';
 import type { Scenery } from './scenery.ts';
@@ -42,13 +42,12 @@ export function drawScene(ctx: CanvasRenderingContext2D, s: State, scenery: Scen
   const halfW = w / 2 / cam.zoom;
   const halfH = h / 2 / cam.zoom;
   const f: Frame = { ctx, t: world.time, zoom: cam.zoom, x0: cam.x - halfW, y0: cam.y - halfH, x1: cam.x + halfW, y1: cam.y + halfH };
-  const islands = islandsInView(f);
 
   // The painter's order: each line is drawn over the ones before it.
-  for (const isl of islands) drawShallows(f, isl);
+  drawShallows(f);
   drawWaves(f);
   for (const wake of wakes.values()) wake.draw(ctx);
-  for (const isl of islands) drawLand(f, isl);
+  drawLand(f);
   for (const s of buildings(world)) drawHarborPlan(f, s);
   for (const harbor of world.harbors) drawBerths(f, harbor, world);
   for (const harbor of world.harbors) drawPier(f, harbor.pier);
