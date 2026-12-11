@@ -2,7 +2,6 @@ import { createHash } from 'node:crypto';
 import pg from 'pg';
 import type { ItemId } from '../src/sim/items.ts';
 import type { Entity } from '../src/sim/entities.ts';
-import type { KindId } from '../src/sim/kinds.ts';
 
 // What outlives a server restart, and where it is kept. The game runs from
 // memory; this is read when the server starts and when someone signs in, and
@@ -34,28 +33,13 @@ export interface SavedPlayer {
 /** Where a saved body is. One in the water is saved as ashore, and found to be swimming when the world next steps. */
 export type SavedPlace = { at: 'helm' } | { at: 'deck'; x: number; y: number } | { at: 'ashore' };
 
-/** A body as it was saved before it was an entity. */
-interface OldCharacter {
-  x: number;
-  y: number;
-  facing: number;
-  aboard: boolean;
-  atHelm: boolean;
-  lx: number;
-  ly: number;
-  hp: number;
-  pack: Items;
-}
-
-/** A save in any form it has had, as the form it has now: a fleet where there was one ship, and a person where there was a character. */
-export function upgradePlayer(state: unknown): SavedPlayer | null {
-  if (!state) return null;
-  const s = state as Partial<SavedPlayer> & { cls?: string; ship?: Omit<SavedShip, 'cls'>; character?: OldCharacter };
-  const ships = s.ships?.length ? s.ships : s.ship ? [{ cls: s.cls ?? 'Brig', ...s.ship }] : null;
-  const c = s.character;
-  const person = s.person ?? (c && { x: c.x, y: c.y, heading: c.facing, hp: c.hp, pack: c.pack, place: c.atHelm ? { at: 'helm' as const } : c.aboard ? { at: 'deck' as const, x: c.lx, y: c.ly } : { at: 'ashore' as const } });
-  if (!ships || !person) return null;
-  return { kills: s.kills ?? 0, ships, current: s.ships?.length ? s.current ?? 0 : 0, person };
+/**
+ * A saved player as it was read from the store, if it is in the form above. One in a form
+ * that is no longer written is taken as no save at all, and that player starts afresh.
+ */
+export function readPlayer(state: unknown): SavedPlayer | null {
+  const s = state as Partial<SavedPlayer> | null;
+  return s && Array.isArray(s.ships) && s.ships.length > 0 && s.person?.place ? (s as SavedPlayer) : null;
 }
 
 /** The parts of the world that players have changed. */
@@ -65,34 +49,10 @@ export interface SavedWorld {
   buildings: Entity[];
 }
 
-/** A building as it was saved before buildings were entities. */
-interface OldStructure {
-  id: number;
-  kind: KindId;
-  x: number;
-  y: number;
-  rot: number;
-  built: boolean;
-  delivered: Partial<Record<ItemId, number>>;
-  upgrade: KindId | null;
-  demolish: boolean;
-  missing: ItemId | null;
-  storage: Entity['storage'] | null;
-  fixed?: boolean;
-}
-
-/** A world saved when what was built was kept as a list of structures is read as the same buildings. */
-function upgradeWorld(data: unknown): SavedWorld | null {
-  if (!data) return null;
-  const w = data as Partial<SavedWorld> & { structures?: OldStructure[] };
-  if (w.buildings) return w as SavedWorld;
-  const buildings = (w.structures ?? []).map((s): Entity => {
-    const e: Entity = { id: s.id, kind: s.kind, pos: { x: s.x, y: s.y }, heading: s.rot, building: { built: s.built, delivered: s.delivered, upgrade: s.upgrade, demolish: s.demolish, missing: s.missing } };
-    if (s.fixed) e.building!.fixed = true;
-    if (s.storage) e.storage = s.storage;
-    return e;
-  });
-  return { nextId: w.nextId ?? 1, buildings };
+/** A saved world as it was read from the store, if it is in the form above. One in a form that is no longer written is taken as no save at all. */
+function readWorld(data: unknown): SavedWorld | null {
+  const w = data as Partial<SavedWorld> | null;
+  return w && Array.isArray(w.buildings) && typeof w.nextId === 'number' ? (w as SavedWorld) : null;
 }
 
 export interface Account {
@@ -123,16 +83,16 @@ export class MemoryStore implements Store {
     const key = fingerprint(token);
     let a = this.accounts.get(key);
     if (!a) this.accounts.set(key, (a = { id: this.accounts.size + 1, name, state: null }));
-    return { ...a, state: upgradePlayer(a.state) };
+    return { ...a, state: readPlayer(a.state) };
   }
-  /** Kept as whatever it was given, so a check can hand it a player in an old form. */
+  /** Kept as whatever it was given, so a check can hand it a player in a form that is no longer read. */
   async savePlayer(id: number, state: unknown): Promise<void> {
     for (const a of this.accounts.values()) if (a.id === id) a.state = structuredClone(state);
   }
   async loadWorld(): Promise<SavedWorld | null> {
-    return upgradeWorld(this.world);
+    return readWorld(this.world);
   }
-  /** Kept as whatever it was given, so a check can hand it a world in an old form. */
+  /** Kept as whatever it was given, so a check can hand it a world in a form that is no longer read. */
   async saveWorld(world: unknown): Promise<void> {
     this.world = structuredClone(world);
   }
@@ -170,7 +130,7 @@ export class PostgresStore implements Store {
        RETURNING id, name, state`,
       [fingerprint(token), name],
     );
-    return { id: r.rows[0].id, name: r.rows[0].name, state: upgradePlayer(r.rows[0].state) };
+    return { id: r.rows[0].id, name: r.rows[0].name, state: readPlayer(r.rows[0].state) };
   }
 
   async savePlayer(id: number, state: SavedPlayer): Promise<void> {
@@ -179,7 +139,7 @@ export class PostgresStore implements Store {
 
   async loadWorld(): Promise<SavedWorld | null> {
     const r = await this.pool.query("SELECT data FROM world WHERE key = 'main'");
-    return upgradeWorld(r.rows[0]?.data);
+    return readWorld(r.rows[0]?.data);
   }
 
   async saveWorld(world: SavedWorld): Promise<void> {

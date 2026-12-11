@@ -258,34 +258,18 @@ const b = await connect('Bart');
   await doomed.close();
 }
 
-// --- A world saved before buildings were entities -----------------------------------
+// --- Saves in a form that is no longer written -----------------------------------------
 {
   const old = new MemoryStore();
-  await old.saveWorld({
-    nextId: 77,
-    structures: [
-      { id: 0, kind: 'harbor-large', x: HOME.pier.x0, y: HOME.pier.y0 + 8, rot: Math.PI / 2, built: true, delivered: {}, upgrade: null, demolish: false, missing: null, storage: null, fixed: true },
-      { id: 41, kind: 'chest', x: 340, y: 460, rot: 0, built: true, delivered: {}, upgrade: null, demolish: false, missing: null, storage: { capacity: 200, items: { timber: 3 } } },
-      { id: 42, kind: 'storehouse', x: 350, y: 440, rot: 0, built: false, delivered: { timber: 4 }, upgrade: null, demolish: false, missing: 'iron', storage: null },
-    ],
-  });
-  // A player saved when a player had one ship and a character.
+  await old.saveWorld({ nextId: 77, structures: [{ id: 41, kind: 'chest', x: 340, y: 460, rot: 0, built: true }] });
   const account = await old.account(token('Olga'), 'Olga');
-  await old.savePlayer(account.id, {
-    kills: 2,
-    cls: 'Sloop',
-    ship: { x: HOME.pier.x1 + 150, y: HOME.pier.y1 + 150, heading: 1, hp: 30, hold: { rum: 2 }, mooring: null },
-    character: { x: HOME.spawn.x, y: HOME.spawn.y, facing: 1, aboard: false, atHelm: false, lx: 0, ly: 0, hp: 64, pack: { cutlass: 1 } },
-  });
+  await old.savePlayer(account.id, { kills: 2, cls: 'Sloop', ship: { x: 0, y: 0, heading: 1, hp: 30, hold: { rum: 2 }, mooring: null }, character: { x: 0, y: 0, hp: 64 } });
   const again = await startServer(PORT + 2, old);
   const built = buildingsOf(again.game);
-  const chest = built.find((s) => s.id === 41);
-  const plan = built.find((s) => s.id === 42);
-  check('a world saved in the old form comes back as the same buildings', built.length === 3 && built.filter((s) => s.fixed).length === 1 && chest?.built === true && chest.storage?.items.timber === 3 && chest.x === 340 && plan?.built === false && plan.delivered.timber === 4 && again.game.nextId >= 77 && again.game.harbors.length === 1, `${built.length} buildings, ${built.filter((s) => s.fixed).length} of them the home harbour; chest holds ${chest?.storage?.items.timber} timber; the plan has ${plan?.delivered.timber} delivered`);
+  check('a world saved in a form no longer read starts as a new world', built.length === 1 && built[0].fixed === true, `${built.length} building, the home harbour: ${built[0]?.fixed === true}`);
   const olga = await connect('Olga', {}, PORT + 2);
   const og = olga.game();
-  const her = again.game.players.find((p) => p.name === 'Olga')!;
-  check('a player saved in the old form comes back as they were', og.local.kills === 2 && og.ships.filter((s) => s.owner === og.local.id).length === 1 && og.player.kind === 'sloop' && og.player.storage.items.rum === 2 && Math.round(og.player.health.hp) === 30 && !isAboard(og.person) && Math.hypot(og.person.pos.x - HOME.spawn.x, og.person.pos.y - HOME.spawn.y) < 1 && Math.round(her.person.health.hp) >= 64 && og.person.storage.items.cutlass === 1 && og.person.fighter.wielding === 'cutlass', `${og.local.kills} sunk; a ${og.player.kind} with ${og.player.storage.items.rum} rum and ${og.player.health.hp} hull; ashore: ${!isAboard(og.person)}; health ${her.person.health.hp.toFixed(0)}; carrying ${JSON.stringify(og.person.storage.items)}`);
+  check('a player saved in a form no longer read starts afresh', og.local.kills === 0 && og.player.kind === 'brig' && !og.player.storage.items.rum && !isAboard(og.person), `kills ${og.local.kills}; a ${og.player.kind} with ${og.player.storage.items.rum ?? 0} rum; ashore: ${!isAboard(og.person)}`);
   olga.ws.close();
   await again.close();
 }
