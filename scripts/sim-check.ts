@@ -1,10 +1,12 @@
 // Headless sanity check of the sailing model: node scripts/sim-check.ts
+import { PERSON_RADIUS } from '../src/sim/components/place.ts';
 import { availableAction, goOverboard, helmPosition, isAboard, isAtHelm, isSwimming, putAshore, standAtHelm, standOnDeck, WALK_SPEED } from '../src/sim/components/place.ts';
 import { action, addPlayer, addShip, fleet, holdAction, holdInteract, interact, playerById, removePlayer, stepGame } from '../src/sim/game.ts';
 import { addItem, createStorage, storageStacks, storageUsed, transfer } from '../src/sim/items.ts';
 import { creatures, spawnCreature } from '../src/sim/components/creature.ts';
 import type { CreatureEntity } from '../src/sim/components/creature.ts';
 import { remove } from '../src/sim/entities.ts';
+import { directionAwayFromNearestObstacle, distanceToNearestObstacle } from '../src/sim/components/footprint.ts';
 import { berthPose, castOff, DOCK_RANGE, DOCK_TIME, dockCheck, freeBerths, moor } from '../src/sim/components/mooring.ts';
 import { counterpart, nearContainer } from '../src/sim/components/storage.ts';
 import { sources, SUPPLY_RANGE, supplier } from '../src/sim/components/supply.ts';
@@ -1672,6 +1674,58 @@ check('every kind is well formed', checkKinds().length === 0, checkKinds().join(
   const corners = traceWithin(field, 0).flatMap((o) => o.flatMap((_, i) => (i % 2 ? [] : [distanceToShape(circle, o[i], o[i + 1])])));
   const furthest = Math.max(...corners);
   check('tracing a circle on a grid gives its area, and nothing outside it', Math.abs(traced(0) / (Math.PI * 900) - 1) < 0.01 && Math.abs(traced(10) / (Math.PI * 1600) - 1) < 0.01 && traced(-40) === 0 && furthest < 0.05, `${traced(0).toFixed(0)} of ${(Math.PI * 900).toFixed(0)} m2; 10 m out ${traced(10).toFixed(0)} of ${(Math.PI * 1600).toFixed(0)}; furthest corner ${furthest.toFixed(3)} m outside`);
+}
+
+// What stands on the ground is in the way of whatever goes on foot.
+{
+  const g = soloGame();
+  g.maxEnemies = 0; g.ships = [g.player];
+  for (const m of creatures(g)) remove(m);
+  g.creatureSpawns.length = 0;
+  const c = g.person;
+  // A storehouse, 7 m wide and 5 m deep, straight up the beach from where they stand.
+  const at = { x: Math.round(HOME.spawn.x), y: Math.round(HOME.spawn.y) - 30 };
+  const house = placeGhost(g, 'storehouse', at.x, at.y)!;
+  const walkNorth = (sec: number, moveX = 0) => { for (let i = 0; i < sec / STEP; i++) tick(g, { turn: 0, moveX, moveY: -1 }, STEP); };
+  putAshore(c, at.x + 1, at.y + 12, -Math.PI / 2);
+  const planned = distanceToNearestObstacle(g, at.x, at.y, 'ground');
+  walkNorth(0.5);
+  const throughPlan = house.built === false && c.pos.y < at.y + 12;
+  for (let i = 0; i < 20 / STEP && !house.built; i++) tick(g, { turn: 0 }, STEP);
+  // It is in the way from the step after the one that finished it.
+  tick(g, { turn: 0 }, STEP);
+  const inside = distanceToNearestObstacle(g, at.x, at.y, 'ground');
+  const beside = distanceToNearestObstacle(g, at.x + 5.5, at.y, 'ground');
+  const away = directionAwayFromNearestObstacle(g, at.x + 5.5, at.y, 'ground');
+  const far = distanceToNearestObstacle(g, at.x + 200, at.y, 'ground');
+  const afloat = distanceToNearestObstacle(g, at.x + 5.5, at.y, 'water');
+  check('a building is an obstacle once it is built, to what goes on the ground', planned === Infinity && throughPlan && house.built && Math.abs(inside + 2.5) < 1e-6 && Math.abs(beside - 2) < 1e-6 && Math.abs(away.x - 1) < 1e-6 && far === Infinity && afloat === Infinity, `while planned ${planned}; built: ${inside} in its middle, ${beside} m off its side, away is (${away.x.toFixed(2)}, ${away.y.toFixed(2)}); 200 m off ${far}; to a ship ${afloat}`);
+  // Walking straight at its wall they stop against it.
+  putAshore(c, at.x + 1, at.y + 8, -Math.PI / 2);
+  walkNorth(4);
+  const stopped = { x: c.pos.x, y: c.pos.y };
+  const gap = distanceToNearestObstacle(g, c.pos.x, c.pos.y, 'ground');
+  // Walking at it on a slant they slide along the wall and go on past the corner.
+  putAshore(c, at.x - 2, at.y + 8, -Math.PI / 2);
+  let touched = false, sunkIn = 0;
+  for (let i = 0; i < 6 / STEP; i++) {
+    tick(g, { turn: 0, moveX: 1, moveY: -1 }, STEP);
+    const d = distanceToNearestObstacle(g, c.pos.x, c.pos.y, 'ground');
+    if (d < PERSON_RADIUS + 0.01) touched = true;
+    if (d < PERSON_RADIUS - 1e-6) sunkIn++;
+  }
+  check('someone walking into a building stops at its wall, and on a slant slides along it and past', Math.abs(gap - PERSON_RADIUS) < 1e-6 && Math.abs(stopped.x - (at.x + 1)) < 0.01 && touched && sunkIn === 0 && c.pos.y < at.y - 2.5 && c.pos.x > at.x + 3.5, `stopped ${gap.toFixed(3)} m from the wall, ${(stopped.y - at.y).toFixed(2)} m south of its middle; on a slant ended at (${(c.pos.x - at.x).toFixed(1)}, ${(c.pos.y - at.y).toFixed(1)}) from it, having touched it: ${touched}`);
+  // A boar chasing someone past the corner of it slides along the wall, and never goes through.
+  g.creatureSpawns.push({ kind: 'boar', x: at.x, y: at.y - 8, respawn: 0 });
+  const boar = spawnCreature(g, 0);
+  putAshore(c, at.x + 6, at.y + 1, -Math.PI / 2);
+  const hp = c.health.hp;
+  let through = 0;
+  for (let i = 0; i < 12 / STEP && c.health.hp === hp; i++) {
+    tick(g, { turn: 0 }, STEP);
+    if (distanceToNearestObstacle(g, boar.pos.x, boar.pos.y, 'ground') < kindDef('boar').body!.radius - 1e-6) through++;
+  }
+  check('a creature on foot slides round the corner of a building to get at someone', through === 0 && c.health.hp < hp, `${through} steps inside it; player on ${c.health.hp} of ${hp}`);
 }
 
 process.exit(failures ? 1 : 0);

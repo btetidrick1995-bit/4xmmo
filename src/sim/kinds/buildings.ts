@@ -12,7 +12,7 @@ const STOREHOUSE_RANGE = 600;
 /** What every storehouse has: it holds more with each improvement, and supplies building sites all around it. */
 const STOREHOUSE = {
   family: 'building',
-  footprint: { size: [7, 5], radius: 4 },
+  footprint: { size: [7, 5], radius: 4, blocks: ['ground', 'shot'] },
   supply: { range: STOREHOUSE_RANGE },
 } satisfies Partial<KindDef>;
 
@@ -21,7 +21,7 @@ export const BUILDINGS = {
     name: 'Storage chest',
     family: 'building',
     building: { cost: { timber: 2 }, site: 'land' },
-    footprint: { size: [1.2, 0.9], radius: 0.8 },
+    footprint: { size: [1.2, 0.9], radius: 0.8, blocks: ['ground'] },
     storage: { capacity: 200, open: true },
   },
   storehouse: { ...STOREHOUSE, name: 'Storehouse', building: { cost: { timber: 10, iron: 2 }, site: 'land', upgradeTo: 'storehouse-2' }, storage: { capacity: 2500, open: true } },

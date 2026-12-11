@@ -80,11 +80,34 @@ The `footprint` component today is a size and a radius used only for placing bui
 Obstacles answer the same two questions as terrain:
 
 ```ts
-distanceToNearestObstacle(world, x, y, mover): number
-directionAwayFromNearestObstacle(world, x, y, mover): { x: number; y: number }
+distanceToNearestObstacle(world, x, y, layer): number
+directionAwayFromNearestObstacle(world, x, y, layer): { x: number; y: number }
 ```
 
-`mover` is who is asking, because the answer differs: a pier stops a ship and carries a person. How that is said in a kind's data is not settled (see "Open questions").
+### Layers: who is stopped by what
+
+The first idea was a list of kinds of mover (ship, person, flier), with each obstacle saying which it stops. That list would grow with every vehicle, and a rock would have to say what it thinks of tanks. Box2D and Godot put each body on a layer and have each say which layers it collides with. OpenRA and 0 A.D. keep apart what terrain a unit can cross and what an obstruction blocks. We take both rules.
+
+- **Where a mover can go is about terrain.** A kind says which ground it crosses: land, water, both, or neither because it flies. That is the shoreline question. A car is land, a ship is water, an amphibious vehicle is both.
+- **What stops a mover is a small fixed set of layers.** A mover moves in one layer, and an obstacle lists the layers it stops.
+
+| Layer | What moves in it | Stopped by, for example |
+|---|---|---|
+| `ground` | people, creatures on foot, cars, tanks, an amphibious vehicle ashore | rock, tree, wall, building |
+| `water` | ships, an amphibious vehicle afloat | pier, sea wall |
+| `shot` | cannonballs, bullets, grenades | wall, building, rock |
+
+A new vehicle picks a layer; it is not a new one. A tank is a wide thing in `ground`: the question gives a distance, the mover compares it with its own radius, and so a tank does not fit through a gap a person walks through.
+
+Decided on 2026-12-10:
+
+- **What flies is in no layer, and nothing stops it.**
+- **Shot does not go over things.** A wall stops every grenade and cannonball that crosses it. Lobbing over a wall would need a height on each obstacle and on each shot along its path; it can be added later.
+
+Two more things follow, each in a change of its own:
+
+- **Some obstacles also carry.** A pier stops `water` and lets what moves on `ground` cross the sea. A bridge is the same.
+- **Shot needs a third question.** A person is asked about each step and slides. A bullet goes many metres in a step and would pass through a wall between two of them. So shot asks what is the first thing between where it was and where it is, and is told the entity and the place, so that the wall can take the harm.
 
 ### Buckets find the shapes worth testing
 
@@ -123,21 +146,22 @@ Not in this plan. Orders still sail and walk in a straight line. When routes are
 
 ## The changes, in order
 
-Each is one change: made, checked, reported, and then the next is asked for. Play should be the same after each of the first two. Changes 1 to 4 are done.
+Each is one change: made, checked, reported, and then the next is asked for. Play should be the same after each of the first two. Changes 1 to 5 are done.
 
 1. **The shoreline questions, answered by today's islands.** Done. `distanceToNearestShoreline` and `directionAwayFromNearestLand` in `src/sim/islands.ts`, and every caller in `src/sim` and `src/audio` moved onto them: `hull.ts`, `patrol.ts`, `place.ts`, `building.ts`, `pier.ts`, `creature.ts`, `cannonball.ts`, `burst.ts`, `orders/move.ts`, `orders/gather.ts`, `sound.ts`. Only `islands.ts` and `render/draw/terrain.ts` now know an island is a centre and a radius. `layoutHarbor` takes the point where the pier leaves the shore, and a pier no longer names its island. `homePoint(angle, part)` gives a place on the home island for the things that are set out round it, until the home island is a piece that says where they go. A step of the world with 20 players went from about 0.19 ms to about 0.23 ms.
 2. **Shapes.** Done. `src/sim/shapes.ts` holds the five kinds of shape, `distanceToShape` and `directionAwayFromShape`. An island is a `blob`, and the land in a cell of the sea is a list of shapes that so far holds one. The circle, capsule, box and polygon are checked but nothing is made of them yet.
 3. **Drawing from the traced coast.** Done, and moved ahead of the bay so that the bay can be seen the day it is made. `render/contour.ts` measures the distance to the shoreline on a grid and finds the outline where it passes a level. `render/draw/terrain.ts` takes the world a patch of 350 m at a time, traces each band of colour once, and keeps it. It no longer knows what land is made of. The bands are now so many metres from the shoreline, where they were parts of an island's radius, so a small island has less grass than it had.
 4. **Adding and cutting.** Done. A `compound` is a shape made of shapes added and shapes cut, with the corners where they meet rounded by its `blend`. The home island is the first piece made by hand: about 1,300 m across, with a bay 500 m wide in its south shore, the home pier at the head of the bay, and two hooks of land narrowing its mouth to about 300 m. Pieces are a short list in `islands.ts`, looked at beside the generated islands, and no island is generated within 450 m of one. `firstPointWithin` finds a shore along a line, and places the pier, the creatures and the enemy ships. One thing learnt: a cut must cross the shore squarely and go well past it, or open water beside it measures as nearer land than it is.
-5. **The obstacle questions, over buckets.** `footprint` becomes a shape, and buildings block through it.
-6. **Saving what changes in a chunk.** Done together with saving every entity worth keeping, and with seeds and named worlds.
-7. **Chunk generation with the new shapes**, placing rocks and trees as entities.
-8. **Tools on foot.** Harvesting a tree, removing a rock.
-9. **Walls** that a player places.
+5. **The obstacle questions, over buckets, for the ground.** Done. `components/footprint.ts` holds the layers, the buckets and the questions. A footprint says what it `blocks`; a storehouse stops `ground` and `shot`, a chest `ground`. People and creatures on foot are put back outside whatever they walk into, and so slide along it. The obstacles are gathered afresh at the start of every step, which is simple and will want replacing with buckets that are kept and changed when there are thousands of trees.
+6. **Piers as obstacles.** A pier stops `water` and carries `ground`. `collideShip`, `onLand` and `nearLand` stop going through the harbours for it.
+7. **Shot.** The third question, and cannonballs, bullets and grenades stopped by what stops shot.
+8. **Saving what changes in a chunk.** Done together with saving every entity worth keeping, and with seeds and named worlds.
+9. **Chunk generation with the new shapes**, placing rocks and trees as entities.
+10. **Tools on foot.** Harvesting a tree, removing a rock.
+11. **Walls** that a player places.
 
 ## Open questions
 
-- **Who is blocked by what.** A pier stops a ship and carries a person; a low wall might stop a person and not a gull. This needs a small, fixed set of kinds of mover, said in each kind's `footprint`. To settle before change 5.
 - **How a harvested thing comes back**, if it does: a tree regrowing after a time, or gone for good. To settle before change 8.
 - **Harvesting by a unit under orders**, beside a person with a tool. The `gather` order is the place for it. Not in the changes above.
 - **How hand-made pieces are written**: as TypeScript data like kinds, or drawn in an editor. TypeScript data first.

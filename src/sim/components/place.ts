@@ -1,6 +1,6 @@
 import { byId, create, each } from '../entities.ts';
 import type { With } from '../entities.ts';
-import type { Game } from '../game.ts';
+import type { Game, World } from '../game.ts';
 import { distanceToNearestShoreline, onLand } from '../islands.ts';
 import type { Harbor } from '../islands.ts';
 import { addItem, createStorage, ITEMS, removeItem, storageStacks } from '../items.ts';
@@ -13,6 +13,7 @@ import { ships } from './hull.ts';
 import { IDLE, idle } from './intent.ts';
 import type { Ship } from './hull.ts';
 import { drive } from './motion.ts';
+import { clearOfObstacles } from './footprint.ts';
 import { place as putAt, shift } from './pos.ts';
 import { newThrower } from './thrower.ts';
 
@@ -300,7 +301,8 @@ function stepOnDeck(c: Person, at: Extract<Place, { at: 'deck' }>, input: MoveIn
   syncToShip(c, ship);
 }
 
-function stepInWorld(c: Person, input: MoveInput, hulls: Ship[], harbors: Harbor[], dt: number): void {
+function stepInWorld(c: Person, input: MoveInput, hulls: Ship[], world: World, dt: number): void {
+  const { harbors } = world;
   const wet = !onLand(harbors, c.pos.x, c.pos.y);
   if (wet !== isSwimming(c)) c.place = { at: wet ? 'swimming' : 'ashore' };
   const speed = wet ? SWIM_SPEED : WALK_SPEED;
@@ -314,6 +316,9 @@ function stepInWorld(c: Person, input: MoveInput, hulls: Ship[], harbors: Harbor
   if (len > 0 && c.fighter.swingCooldown === 0) face(c, Math.atan2(input.moveY, input.moveX));
 
   shift(c.pos, c.motion.vx * dt, c.motion.vy * dt);
+  // What stands on the ground is solid: they are put back outside it, and so slide along it.
+  const clear = clearOfObstacles(world, c.pos.x, c.pos.y, PERSON_RADIUS, 'ground');
+  putAt(c.pos, clear.x, clear.y);
 
   // Hulls are solid: you swim round a ship, not through it.
   for (const s of hulls) {
@@ -337,7 +342,7 @@ export function stepWalking(game: Game, dt: number): void {
   for (const c of each(game, 'pos', 'heading', 'motion', 'health', 'storage', 'place', 'fighter', 'thrower')) {
     const input = c.intent ?? IDLE;
     if (c.place.at === 'ashore' || c.place.at === 'swimming') {
-      stepInWorld(c, input, hulls, game.harbors, dt);
+      stepInWorld(c, input, hulls, game, dt);
       continue;
     }
     // Aboard a ship that is no longer in the world, they are left where they were until someone puts them ashore.

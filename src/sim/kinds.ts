@@ -4,6 +4,7 @@ import type { BurstDef } from './components/burst.ts';
 import type { CannonballDef } from './components/cannonball.ts';
 import type { CreatureDef } from './components/creature.ts';
 import type { DriftDef } from './components/drift.ts';
+import { LAYERS } from './components/footprint.ts';
 import type { FootprintDef } from './components/footprint.ts';
 import type { GunsDef } from './components/guns.ts';
 import type { HullDef } from './components/hull.ts';
@@ -142,6 +143,7 @@ export function checkKinds(): string[] {
     if (kind.storage && !(kind.storage.capacity > 0)) say('storage.capacity must be more than 0');
     if (kind.supply && !(kind.supply.range > 0)) say('supply.range must be more than 0');
     if (kind.footprint && !(kind.footprint.radius > 0 && kind.footprint.size.every((n) => n > 0))) say('footprint.size and footprint.radius must be more than 0');
+    if (kind.footprint && !kind.footprint.blocks.every((l) => LAYERS.includes(l))) say('footprint.blocks names a layer there is not');
     if (kind.burst && !(kind.burst.radius > 0 && kind.burst.damage > 0)) say('burst.radius and burst.damage must be more than 0');
     if (kind.cannonball && !(kind.cannonball.damage > 0)) say('cannonball.damage must be more than 0');
     if (kind.drift && !(kind.drift.drag >= 0)) say('drift.drag must be 0 or more');

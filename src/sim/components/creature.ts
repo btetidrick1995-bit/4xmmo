@@ -4,6 +4,7 @@ import type { With } from '../entities.ts';
 import { hurtPlayer } from '../components/fighter.ts';
 import type { Game, World } from '../game.ts';
 import { distanceToNearestShoreline, firstPointWithin, HOME } from '../islands.ts';
+import { clearOfObstacles } from './footprint.ts';
 import { def, has, kindDef } from '../kinds.ts';
 import type { KindId } from '../kinds.ts';
 import type { WeaponDef } from '../kinds/weapons.ts';
@@ -119,16 +120,18 @@ export function spawnCreature(game: Game, spawnIndex: number): CreatureEntity {
 }
 
 /** A creature on foot never leaves dry ground: a step is only taken if it lands on an island. */
-function moveToward(e: CreatureEntity, tx: number, ty: number, speed: number, dt: number): void {
+function moveToward(world: World, e: CreatureEntity, tx: number, ty: number, speed: number, dt: number): void {
   const dx = tx - e.pos.x;
   const dy = ty - e.pos.y;
   const d = Math.hypot(dx, dy);
   if (d < 1e-3) return;
   face(e, Math.atan2(dy, dx));
   const step = Math.min(d, speed * dt);
-  const nx = e.pos.x + (dx / d) * step;
-  const ny = e.pos.y + (dy / d) * step;
   const body = def(e, 'body');
+  let nx = e.pos.x + (dx / d) * step;
+  let ny = e.pos.y + (dy / d) * step;
+  // What stands on the ground turns aside a creature on foot, which slides along it.
+  if (!body.flies) ({ x: nx, y: ny } = clearOfObstacles(world, nx, ny, body.radius, 'ground'));
   if (body.flies || distanceToNearestShoreline(nx, ny) < -body.radius) place(e.pos, nx, ny);
 }
 
@@ -175,7 +178,7 @@ function stepCreature(game: Game, e: CreatureEntity, dt: number): void {
         m.goalX = m.homeX + Math.cos(a) * r;
         m.goalY = m.homeY + Math.sin(a) * r;
       }
-      moveToward(e, m.goalX, m.goalY, k.speed * 0.35, dt);
+      moveToward(game, e, m.goalX, m.goalY, k.speed * 0.35, dt);
       if (fair && dist < k.aggro) m.state = 'chase';
       break;
 
@@ -187,7 +190,7 @@ function stepCreature(game: Game, e: CreatureEntity, dt: number): void {
         m.timer = k.windup;
         face(e, Math.atan2(c.y - pos.y, c.x - pos.x));
       } else {
-        moveToward(e, c.x, c.y, k.speed, dt);
+        moveToward(game, e, c.x, c.y, k.speed, dt);
       }
       break;
 
@@ -204,12 +207,12 @@ function stepCreature(game: Game, e: CreatureEntity, dt: number): void {
     case 'recover':
       m.timer -= dt;
       // One on the wing doesn't wait within reach: it wheels away, and comes round again.
-      if (body.flies && dist < 1e6) moveToward(e, pos.x * 2 - c.x, pos.y * 2 - c.y, k.speed * 0.5, dt);
+      if (body.flies && dist < 1e6) moveToward(game, e, pos.x * 2 - c.x, pos.y * 2 - c.y, k.speed * 0.5, dt);
       if (m.timer <= 0) m.state = 'chase';
       break;
 
     case 'return':
-      moveToward(e, m.homeX, m.homeY, k.speed, dt);
+      moveToward(game, e, m.homeX, m.homeY, k.speed, dt);
       if (Math.hypot(pos.x - m.homeX, pos.y - m.homeY) < 1) {
         m.state = 'idle';
         mend(e.health, def(e, 'health'));
@@ -251,7 +254,7 @@ export function strike(game: Game, e: CreatureEntity, weapon: WeaponDef, dx: num
   // and stop it fighting back. A heavy one does stop it, for a moment.
   const d = Math.hypot(dx, dy) || 1;
   const facing = e.heading;
-  moveToward(e, e.pos.x + (dx / d) * 2, e.pos.y + (dy / d) * 2, weapon.knockback / (1 / 20), 1 / 20);
+  moveToward(game, e, e.pos.x + (dx / d) * 2, e.pos.y + (dy / d) * 2, weapon.knockback / (1 / 20), 1 / 20);
   face(e, facing); // thrown back, not turned round
   const m = e.creature;
   if (weapon.stagger > 0) {

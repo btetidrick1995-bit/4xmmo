@@ -27,6 +27,8 @@ import { stepOrders } from './components/orders.ts';
 import type { Ship } from './components/hull.ts';
 import { berthPose, berthTaken, castOff, dockCheck, moor, stepMoorings } from './components/mooring.ts';
 import type { DockRefusal } from './components/mooring.ts';
+import { stepFootprints } from './components/footprint.ts';
+import type { Obstacles } from './components/footprint.ts';
 import { drive } from './components/motion.ts';
 import { ENEMY_KINDS, MAX_ENEMIES, respawnEnemies, spawnEnemy, stepPatrols } from './components/patrol.ts';
 import { availableAction, canBoard, createPerson, goOverboard, interact as personInteract, isAboard, isAtHelm, putAshore, stepWalking } from './components/place.ts';
@@ -93,6 +95,8 @@ export interface World {
   entities: Entity[];
   /** The harbours standing: the home harbour first, then each built one. Worked out again whenever one is built or taken down. */
   harbors: Harbor[];
+  /** Everything that stands in the way, arranged for finding what is near a point (see footprint.ts). The server gathers them at the start of each step; a client is not sent them. */
+  obstacles?: Obstacles;
 }
 
 /** The world, and what only the server needs to step it. */
@@ -327,6 +331,7 @@ function removeSunk(game: Game): void {
  */
 export function stepGame(game: Game, dt: number): void {
   applyCommands(game);
+  stepFootprints(game);
 
   // Decide: everything that acts is given its intent, by whoever is in charge of it.
   clearIntents(game);

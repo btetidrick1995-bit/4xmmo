@@ -95,6 +95,8 @@ Supporting conventions:
 - A named sort of entity is a type beside its main component: `Ship` in `hull.ts`, `Person` in `place.ts`.
 - `Player` is not an entity. It holds who someone is, their held controls, and which person and ship are theirs.
 - A save holds its own plain forms (`server/store.ts`). Only today's form is read: `readPlayer` and `readWorld` take a save in any other form as no save. This is a local build, so a change to the form may lose what was saved.
+- Land is asked about only through `distanceToNearestShoreline` and `directionAwayFromNearestLand` (`src/sim/islands.ts`). It is made of shapes (`src/sim/shapes.ts`). `docs/terrain-plan.md` has the reasoning.
+- What stands in the way is asked about only through `distanceToNearestObstacle` and its neighbours in `components/footprint.ts`. A footprint says which layers it `blocks`: `ground`, `water` or `shot`.
 - The checks build a world as the server does, through `scripts/solo.ts`.
 
 ## Checking a change

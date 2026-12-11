@@ -1,8 +1,142 @@
-// Footprint: the ground something built on land takes up. It is only numbers.
+import type { Entity } from '../entities.ts';
+import type { World } from '../game.ts';
+import { kindDef } from '../kinds.ts';
+import { directionAwayFromShape, distanceToShape } from '../shapes.ts';
+import type { Shape } from '../shapes.ts';
+
+// Footprint: the ground something takes up, and what it stops. Anything with a footprint
+// that stops something is an obstacle: a building now, and in time a rock, a tree, a wall.
+//
+// Whatever moves asks two questions of the obstacles, as it asks two of the shoreline: how
+// far is the nearest, and which way leads away from it. Nothing outside this file handles
+// the shape of an obstacle to see whether something has run into it, so that another way of
+// answering can be tried by changing this file alone.
+//
+// The way used here: the world is divided into squares called buckets, and each bucket lists
+// the obstacles that reach into it. A question looks only in the buckets round its point,
+// and measures to the true shape of each obstacle it finds there. The buckets only narrow
+// down what to measure; nothing is rounded off to them.
+
+/**
+ * What moves, moves in one of these, and an obstacle says which of them it stops.
+ * `ground` is whatever goes on foot or on wheels, `water` is whatever floats or swims, and
+ * `shot` is whatever is fired or thrown. What flies is in none of them, and nothing stops it.
+ */
+export type Layer = 'ground' | 'water' | 'shot';
+export const LAYERS: Layer[] = ['ground', 'water', 'shot'];
 
 export interface FootprintDef {
-  /** How wide and how deep it is, in metres. */
+  /** How wide and how deep it is, in metres: a rectangle about where it stands, turned the way it faces. */
   size: [number, number];
   /** Nothing else may be built within this of its middle. */
   radius: number;
+  /** What it stops. Nothing, if things pass over it. */
+  blocks: Layer[];
+}
+
+/** One thing in the way: its outline in the world, and what it stops. */
+interface Obstacle {
+  shape: Shape;
+  blocks: Layer[];
+}
+
+/** The obstacles of a world, by the bucket each reaches into. */
+export type Obstacles = Map<number, Obstacle[]>;
+
+/** The side of a bucket, in metres. An obstacle further off than this is not found. */
+const BUCKET = 16;
+/** The number a bucket is kept under. Good for 500 km either way from the middle of the world. */
+const bucket = (bx: number, by: number) => (bx + 32768) * 65536 + (by + 32768);
+
+/** The outline of an entity that takes up ground, where it stands now. */
+function outline(e: Entity & { pos: { x: number; y: number } }, def: FootprintDef): Shape {
+  return { shape: 'box', x: e.pos.x, y: e.pos.y, length: def.size[0], width: def.size[1], rot: e.heading ?? 0, round: 0 };
+}
+
+/** Is this standing in the way? Something planned and not yet built is not. */
+function inTheWay(e: Entity): e is Entity & { pos: { x: number; y: number } } {
+  return !e.removed && !!e.pos && (!e.building || e.building.built);
+}
+
+/** Go through everything in the world and put each obstacle in the buckets it reaches into. */
+function gather(world: World): Obstacles {
+  const all: Obstacles = new Map();
+  for (const e of world.entities) {
+    const def = kindDef(e.kind).footprint;
+    if (!def || def.blocks.length === 0 || !inTheWay(e)) continue;
+    const obstacle = { shape: outline(e, def), blocks: def.blocks };
+    // Every bucket that a circle round the whole of it touches.
+    const r = Math.hypot(def.size[0], def.size[1]) / 2;
+    for (let by = Math.floor((e.pos.y - r) / BUCKET); by <= Math.floor((e.pos.y + r) / BUCKET); by++) {
+      for (let bx = Math.floor((e.pos.x - r) / BUCKET); bx <= Math.floor((e.pos.x + r) / BUCKET); bx++) {
+        const key = bucket(bx, by);
+        const list = all.get(key);
+        if (list) list.push(obstacle);
+        else all.set(key, [obstacle]);
+      }
+    }
+  }
+  return all;
+}
+
+/**
+ * The obstacles are gathered afresh at the start of each step of the world, so that what was
+ * built or taken down in the last one is in the way, or out of it, in this.
+ */
+export function stepFootprints(world: World): void {
+  world.obstacles = gather(world);
+}
+
+/** The nearest obstacle to a point that stops what moves in a layer, and how far off its edge is. */
+function nearest(world: World, x: number, y: number, layer: Layer): { obstacle: Obstacle | null; d: number } {
+  // A client is sent the world without them. They are then gathered for this one question and not kept, since nothing there would say when they had gone stale.
+  const all = world.obstacles ?? gather(world);
+  const bx = Math.floor(x / BUCKET);
+  const by = Math.floor(y / BUCKET);
+  let obstacle: Obstacle | null = null;
+  let d = Infinity;
+  for (let j = by - 1; j <= by + 1; j++) {
+    for (let i = bx - 1; i <= bx + 1; i++) {
+      const list = all.get(bucket(i, j));
+      if (!list) continue;
+      for (const o of list) {
+        if (!o.blocks.includes(layer)) continue;
+        const od = distanceToShape(o.shape, x, y);
+        if (od < d) {
+          d = od;
+          obstacle = o;
+        }
+      }
+    }
+  }
+  return { obstacle, d };
+}
+
+/**
+ * How far a point is from the edge of the nearest obstacle that stops what moves in a layer,
+ * in metres: less than nothing inside one. Infinity where there is none within a bucket's width.
+ */
+export function distanceToNearestObstacle(world: World, x: number, y: number, layer: Layer): number {
+  return nearest(world, x, y, layer).d;
+}
+
+/**
+ * Which way to go from a point to get further from the nearest obstacle, or further out of
+ * it: a vector one metre long. (0, 0) where there is none near.
+ */
+export function directionAwayFromNearestObstacle(world: World, x: number, y: number, layer: Layer): { x: number; y: number } {
+  const { obstacle } = nearest(world, x, y, layer);
+  return obstacle ? directionAwayFromShape(obstacle.shape, x, y) : { x: 0, y: 0 };
+}
+
+/**
+ * Where something round would be after obstacles had pushed it clear: the point itself if it
+ * touches none, or else moved straight out of the nearest until it only touches it. Something
+ * moved each step and then put here slides along whatever it meets.
+ */
+export function clearOfObstacles(world: World, x: number, y: number, radius: number, layer: Layer): { x: number; y: number } {
+  const { obstacle, d } = nearest(world, x, y, layer);
+  if (!obstacle || d >= radius) return { x, y };
+  const away = directionAwayFromShape(obstacle.shape, x, y);
+  return { x: x + away.x * (radius - d), y: y + away.y * (radius - d) };
 }
