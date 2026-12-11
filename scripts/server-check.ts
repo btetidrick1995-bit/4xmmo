@@ -264,6 +264,14 @@ const b = await connect('Bart');
   await old.saveWorld({ nextId: 77, structures: [{ id: 41, kind: 'chest', x: 340, y: 460, rot: 0, built: true }] });
   const account = await old.account(token('Olga'), 'Olga');
   await old.savePlayer(account.id, { kills: 2, cls: 'Sloop', ship: { x: 0, y: 0, heading: 1, hp: 30, hold: { rum: 2 }, mooring: null }, character: { x: 0, y: 0, hp: 64 } });
+  // Another, in today's form, whose only ship was left far out at sea.
+  const pia = await old.account(token('Pia'), 'Pia');
+  await old.savePlayer(pia.id, {
+    kills: 0,
+    ships: [{ cls: 'Sloop', x: HOME.pier.x1 + 3000, y: HOME.pier.y1 + 3000, heading: 1, hp: 30, hold: {}, mooring: null }],
+    current: 0,
+    person: { x: HOME.pier.x1 + 3000, y: HOME.pier.y1 + 3000, heading: 1, hp: 64, pack: {}, place: { at: 'helm' } },
+  });
   const again = await startServer(PORT + 2, old);
   const built = buildingsOf(again.game);
   check('a world saved in a form no longer read starts as a new world', built.length === 1 && built[0].fixed === true, `${built.length} building, the home harbour: ${built[0]?.fixed === true}`);
@@ -271,6 +279,11 @@ const b = await connect('Bart');
   const og = olga.game();
   check('a player saved in a form no longer read starts afresh', og.local.kills === 0 && og.player.kind === 'brig' && !og.player.storage.items.rum && !isAboard(og.person), `kills ${og.local.kills}; a ${og.player.kind} with ${og.player.storage.items.rum ?? 0} rum; ashore: ${!isAboard(og.person)}`);
   olga.ws.close();
+  const piaSees = await connect('Pia', {}, PORT + 2);
+  const hers2 = piaSees.game().ships.filter((s) => s.owner === piaSees.game().local.id);
+  const atHome = hers2.filter((s) => Math.hypot(s.pos.x - HOME.pier.x1, s.pos.y - HOME.pier.y1) < 300);
+  check('a player whose only ship was left at sea finds another in the harbour', hers2.length === 2 && atHome.length === 1 && atHome[0].mooring?.harbor === HOME.harbor.id, `${hers2.length} ships; ${atHome.length} at home`);
+  piaSees.ws.close();
   await again.close();
 }
 

@@ -14,7 +14,7 @@ import type { KindId } from '../src/sim/kinds.ts';
 import { SHIPS } from '../src/sim/kinds/ships.ts';
 import { buildings } from '../src/sim/components/building.ts';
 import { harborsOf } from '../src/sim/components/pier.ts';
-import { getHarbor } from '../src/sim/islands.ts';
+import { getHarbor, HOME } from '../src/sim/islands.ts';
 import { MemoryStore, PostgresStore } from './store.ts';
 import type { SavedPlayer, SavedShip, Store } from './store.ts';
 import type { Ship } from '../src/sim/components/hull.ts';
@@ -82,12 +82,16 @@ function restoreShip(game: Game, s: Ship, saved: SavedShip): void {
   } // else: her berth is gone or taken, so she stays where joining put her, at home.
 }
 
-/** Put a returning player back where they were, with every ship they own. */
+/** How far from the home pier a ship still counts as being at home. */
+const HOME_RANGE = 300;
+
+/** Put a returning player back where they were, with every ship they own. If none of them is at home, a new one waits in the harbour. */
 function restore(game: Game, p: Player, saved: SavedPlayer): void {
   const c = p.person;
   p.kills = saved.kills;
   const ships = saved.ships.map((s, i) => (i === 0 ? p.ship : addShip(game, p, shipNamed(s.cls))));
   ships.forEach((s, i) => restoreShip(game, s, saved.ships[i]));
+  if (!ships.some((s) => Math.hypot(s.pos.x - HOME.pier.x1, s.pos.y - HOME.pier.y1) < HOME_RANGE)) addShip(game, p);
   p.ship = ships[saved.current] ?? ships[0];
   const was = saved.person;
   if (was.place.at === 'helm') standAtHelm(c, p.ship);
