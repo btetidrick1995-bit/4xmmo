@@ -1,0 +1,144 @@
+# Terrain of any shape: design
+
+Written 2026-12-10. Nothing here is built yet. The changes are listed at the end, to be made one at a time.
+
+## Goal
+
+Land can be any shape: a bay, a spit, an atoll, a channel between two islands, a hand-made harbour town. Today an island is a centre and a radius that wobbles with the angle, and about a dozen places in the code know that. This is what stops us making maps that are interesting to play on.
+
+The next feature after this is harvesting resources. The two meet in one place: a tree or a rock is something that stands on the land, blocks the way, and can be worked with a tool. So this plan also settles what such a thing is.
+
+What "better" means here, as for the rules as a whole: easier to extend and easier to reason about.
+
+- **A new shape of land is data**, and needs no change to the code that moves, builds, spawns or draws.
+- **A new thing that blocks the way is a new kind**, and needs no change to a system.
+- **Nothing outside one file knows how land or obstacles are stored.** Everything else asks a question and gets a distance.
+- **It keeps the feel.** Ships and people slide smoothly along a shore and round a corner, as they do now. A coast made of square cells was ruled out for this reason.
+
+## Terms
+
+- **Terrain** is land and sea, and nothing else. It comes from the seed, a chunk at a time, and never changes while the world runs.
+- **A shape** is a region of the plane that can say how far any point is from its edge: a circle, a capsule, a rounded rectangle at any angle, a polygon, or today's wobbly circle.
+- **The shoreline** is the line where land meets sea.
+- **An obstacle** is an entity that blocks movement: a rock, a tree, a building, a wall. It has a `footprint`, and the footprint is a shape.
+- **A chunk** is a square of the world, generated when something first comes near it. The world has no edge.
+- **A piece** is a hand-made arrangement of shapes and entities, such as the home island, placed into the chunks it covers.
+- **A bucket** is one square of a coarse grid that lists the shapes touching it. Buckets only narrow down which shapes to test. The test itself is against the true shape.
+
+## Where the rules come from
+
+- **0 A.D.** keeps two things apart: exact obstruction shapes (circles and rectangles at any angle) that units collide with, and a grid worked out from those shapes that is used only to find long routes. We take both halves: exact shapes for collision now, and a derived grid later, only for route-finding. It also makes a tree or a mine an entity with a supply that runs down, which is what we want for harvesting.
+- **Box2D** keeps a broad phase (which shapes might touch) apart from a narrow phase (do they touch, and how). Our buckets are the broad phase. It also models terrain as chains of edges, not cells.
+- **Inigo Quilez's 2D distance functions** give the formula for each shape, and the rules for combining them: the least of two distances adds two shapes, and the greater of one distance and the negative of another cuts one from the other.
+- **Red Blob Games** on island generation, for making coasts from noise and shapes together.
+- **OpenRA and Mindustry** store terrain and ore as cells. This is the approach we are not taking for land or for collision, for the sake of the feel. It remains the cheapest way to do some things, and the design leaves room to try something like it (see "Another way to collide").
+
+## The design
+
+### Terrain answers two questions
+
+```ts
+/** How far this point is from the nearest shoreline, in metres. Negative on land. */
+distanceToNearestShoreline(x, y): number
+/** The direction from this point straight away from the nearest land, as a unit vector. */
+directionToNearestShoreline(x, y): { x: number; y: number }
+```
+
+Everything that asks about land today can be written with these two:
+
+| Today | With the two questions |
+|---|---|
+| `nearIsland(x, y, margin)` used as yes or no | `distanceToNearestShoreline(x, y) <= margin` |
+| `onLand` | distance `<= 0`, or standing on a pier |
+| a ship running aground (`collideShip` in `hull.ts`) | distance at three points along her, pushed out along the direction |
+| a ship steering clear (`avoidLand` in `patrol.ts`) | distance at a point ahead, turn towards the direction |
+| a swimmer finding the shore (`place.ts`) | the distance itself |
+| a building that must stand on the shore | distance near zero; it faces along the direction |
+| a creature kept on land | distance `<= -radius` |
+| sound of surf (`sound.ts`) | the distance itself |
+
+The names say what is measured. `shore(x, y)` was proposed first and turned down as ambiguous.
+
+### Land is made of shapes
+
+A shape is a row of data with a kind, and one function per kind that gives the distance to its edge. A piece of land is a short list: shapes that are added, and shapes that are cut out. A bay is an island with a circle cut from it. A spit is a capsule added to it. Today's island is one shape, the wobbly circle, so the world looks the same on the day shapes arrive.
+
+The distance from a wobbly circle or a combination of shapes is not exact far from the edge. It is exact enough near the edge, which is where it is used, and correct in sign everywhere.
+
+### The world is generated in chunks, with pieces placed into it
+
+The world goes on in every direction, as now. A chunk is generated from the seed and its own position, so the same seed always gives the same world, and a client can work out the land for itself without being sent it. A hand-made piece is stamped over the chunks it covers and replaces what would have been generated there. The home island is the first piece.
+
+A shape can lie across the edge of a chunk. So a question about a point looks at the chunk it is in and the ones beside it, as `nearIsland` does today with cells.
+
+### Everything else that blocks is an entity
+
+A rock is not terrain. It is an entity of a kind, with a `footprint`, like a building. So are a tree and a wall. This gives one vocabulary for everything that blocks, and it means a rock can be inspected, harvested, damaged or removed by the same rules as anything else.
+
+The `footprint` component today is a size and a radius used only for placing buildings. It becomes a shape, and it is what blocks.
+
+Obstacles answer the same two questions as terrain:
+
+```ts
+distanceToNearestObstacle(world, x, y, mover): number
+directionToNearestObstacle(world, x, y, mover): { x: number; y: number }
+```
+
+`mover` is who is asking, because the answer differs: a pier stops a ship and carries a person. How that is said in a kind's data is not settled (see "Open questions").
+
+### Buckets find the shapes worth testing
+
+Obstacles are kept in a grid of buckets from the first version, because the number of things in the world will only grow. Each bucket lists the footprints that touch it. A question looks in the buckets near its point and tests only those shapes, exactly. Nothing is rounded to the grid, so nothing feels blocky.
+
+Terrain uses chunks the same way: a chunk lists the shapes of land that touch it.
+
+### Drawing follows the shapes
+
+The coast is drawn by tracing the line where the distance is zero, once per chunk, and keeping the outline. The shallows are the line where the distance is 20 m. Drawing asks terrain, not the collision code, so a change to how collision is done cannot change how the world looks.
+
+### Another way to collide
+
+The method above may not be the last one tried. One alternative is to turn every shape into a set of rectangles and collide against those. It would be less exact than testing the true shape, since a curve becomes flat faces, but a rectangle test is very cheap and a world of walls and buildings is mostly rectangles already.
+
+Three rules keep that open:
+
+1. **Movement asks only the obstacle questions.** No system handles an obstacle's shape itself.
+2. **Drawing does not depend on how collision is done.**
+3. **The checks are written against the questions**, so a second method can be put behind them, run through the same checks, and timed against the first.
+
+Trying another method is then one new file and a change to which file answers.
+
+### Finding a route
+
+Not in this plan. Orders still sail and walk in a straight line. When routes are wanted, a coarse grid of what is passable is worked out from the shapes and searched, as 0 A.D. does. That grid is never used for collision or for drawing.
+
+## What gets worse
+
+- **A distance costs more than a radius.** Today a test is one `hypot` and one `atan2` against one island. It becomes a loop over the shapes in a few chunks. The server check prints the time a tick takes with 20 players, and each change below is measured against it.
+- **Things that assumed a centre lose it.** A ship steers away from "the island's middle" today. With a bay or a channel there is no middle, and steering by the direction to the shoreline can be caught in a cove. Until there is route-finding, a ship under orders will get stuck in more places than now.
+- **A pier needs its island.** `layoutHarbor` takes an island and an angle. It will take a point on the shore and the direction there instead, and every use of `pier.island` goes.
+- **Saves grow.** A rock that came with its chunk and was removed must stay removed, so the server has to keep what players have changed in each chunk. Today it saves only buildings and players.
+- **The client has to trace coasts.** Drawing an island today is a loop round a circle. Tracing a contour is more code and has to be kept per chunk so it is not done every frame.
+- **Two forms for a while.** Between the first change and the last, the old island and the new shapes both exist.
+
+## The changes, in order
+
+Each is one change: made, checked, reported, and then the next is asked for. Play should be the same after each of the first two.
+
+1. **The shoreline questions, answered by today's islands.** `distanceToNearestShoreline` and `directionToNearestShoreline` in `src/sim/islands.ts`, and every caller in `src/sim` and `src/audio` moved onto them: `hull.ts`, `patrol.ts`, `place.ts`, `building.ts`, `pier.ts`, `creature.ts`, `cannonball.ts`, `burst.ts`, `orders/move.ts`, `orders/gather.ts`, `sound.ts`. After it, only `islands.ts` and `render/draw/terrain.ts` know an island is a centre and a radius.
+2. **Shapes.** The shape kinds and their distance functions, with today's wobbly island as the first. Land is a list of shapes.
+3. **Adding and cutting.** A home island with a bay, as the first piece made by hand.
+4. **Drawing from the traced coast.** `terrain.ts` stops knowing about circles.
+5. **The obstacle questions, over buckets.** `footprint` becomes a shape, and buildings block through it.
+6. **Saving what changes in a chunk.** Done together with saving every entity worth keeping, and with seeds and named worlds.
+7. **Chunk generation with the new shapes**, placing rocks and trees as entities.
+8. **Tools on foot.** Harvesting a tree, removing a rock.
+9. **Walls** that a player places.
+
+## Open questions
+
+- **Who is blocked by what.** A pier stops a ship and carries a person; a low wall might stop a person and not a gull. This needs a small, fixed set of kinds of mover, said in each kind's `footprint`. To settle before change 5.
+- **How a harvested thing comes back**, if it does: a tree regrowing after a time, or gone for good. To settle before change 8.
+- **Harvesting by a unit under orders**, beside a person with a tool. The `gather` order is the place for it. Not in the changes above.
+- **How hand-made pieces are written**: as TypeScript data like kinds, or drawn in an editor. TypeScript data first.
+- **Whether a client is sent the land or works it out.** Working it out from the seed is the plan; it stops being possible if land ever changes while the world runs.
