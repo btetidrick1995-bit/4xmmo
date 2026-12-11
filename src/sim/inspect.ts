@@ -192,7 +192,7 @@ const ship: Inspectable<Ship> = {
     return out;
   },
   act: (game, s, id, who) => {
-    if (id === 'board') board(who, s, game.harbors);
+    if (id === 'board') board(who, s, game);
     if (id === 'stop') clearOrders(s);
     return {};
   },

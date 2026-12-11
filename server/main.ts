@@ -13,6 +13,7 @@ import { checkKinds, def, kindDef } from '../src/sim/kinds.ts';
 import type { KindId } from '../src/sim/kinds.ts';
 import { SHIPS } from '../src/sim/kinds/ships.ts';
 import { buildings } from '../src/sim/components/building.ts';
+import { stepFootprints } from '../src/sim/components/footprint.ts';
 import { harborsOf } from '../src/sim/components/pier.ts';
 import { getHarbor, HOME } from '../src/sim/islands.ts';
 import { MemoryStore, PostgresStore } from './store.ts';
@@ -117,6 +118,7 @@ export async function startServer(port: number, store: Store, onCrash: () => voi
     game.entities = [...world.buildings, ...game.entities.filter((e) => !e.building)];
     game.nextId = Math.max(game.nextId, world.nextId);
     game.harbors = harborsOf(game.entities);
+    stepFootprints(game);
   }
 
   const sessions = new Map<WebSocket, Session>();

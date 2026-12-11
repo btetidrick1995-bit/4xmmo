@@ -1,8 +1,8 @@
 import { create, each } from '../entities.ts';
 import type { With } from '../entities.ts';
 import type { Game, Player, World } from '../game.ts';
-import { directionAwayFromNearestLand, distanceToNearestShoreline, pierClosest } from '../islands.ts';
-import type { Harbor } from '../islands.ts';
+import { directionAwayFromNearestLand, distanceToNearestShoreline } from '../islands.ts';
+import { directionAwayFromNearestObstacle, distanceToNearestObstacle } from './footprint.ts';
 import { createStorage } from '../items.ts';
 import { def, kindDef } from '../kinds.ts';
 import type { KindId } from '../kinds.ts';
@@ -140,11 +140,11 @@ function ground(s: Ship, nx: number, ny: number, depth: number, dt: number): voi
 
 /** Every ship that is free to move is pushed out of whatever land she has run into. */
 export function stepGrounding(world: World, dt: number): void {
-  for (const s of ships(world)) if (!isMoored(s)) collideShip(s, world.harbors, dt);
+  for (const s of ships(world)) if (!isMoored(s)) collideShip(s, world, dt);
 }
 
-/** Push the ship out of any island or pier she has run into, and say whether she is aground. */
-export function collideShip(s: Ship, harbors: Harbor[], dt: number): void {
+/** Push the ship out of any land or obstacle she has run into, and say whether she is aground. */
+export function collideShip(s: Ship, world: World, dt: number): void {
   const { length, beam } = def(s, 'hull');
   s.hull.aground = false;
   const fx = Math.cos(s.heading);
@@ -161,16 +161,14 @@ export function collideShip(s: Ship, harbors: Harbor[], dt: number): void {
     ground(s, out.x, out.y, depth, dt);
   }
 
-  // Piers: same three-point test against the walkway.
-  for (const { pier: p } of harbors) {
-    for (let k = -1; k <= 1; k++) {
-      const off = k * length * 0.4;
-      const px = s.pos.x + fx * off;
-      const py = s.pos.y + fy * off;
-      const c = pierClosest(p, px, py);
-      const min = p.width / 2 + beam * 0.4;
-      if (c.d >= min || c.d < 1e-6) continue;
-      ground(s, (px - c.x) / c.d, (py - c.y) / c.d, min - c.d, dt);
-    }
+  // And against whatever stands in the water, such as a pier.
+  for (let p = -1; p <= 1; p++) {
+    const off = p * length * 0.4;
+    const px = s.pos.x + fx * off;
+    const py = s.pos.y + fy * off;
+    const depth = beam * 0.4 - distanceToNearestObstacle(world, px, py, 'water');
+    if (depth <= 0) continue;
+    const out = directionAwayFromNearestObstacle(world, px, py, 'water');
+    ground(s, out.x, out.y, depth, dt);
   }
 }

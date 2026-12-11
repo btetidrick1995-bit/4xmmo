@@ -217,6 +217,10 @@ export function pierClosest(p: Pier, x: number, y: number): { x: number; y: numb
   return { x: cx, y: cy, d: Math.hypot(x - cx, y - cy) };
 }
 
+/** How wide a pier is, and how far back up the beach it starts from where it leaves the shore, in metres. */
+export const PIER_WIDTH = 4;
+export const PIER_ASHORE = 8;
+
 export type HarborTier = 'small' | 'large';
 
 /**
@@ -238,8 +242,8 @@ export function layoutHarbor(id: number, name: string, x: number, y: number, ang
     x: x + dx * out + dy * side,
     y: y + dy * out - dx * side,
   });
-  const width = 4;
-  const start = at(-8);
+  const width = PIER_WIDTH;
+  const start = at(-PIER_ASHORE);
   const end = at(HARBOR_TIERS[tier].length);
   const pier: Pier = { x0: start.x, y0: start.y, x1: end.x, y1: end.y, width };
   const berths = HARBOR_TIERS[tier].berths.map(([out, side, maxLength]): Berth => ({
@@ -280,18 +284,4 @@ export const HOME = makeHome();
 /** The harbour with this id, if it is among those standing. */
 export function getHarbor(harbors: Harbor[], id: number): Harbor | undefined {
   return harbors.find((h) => h.id === id);
-}
-
-/** Can a person stand here? Islands and piers count. */
-export function onLand(harbors: Harbor[], x: number, y: number): boolean {
-  if (distanceToNearestShoreline(x, y) < 0) return true;
-  for (const { pier } of harbors) if (pierClosest(pier, x, y).d <= pier.width / 2) return true;
-  return false;
-}
-
-/** Is there an island or a pier within `margin` metres of a point? */
-export function nearLand(harbors: Harbor[], x: number, y: number, margin: number): boolean {
-  if (distanceToNearestShoreline(x, y) < margin) return true;
-  for (const { pier } of harbors) if (pierClosest(pier, x, y).d <= pier.width / 2 + margin) return true;
-  return false;
 }

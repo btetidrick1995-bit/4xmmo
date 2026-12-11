@@ -81,7 +81,7 @@ export function stepAttack(game: Game, e: Entity & { intent: Intent }, order: At
   }
   orderSail(ship.sails, notch);
   e.intent.anchor = false;
-  const dodge = avoidLand(ship, game.harbors, range * GUN_RANGE);
+  const dodge = avoidLand(ship, game, range * GUN_RANGE);
   if (dodge !== 0) {
     e.intent.turn = dodge;
     return false;

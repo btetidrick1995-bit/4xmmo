@@ -1,7 +1,7 @@
 import { byId, each } from '../entities.ts';
 import type { Entity, With } from '../entities.ts';
 import type { Game, World } from '../game.ts';
-import { nearLand } from '../islands.ts';
+import { nearLand } from '../components/footprint.ts';
 import { ITEMS, storageUsed } from '../items.ts';
 import { clamp, wrapAngle } from '../math.ts';
 import type { Ship } from '../components/hull.ts';
@@ -38,7 +38,7 @@ const SLOW = 60;
 function gatherable(world: World, ship: Entity, goods: Entity): goods is Goods {
   if (!goods.pos || !goods.stack || !ship.storage) return false;
   if (ship.storage.capacity - storageUsed(ship.storage) < ITEMS[goods.stack.item].volume) return false;
-  return !nearLand(world.harbors, goods.pos.x, goods.pos.y, CLEAR);
+  return !nearLand(world, goods.pos.x, goods.pos.y, CLEAR);
 }
 
 /** The goods a gather order has her after now: those it names while they are there, then the nearest close by. Null when there is nothing left for her. */
@@ -73,7 +73,7 @@ export function stepGather(game: Game, e: Entity & { intent: Intent }, order: Ga
   const dy = goods.pos.y - ship.pos.y;
   const dist = Math.hypot(dx, dy);
   orderSail(ship.sails, dist < SLOW ? 1 : SAIL_NOTCHES);
-  const dodge = avoidLand(ship, game.harbors, dist);
+  const dodge = avoidLand(ship, game, dist);
   e.intent.anchor = false;
   e.intent.gather = true;
   e.intent.turn = dodge !== 0 ? dodge : clamp(wrapAngle(Math.atan2(dy, dx) - ship.heading) * 2, -1, 1);

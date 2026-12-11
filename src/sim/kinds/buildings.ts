@@ -1,3 +1,5 @@
+import { HARBOR_TIERS, PIER_ASHORE, PIER_WIDTH } from '../islands.ts';
+import type { HarborTier } from '../islands.ts';
 import type { KindDef } from '../kinds.ts';
 
 // What players put up: places to keep goods, and harbours to keep ships.
@@ -16,6 +18,15 @@ const STOREHOUSE = {
   supply: { range: STOREHOUSE_RANGE },
 } satisfies Partial<KindDef>;
 
+/**
+ * The ground a harbour's pier takes up: from a little way up the beach out to its head. It stops
+ * ships and bears up whoever walks on it. It must agree with `layoutHarbor`, which says where the berths are.
+ */
+const pierFootprint = (tier: HarborTier) => {
+  const length = HARBOR_TIERS[tier].length;
+  return { size: [length + PIER_ASHORE, PIER_WIDTH] as [number, number], ahead: (length - PIER_ASHORE) / 2, radius: 1, blocks: ['water' as const], carries: ['ground' as const] };
+};
+
 export const BUILDINGS = {
   chest: {
     name: 'Storage chest',
@@ -32,11 +43,13 @@ export const BUILDINGS = {
     family: 'building',
     building: { cost: { timber: 8, iron: 2 }, site: 'shore', upgradeTo: 'harbor-large' },
     pier: { tier: 'small' },
+    footprint: pierFootprint('small'),
   },
   'harbor-large': {
     name: 'Large harbour',
     family: 'building',
     building: { cost: { timber: 20, iron: 6 }, site: 'shore' },
     pier: { tier: 'large' },
+    footprint: pierFootprint('large'),
   },
 } satisfies Record<string, KindDef>;

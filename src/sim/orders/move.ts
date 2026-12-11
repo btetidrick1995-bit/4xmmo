@@ -1,6 +1,6 @@
 import type { Entity } from '../entities.ts';
 import type { Game, World } from '../game.ts';
-import { nearLand } from '../islands.ts';
+import { nearLand } from '../components/footprint.ts';
 import { clamp, wrapAngle } from '../math.ts';
 import type { Intent } from '../components/intent.ts';
 import { castOff } from '../components/mooring.ts';
@@ -30,7 +30,7 @@ const CLEAR = 20;
 
 /** May this be ordered at all? Checked when the order is given, and again each tick it is carried out. */
 export function canMove(world: World, e: Entity, order: MoveOrder): boolean {
-  return !!e.sails && !!e.hull && !nearLand(world.harbors, order.x, order.y, CLEAR);
+  return !!e.sails && !!e.hull && !nearLand(world, order.x, order.y, CLEAR);
 }
 
 /** Carry the order out for one tick, by writing the unit's intent. True when there is no more to do. */
@@ -47,7 +47,7 @@ export function stepMove(game: Game, e: Entity & { intent: Intent }, order: Move
   }
   orderSail(ship.sails, dist < SLOW ? 1 : SAIL_NOTCHES);
   // Land ahead is only in the way if it is nearer than where she is going.
-  const dodge = avoidLand(ship, game.harbors, dist);
+  const dodge = avoidLand(ship, game, dist);
   e.intent.anchor = false;
   e.intent.turn = dodge !== 0 ? dodge : clamp(wrapAngle(Math.atan2(dy, dx) - ship.heading) * 2, -1, 1);
   return false;

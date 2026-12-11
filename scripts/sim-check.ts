@@ -6,7 +6,8 @@ import { addItem, createStorage, storageStacks, storageUsed, transfer } from '..
 import { creatures, spawnCreature } from '../src/sim/components/creature.ts';
 import type { CreatureEntity } from '../src/sim/components/creature.ts';
 import { remove } from '../src/sim/entities.ts';
-import { directionAwayFromNearestObstacle, distanceToNearestObstacle } from '../src/sim/components/footprint.ts';
+import { createWorld } from '../src/sim/game.ts';
+import { carriedByObstacle, directionAwayFromNearestObstacle, distanceToNearestObstacle, onLand } from '../src/sim/components/footprint.ts';
 import { berthPose, castOff, DOCK_RANGE, DOCK_TIME, dockCheck, freeBerths, moor } from '../src/sim/components/mooring.ts';
 import { counterpart, nearContainer } from '../src/sim/components/storage.ts';
 import { sources, SUPPLY_RANGE, supplier } from '../src/sim/components/supply.ts';
@@ -35,11 +36,12 @@ import { orderSail, sail, stow, topSpeed } from '../src/sim/components/sails.ts'
 import { blobRadius, directionAwayFromShape, distanceToShape } from '../src/sim/shapes.ts';
 import type { Shape } from '../src/sim/shapes.ts';
 import { measure, traceWithin } from '../src/render/contour.ts';
-import { directionAwayFromNearestLand, distanceToNearestShoreline, firstPointWithin, getHarbor, HOME, islandInCell, onLand } from '../src/sim/islands.ts';
+import { directionAwayFromNearestLand, distanceToNearestShoreline, firstPointWithin, getHarbor, HOME, islandInCell } from '../src/sim/islands.ts';
 
 const STEP = 1 / 60;
 /** The harbours of a world where nothing has been built, for checks that sail a ship with no world round it. */
-const HOME_ONLY = [HOME.harbor];
+/** A world with nothing in it but the home harbour. */
+const HOME_ONLY = createWorld(1);
 
 /** How far a storehouse reaches. */
 const STOREHOUSE_RANGE = kindDef('storehouse').supply!.range;
@@ -413,7 +415,7 @@ check('out of range falls short', far.hulk.health.hp === def(far.hulk, 'health')
   check('can only climb aboard when alongside, and take the empty helm', far === null && isAboard(c) && isAtHelm(c) && ship.sails.rudder > 0, `refused when far, boarded after swimming back ${t.toFixed(0)} s`);
 
   // Swimming straight at the hull must not pass through it.
-  goOverboard(c, ship, g.harbors);
+  goOverboard(c, ship, g);
   let inside = 0;
   for (let i = 0; i < 8 / STEP; i++) {
     tick(g, { turn: 0, moveX: ship.pos.x - c.pos.x, moveY: ship.pos.y - c.pos.y }, STEP);
@@ -486,7 +488,7 @@ check('out of range falls short', far.hulk.health.hp === def(far.hulk, 'health')
 
   // Nobody aboard: the ship collects nothing.
   g = fresh();
-  goOverboard(g.person, g.player, g.harbors);
+  goOverboard(g.person, g.player, g);
   dropItems(g, g.player.pos.x, g.player.pos.y, 'timber', 3, 0);
   run(g, 3);
   check('an empty ship collects nothing', storageUsed(g.player.storage) === 0 && drops(g).length === 1, `hold ${storageUsed(g.player.storage)} used`);
@@ -1223,14 +1225,14 @@ check('out of range falls short', far.hulk.health.hp === def(far.hulk, 'health')
     if (isSwimming(c)) wet++;
     t += STEP;
   }
-  const onPier = distanceToNearestShoreline(c.pos.x, c.pos.y) >= 0 && onLand(g.harbors, c.pos.x, c.pos.y);
+  const onPier = distanceToNearestShoreline(c.pos.x, c.pos.y) >= 0 && onLand(g, c.pos.x, c.pos.y);
   check('can walk down the pier without getting wet', wet === 0 && t < 30, `reached boarding range in ${t.toFixed(1)} s`);
   const boarded = interact(g, g.local);
   check('boards from the pier and takes the helm', onPier && boarded === 'board' && isAtHelm(c), `action ${boarded}`);
 
   // Jumping from the helm should land on the pier, not in the water on the far side.
-  goOverboard(c, ship, g.harbors);
-  check('going overboard at the berth steps onto the pier', !isSwimming(c) && onLand(g.harbors, c.pos.x, c.pos.y), isSwimming(c) ? 'landed in the water' : 'landed dry');
+  goOverboard(c, ship, g);
+  check('going overboard at the berth steps onto the pier', !isSwimming(c) && onLand(g, c.pos.x, c.pos.y), isSwimming(c) ? 'landed in the water' : 'landed dry');
 
   // Sail out, come back and ram the pier side-on: the ship must not pass through it.
   interact(g, g.local);
@@ -1271,7 +1273,7 @@ check('out of range falls short', far.hulk.health.hp === def(far.hulk, 'health')
 
   // Over the side, across to the sloop, and up: now the sloop answers the helm and the brig is the one left.
   interact(g, g.local);
-  goOverboard(c, brig, g.harbors);
+  goOverboard(c, brig, g);
   beside(g.ships.find((s) => s.owner === undefined)!);
   const stranger = action(g, g.local);
   beside(sloop);
@@ -1299,7 +1301,7 @@ check('out of range falls short', far.hulk.health.hp === def(far.hulk, 'health')
   const stillSailing = isAboard(c) && me.ship === sloop && sloop.hull.sinking === 0;
   sloop.hull.sinking = 1e-6;
   run(SINK_TIME + 1);
-  check('a sunk ship comes back at home whether or not she was aboard', brigHome && stillSailing && !isAboard(c) && onLand(g.harbors, c.pos.x, c.pos.y) && sloop.hull.sinking === 0 && fleet(g, me).length === 2, `brig back at home: ${brigHome}; she sailed on in the sloop: ${stillSailing}; then ashore: ${!isAboard(c)}`);
+  check('a sunk ship comes back at home whether or not she was aboard', brigHome && stillSailing && !isAboard(c) && onLand(g, c.pos.x, c.pos.y) && sloop.hull.sinking === 0 && fleet(g, me).length === 2, `brig back at home: ${brigHome}; she sailed on in the sloop: ${stillSailing}; then ashore: ${!isAboard(c)}`);
 }
 
 // --- Grenades --------------------------------------------------------------------
@@ -1375,7 +1377,7 @@ check('out of range falls short', far.hulk.health.hp === def(far.hulk, 'health')
   const g = soloGame();
   g.maxEnemies = 0; g.ships = [g.player];
   const spot = pierClosest(HOME.pier, g.player.pos.x, g.player.pos.y);
-  const beside = onLand(g.harbors, spot.x, spot.y) && pointInHull(g.player, spot.x, spot.y, BLAST_RADIUS) && !pointInHull(g.player, spot.x, spot.y, 0);
+  const beside = onLand(g, spot.x, spot.y) && pointInHull(g.player, spot.x, spot.y, BLAST_RADIUS) && !pointInHull(g.player, spot.x, spot.y, 0);
   const far = Math.hypot(spot.x - g.person.pos.x, spot.y - g.person.pos.y);
   // Walk to within a throw of it, staying on the pier.
   if (far > THROW_RANGE) { g.person.pos.x = spot.x; g.person.pos.y = spot.y; }
@@ -1726,6 +1728,22 @@ check('every kind is well formed', checkKinds().length === 0, checkKinds().join(
     if (distanceToNearestObstacle(g, boar.pos.x, boar.pos.y, 'ground') < kindDef('boar').body!.radius - 1e-6) through++;
   }
   check('a creature on foot slides round the corner of a building to get at someone', through === 0 && c.health.hp < hp, `${through} steps inside it; player on ${c.health.hp} of ${hp}`);
+}
+
+// A pier stops ships and bears up people: it is in the way of the water and carries the ground.
+{
+  const g = soloGame();
+  const { pier } = HOME;
+  const mid = { x: (pier.x0 + pier.x1) / 2, y: (pier.y0 + pier.y1) / 2 };
+  const head = { x: pier.x1, y: pier.y1 };
+  const out = HOME.spawn.facing;
+  const beside = { x: mid.x - Math.sin(out) * 10, y: mid.y + Math.cos(out) * 10 };
+  const beyond = { x: head.x + Math.cos(out) * 6, y: head.y + Math.sin(out) * 6 };
+  const toShips = distanceToNearestObstacle(g, mid.x, mid.y, 'water');
+  const toFeet = distanceToNearestObstacle(g, mid.x, mid.y, 'ground');
+  const off = distanceToNearestObstacle(g, beside.x, beside.y, 'water');
+  const far = distanceToNearestObstacle(g, mid.x + 40, mid.y, 'water', 60);
+  check('a pier is in the way of ships and not of people, whom it carries', Math.abs(toShips + pier.width / 2) < 1e-6 && toFeet === Infinity && Math.abs(off - (10 - pier.width / 2)) < 1e-6 && Math.abs(far - 38) < 1e-6 && carriedByObstacle(g, mid.x, mid.y, 'ground') && !carriedByObstacle(g, mid.x, mid.y, 'water') && onLand(g, head.x, head.y) && !onLand(g, beside.x, beside.y) && !onLand(g, beyond.x, beyond.y), `on its middle: ${toShips} to a ship, ${toFeet} to someone on foot; ${off} m off its side; ${far} from 40 m off when looked for that far; its head is somewhere to stand: ${onLand(g, head.x, head.y)}, 6 m past it: ${onLand(g, beyond.x, beyond.y)}`);
 }
 
 process.exit(failures ? 1 : 0);

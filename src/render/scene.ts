@@ -2,7 +2,7 @@ import type { State } from '../state.ts';
 import { buildings } from '../sim/components/building.ts';
 import { creatures } from '../sim/components/creature.ts';
 import { each } from '../sim/entities.ts';
-import { onLand } from '../sim/islands.ts';
+import { onLand } from '../sim/components/footprint.ts';
 import { eachOf } from '../sim/kinds.ts';
 import { buildView, selectionRing, throwView } from '../view.ts';
 import { drawPerson } from './draw/person.ts';
@@ -57,7 +57,7 @@ export function drawScene(ctx: CanvasRenderingContext2D, s: State, scenery: Scen
   if (selected) drawSelection(f, selected);
   if (thrown) drawThrow(f, thrown);
   if (build) drawSupplyRanges(f, world, me.ship, build);
-  for (const e of each(world, 'pos', 'stack')) if (visible(f, e.pos.x, e.pos.y, 5)) drawDrop(f, e, !onLand(world.harbors, e.pos.x, e.pos.y));
+  for (const e of each(world, 'pos', 'stack')) if (visible(f, e.pos.x, e.pos.y, 5)) drawDrop(f, e, !onLand(world, e.pos.x, e.pos.y));
   if (isAtHelm(me.person)) drawFiringArcs(f, me.ship);
   for (const ship of ships(world)) drawShip(f, ship, ship.owner === me.id ? 'mine' : ship.owner !== undefined ? 'other' : 'enemy');
   for (const m of creatures(world)) if (visible(f, m.pos.x, m.pos.y, 3)) drawCreature(f, m);

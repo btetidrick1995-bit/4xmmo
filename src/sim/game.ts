@@ -168,7 +168,7 @@ export function holdAction(world: World, who: Player): HoldAction | null {
 export function holdInteract(game: Game, who: Player): HoldAction | null {
   const action = holdAction(game, who);
   const ship = who.ship;
-  if (action === 'overboard') goOverboard(who.person, ship, game.harbors);
+  if (action === 'overboard') goOverboard(who.person, ship, game);
   else if (action === 'cast-off') {
     const harbor = getHarbor(game.harbors, ship.mooring!.harbor);
     castOff(ship);
@@ -229,17 +229,17 @@ export function action(world: World, who: Player): Action | null {
 }
 
 /** Climb aboard one of their ships. She becomes the ship they sail. */
-export function board(who: Player, ship: Ship, harbors: Harbor[]): boolean {
+export function board(who: Player, ship: Ship, world: World): boolean {
   if (ship.owner !== who.id || !canBoard(who.person, ship)) return false;
   who.ship = ship;
-  personInteract(who.person, ship, harbors);
+  personInteract(who.person, ship, world);
   return true;
 }
 
 export function interact(game: Game, who: Player): Action | null {
-  if (isAboard(who.person)) return personInteract(who.person, who.ship, game.harbors);
+  if (isAboard(who.person)) return personInteract(who.person, who.ship, game);
   const ship = boardable(game, who);
-  return ship && board(who, ship, game.harbors) ? 'board' : null;
+  return ship && board(who, ship, game) ? 'board' : null;
 }
 
 /** Somewhere at home for a ship to lie: a free berth she fits, or failing that at anchor off the pier. */

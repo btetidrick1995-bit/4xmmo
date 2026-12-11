@@ -6,6 +6,7 @@ import { addItem, createStorage, removeItem, storageStacks } from '../items.ts';
 import type { ItemId } from '../items.ts';
 import { kindDef } from '../kinds.ts';
 import type { KindId } from '../kinds.ts';
+import { stepFootprints } from './footprint.ts';
 import { harborOf, harborsOf } from './pier.ts';
 import { dropItems } from './stack.ts';
 import { sources } from './supply.ts';
@@ -89,6 +90,7 @@ export function createHomeBuilding(game: Game): void {
     },
     HOME.harbor.id,
   );
+  stepFootprints(game);
 }
 
 export function costEntries(cost: Cost): [ItemId, number][] {
@@ -293,6 +295,7 @@ function finish(game: Game, e: BuildingEntity): void {
   b.missing = null;
   delete b.askedBy;
   game.harbors = harborsOf(game.entities);
+  stepFootprints(game);
   game.events.push({ type: 'built', name: kindDef(e.kind).name, x: e.pos.x, y: e.pos.y });
 }
 
@@ -301,6 +304,7 @@ function takeDown(game: Game, e: BuildingEntity): void {
   if (e.storage) for (const { id, qty } of storageStacks(e.storage)) dropItems(game, e.pos.x, e.pos.y, id, qty, 2);
   remove(e);
   game.harbors = harborsOf(game.entities);
+  stepFootprints(game);
   game.events.push({ type: 'demolished', name: kindDef(e.kind).name, x: e.pos.x, y: e.pos.y });
 }
 
