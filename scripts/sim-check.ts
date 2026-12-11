@@ -271,8 +271,8 @@ check('out of range falls short', far.hulk.health.hp === def(far.hulk, 'health')
   check('starts with one of each enemy class', g.ships.length === 1 + ENEMY_KINDS.length, names);
   g.ships.find((s) => s.owner === undefined)!.health.hp = 0;
   g.ships.find((s) => s.owner === undefined)!.hull.sinking = 1e-6;
-  for (let i = 0; i < 12 / STEP; i++) tick(g, { turn: 0 }, STEP);
-  check('replaces a sunk enemy', g.ships.length === 1 + ENEMY_KINDS.length && g.ships.every((s) => s.hull.sinking === 0), `ships ${g.ships.length}`);
+  for (let i = 0; i < 60 / STEP; i++) tick(g, { turn: 0 }, STEP);
+  check('replaces a sunk enemy, up to as many as the world keeps', g.ships.length === 1 + g.maxEnemies && g.ships.every((s) => s.hull.sinking === 0), `ships ${g.ships.length}`);
 }
 
 // More guns per side means more hits per broadside.
@@ -1259,7 +1259,7 @@ check('out of range falls short', far.hulk.health.hp === def(far.hulk, 'health')
   // Left alone, the sloop goes nowhere, and the world does not mistake her for an enemy.
   brig.sails.notch = 3;
   const sloopAt = { x: sloop.pos.x, y: sloop.pos.y };
-  run(20);
+  run(30);
   const strangers = g.ships.filter((s) => s.owner === undefined).length;
   check('a ship with nobody aboard lies where she was left', Math.hypot(sloop.pos.x - sloopAt.x, sloop.pos.y - sloopAt.y) < 1 && speed(brig.motion) > 3 && strangers === g.maxEnemies, `the sloop moved ${Math.hypot(sloop.pos.x - sloopAt.x, sloop.pos.y - sloopAt.y).toFixed(2)} m while the brig made ${speed(brig.motion).toFixed(1)} m/s; ${strangers} enemy ships`);
 

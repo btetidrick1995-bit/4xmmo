@@ -28,7 +28,7 @@ import type { Ship } from './components/hull.ts';
 import { berthPose, berthTaken, castOff, dockCheck, moor, stepMoorings } from './components/mooring.ts';
 import type { DockRefusal } from './components/mooring.ts';
 import { drive } from './components/motion.ts';
-import { ENEMY_KINDS, respawnEnemies, spawnEnemy, stepPatrols } from './components/patrol.ts';
+import { ENEMY_KINDS, MAX_ENEMIES, respawnEnemies, spawnEnemy, stepPatrols } from './components/patrol.ts';
 import { availableAction, canBoard, createPerson, goOverboard, interact as personInteract, isAboard, isAtHelm, putAshore, stepWalking } from './components/place.ts';
 import type { Action, Person } from './components/place.ts';
 import { place } from './components/pos.ts';
@@ -132,7 +132,7 @@ export function createWorld(seed = 1): Game {
     pending: [],
     rng: makeRng(seed),
     respawn: 0,
-    maxEnemies: ENEMY_KINDS.length,
+    maxEnemies: MAX_ENEMIES,
     nextId: 1,
     entities: [],
     harbors: harborsOf([]),

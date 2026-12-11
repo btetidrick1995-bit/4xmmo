@@ -1,5 +1,5 @@
 import type { Game, World } from '../game.ts';
-import { HOME, nearIsland, nearLand } from '../islands.ts';
+import { HOME, islandRadius, nearIsland, nearLand } from '../islands.ts';
 import type { Harbor } from '../islands.ts';
 import { addItem, BULK_ITEMS } from '../items.ts';
 import { def, KINDS, kindDef } from '../kinds.ts';
@@ -37,6 +37,11 @@ const LEASH = 450;
 const FLEE_RANGE = 180;
 /** Seconds between one enemy arriving and the next, while there are fewer than the world keeps. */
 const RESPAWN_DELAY = 4;
+/** How many enemies the world keeps afloat. */
+export const MAX_ENEMIES = 8;
+/** An enemy arrives between this far and this much further off the home shore. */
+const ENEMY_OFFSHORE_MIN = 150;
+const ENEMY_OFFSHORE_SPREAD = 150;
 
 /** The kinds of ship that sail themselves: every kind that says how one patrols. */
 export const ENEMY_KINDS = (Object.keys(KINDS) as KindId[]).filter((kind) => kindDef(kind).patrol);
@@ -141,17 +146,16 @@ function pickEnemy(game: Game): KindId {
 
 /** An enemy arrives, under sail and laden: one of this kind, or of whichever kind comes up. */
 export function spawnEnemy(game: Game, kind: KindId = pickEnemy(game)): Ship {
-  // Near someone, so there is always something to chase; off the home island if nobody is about.
-  const ps = game.players;
-  const p = ps.length ? ps[ps.length > 1 ? Math.floor(game.rng() * ps.length) : 0].ship.pos : { x: HOME.pier.x1, y: HOME.pier.y1 + 200 };
+  // In the water around the home island, wherever a player is, so the starting waters are never empty.
+  const isle = HOME.island;
   const others = ships(game);
-  let x = p.x + 300;
-  let y = p.y;
+  let x = isle.x;
+  let y = isle.y;
   for (let i = 0; i < 20; i++) {
     const a = game.rng() * TAU;
-    const d = 260 + game.rng() * 120;
-    x = p.x + Math.cos(a) * d;
-    y = p.y + Math.sin(a) * d;
+    const d = islandRadius(isle, a) + ENEMY_OFFSHORE_MIN + game.rng() * ENEMY_OFFSHORE_SPREAD;
+    x = isle.x + Math.cos(a) * d;
+    y = isle.y + Math.sin(a) * d;
     const clear = others.every((o) => Math.hypot(o.pos.x - x, o.pos.y - y) > 80);
     if (clear && !nearIsland(x, y, 80)) break;
   }
