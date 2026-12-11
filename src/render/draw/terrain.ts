@@ -38,7 +38,6 @@ interface Decor {
   x: number;
   y: number;
   r: number;
-  bush: boolean;
 }
 const DECOR_GRID = 9;
 
@@ -81,7 +80,7 @@ function tracePatch(x0: number, y0: number): Patch | null {
   return bands.some((b) => b) ? { bands, decor: decorIn(x0, y0) } : null;
 }
 
-/** Bushes inland and rocks on the beach, so the ground has landmarks when you walk on it. */
+/** Pebbles on the beach. They are only paint: the trees and rocks that are in the way are entities, drawn in nature.ts. */
 function decorIn(x0: number, y0: number): Decor[] {
   const list: Decor[] = [];
   for (let gy = Math.ceil(y0 / DECOR_GRID); gy * DECOR_GRID < y0 + PATCH; gy++) {
@@ -90,8 +89,7 @@ function decorIn(x0: number, y0: number): Decor[] {
       const y = (gy + hash2(gx, gy, 32)) * DECOR_GRID;
       const inland = -distanceToNearestShoreline(x, y);
       const pick = hash2(gx, gy, 33);
-      if (inland > 32 && pick < 0.45) list.push({ x, y, r: 1.1 + 1.5 * hash2(gx, gy, 34), bush: true });
-      else if (inland > 5 && inland < 20 && pick < 0.12) list.push({ x, y, r: 0.4 + 0.7 * hash2(gx, gy, 34), bush: false });
+      if (inland > 5 && inland < 20 && pick < 0.12) list.push({ x, y, r: 0.4 + 0.7 * hash2(gx, gy, 34) });
     }
   }
   return list;
@@ -164,11 +162,11 @@ function drawDecor(f: Frame, decor: Decor[]): void {
     ctx.beginPath();
     ctx.arc(d.x + d.r * 0.25, d.y + d.r * 0.35, d.r, 0, TAU);
     ctx.fill();
-    ctx.fillStyle = d.bush ? '#3f7a3a' : '#9a968c';
+    ctx.fillStyle = '#9a968c';
     ctx.beginPath();
     ctx.arc(d.x, d.y, d.r, 0, TAU);
     ctx.fill();
-    ctx.fillStyle = d.bush ? '#559447' : '#b8b4a8';
+    ctx.fillStyle = '#b8b4a8';
     ctx.beginPath();
     ctx.arc(d.x - d.r * 0.2, d.y - d.r * 0.25, d.r * 0.55, 0, TAU);
     ctx.fill();

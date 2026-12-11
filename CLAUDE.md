@@ -37,7 +37,10 @@ src/sim/        the rules of the world; shared by client and server; no DOM, no 
   game.ts       the world, the players, and the tick as one ordered list
   entities.ts   Entity, create(), remove(), each()
   kinds.ts      KindDef, KINDS and the start-up check
-  kinds/        one file per family of kind: ships, people, creatures, buildings, projectiles, drops, weapons
+  kinds/        one file per family of kind: ships, people, creatures, buildings, nature, projectiles, drops, weapons
+  islands.ts    the land: generated islands, pieces made by hand, and the shoreline questions
+  shapes.ts     the shapes land and footprints are made of
+  chunks.ts     putting trees and rocks into the world, a square of it at a time
   components/   one file per component: its numbers, its state, its system, its questions
   orders/       one file per kind of order a unit can be given
 src/net/        wire format and the client's connection
@@ -90,7 +93,7 @@ Supporting conventions:
 
 - Each word has one meaning. The glossary is under "Terms" in `docs/ecs-plan.md`: entity, component, system, kind, tick, intent, order, command, storage, World, Game.
 - `World` is what a client may be shown. `Game` is the world and what only the server needs to step it.
-- What a client is told is decided in `src/net/wire.ts`, a component at a time: a new component goes in `PUBLIC`, in `OWNER`, or in neither.
+- What a client is told is decided in `src/net/wire.ts`, a component at a time: a new component goes in `PUBLIC`, in `OWNER`, or in neither. What stands (anything whose kind has a footprint) is sent apart from what moves, and only when it changes.
 - A new component also gets a field on `Entity` and on `KindDef`, and a line in `checkKinds` for anything the compiler cannot check.
 - A named sort of entity is a type beside its main component: `Ship` in `hull.ts`, `Person` in `place.ts`.
 - `Player` is not an entity. It holds who someone is, their held controls, and which person and ship are theirs.

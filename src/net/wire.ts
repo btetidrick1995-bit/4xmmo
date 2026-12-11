@@ -16,7 +16,7 @@ import { def, kindDef } from '../sim/kinds.ts';
 // Client -> server:  hello, then input (the held controls) and cmd (one-off actions).
 // Server -> client:  welcome, then snap (the world as you may see it) several times a second.
 
-export const PROTOCOL_VERSION = 15;
+export const PROTOCOL_VERSION = 16;
 export const TICK_HZ = 60;
 export const SNAPSHOT_HZ = 20;
 export const MAX_PLAYERS = 20;
@@ -73,10 +73,10 @@ export interface Snapshot {
   /** The last input of yours the server had applied. */
   ack: number;
   players: WirePlayer[];
-  /** The entities, each with the components this player may be shown (see PUBLIC and OWNER). */
+  /** The entities that move or come and go, each with the components this player may be shown (see PUBLIC and OWNER). */
   entities: Entity[];
-  /** Sent only when something built or planned has changed; otherwise keep what you have. */
-  buildings?: Entity[];
+  /** What stands where it is: buildings, plans, trees and rocks. Sent only when one of them has changed; otherwise keep what you have. */
+  standing?: Entity[];
   /** What has happened since the last snapshot. */
   events: GameEvent[];
 }
@@ -111,8 +111,13 @@ function shown(e: Entity, who: Player): Entity {
   return out;
 }
 
+/** Does this stand where it is and never move? Whatever takes up ground does: a building, a tree, a rock. */
+export function stands(e: Entity): boolean {
+  return kindDef(e.kind).footprint !== undefined;
+}
+
 /** The world as one player may see it. */
-export function encode(game: Game, who: Player, tick: number, ack: number, events: GameEvent[], withBuildings: boolean): Snapshot {
+export function encode(game: Game, who: Player, tick: number, ack: number, events: GameEvent[], withStanding: boolean): Snapshot {
   return {
     t: 'snap',
     tick,
@@ -120,8 +125,8 @@ export function encode(game: Game, who: Player, tick: number, ack: number, event
     you: who.id,
     ack,
     players: game.players.map((p) => ({ id: p.id, name: p.name, ship: p.ship.id, kills: p.kills, person: p.person.id })),
-    entities: [...each(game)].filter((e) => !e.building).map((e) => shown(e, who)),
-    buildings: withBuildings ? [...each(game, 'building')].map((e) => shown(e, who)) : undefined,
+    entities: [...each(game)].filter((e) => !stands(e)).map((e) => shown(e, who)),
+    standing: withStanding ? [...each(game)].filter(stands).map((e) => shown(e, who)) : undefined,
     events,
   };
 }
@@ -133,10 +138,10 @@ export function toText(msg: ServerMessage): string {
 
 /**
  * Rebuild the world for a client to draw and ask questions of. Who the client is in it is `snap.you`.
- * What is built is sent only when it changes, so the caller hands in the buildings it last had. The
- * harbours follow from them; a caller that already has them worked out can hand them in too.
+ * What stands is sent only when it changes, so the caller hands in what it was last sent. The
+ * harbours follow from that; a caller that already has them worked out can hand them in too.
  */
-export function decode(snap: Snapshot, buildings: Entity[], harbors: Harbor[] = harborsOf(buildings)): World {
+export function decode(snap: Snapshot, standing: Entity[], harbors: Harbor[] = harborsOf(standing)): World {
   // Nobody is told what is in a ship, or on a person, that is not theirs: it is shown with nothing in it.
   const entities = snap.entities.map((e) => (!e.storage && kindDef(e.kind).storage ? { ...e, storage: createStorage(def(e, 'storage').capacity) } : e));
   const byId = new Map(entities.map((e) => [e.id, e]));
@@ -144,7 +149,7 @@ export function decode(snap: Snapshot, buildings: Entity[], harbors: Harbor[] = 
   return {
     time: snap.time,
     players,
-    entities: [...buildings, ...entities],
+    entities: [...standing, ...entities],
     harbors,
   };
 }

@@ -6,7 +6,7 @@ import { addItem, createStorage, removeItem, storageStacks } from '../items.ts';
 import type { ItemId } from '../items.ts';
 import { kindDef } from '../kinds.ts';
 import type { KindId } from '../kinds.ts';
-import { stepFootprints } from './footprint.ts';
+import { distanceToNearestObstacle, stepFootprints } from './footprint.ts';
 import { harborOf, harborsOf } from './pier.ts';
 import { dropItems } from './stack.ts';
 import { sources } from './supply.ts';
@@ -157,6 +157,8 @@ function fits(world: World, kind: KindId, x: number, y: number): Placement {
     for (const e of buildings(world)) {
       if (defOf(e.kind).site === 'land' && Math.hypot(e.pos.x - p.x, e.pos.y - p.y) < r + radiusOf(e.kind)) return { ok: false, reason: 'Something is already there', ...p };
     }
+    // Nor where a tree or a rock stands, or anything else in the way of whoever walks.
+    if (distanceToNearestObstacle(world, p.x, p.y, 'ground') < r) return { ok: false, reason: 'Something is already there', ...p };
     return { ok: true, reason: '', ...p };
   }
 

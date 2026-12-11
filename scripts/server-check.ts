@@ -36,7 +36,7 @@ interface Client {
   ws: WebSocket;
   welcome: Welcome | null;
   snaps: Snapshot[];
-  buildings: Entity[];
+  standing: Entity[];
   errors: string[];
   seq: number;
   /** The world as this client last saw it. */
@@ -48,10 +48,10 @@ interface Client {
 async function connect(who: string, hello: Record<string, unknown> | null = {}, port = PORT): Promise<Client> {
   const ws = new WebSocket(`ws://localhost:${port}`);
   const c: Client = {
-    ws, welcome: null, snaps: [], buildings: [], errors: [], seq: 0,
+    ws, welcome: null, snaps: [], standing: [], errors: [], seq: 0,
     game: () => {
       const snap = c.snaps[c.snaps.length - 1];
-      const world = decode(snap, c.buildings);
+      const world = decode(snap, c.standing);
       return seenBy(world, playerById(world, snap.you)!);
     },
     input: (i) => ws.send(JSON.stringify({ t: 'input', seq: ++c.seq, turn: 0, moveX: 0, moveY: 0, attack: false, aim: null, ...i })),
@@ -61,7 +61,7 @@ async function connect(who: string, hello: Record<string, unknown> | null = {}, 
     const msg = JSON.parse(String(ev.data)) as ServerMessage;
     if (msg.t === 'welcome') c.welcome = msg;
     else if (msg.t === 'snap') {
-      if (msg.buildings) c.buildings = msg.buildings;
+      if (msg.standing) c.standing = msg.standing;
       c.snaps.push(msg);
       if (c.snaps.length > 400) c.snaps.splice(0, 200);
     } else c.errors.push(msg.reason);

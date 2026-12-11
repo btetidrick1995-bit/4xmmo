@@ -1,6 +1,6 @@
 import { WebSocketServer } from 'ws';
 import type { WebSocket } from 'ws';
-import { encode, MAX_PLAYERS, PROTOCOL_VERSION, SNAPSHOT_HZ, TICK_HZ, toText } from '../src/net/wire.ts';
+import { encode, MAX_PLAYERS, PROTOCOL_VERSION, SNAPSHOT_HZ, stands, TICK_HZ, toText } from '../src/net/wire.ts';
 import type { ClientMessage, ServerMessage } from '../src/net/wire.ts';
 import { queueCommand } from '../src/sim/commands.ts';
 import { addPlayer, addShip, createWorld, fleet, removePlayer, stepGame } from '../src/sim/game.ts';
@@ -34,7 +34,7 @@ interface Session {
   ack: number;
   events: GameEvent[];
   /** What is built as last sent, to send it again only when it changes. */
-  buildings: string;
+  standing: string;
 }
 
 export interface Server {
@@ -158,7 +158,7 @@ export async function startServer(port: number, store: Store, onCrash: () => voi
       const kind = shipNamed(n);
       if (kind) addShip(game, player, kind);
     }
-    const session: Session = { ws, account: account.id, player, ack: 0, events: [], buildings: '' };
+    const session: Session = { ws, account: account.id, player, ack: 0, events: [], standing: '' };
     sessions.set(ws, session);
     byAccount.set(account.id, session);
     send(ws, { t: 'welcome', v: PROTOCOL_VERSION, you: player.id, name: player.name, tickHz: TICK_HZ, snapshotHz: SNAPSHOT_HZ });
@@ -252,10 +252,11 @@ export async function startServer(port: number, store: Store, onCrash: () => voi
       for (const e of game.events) for (const s of sessions.values()) if (e.to === undefined || e.to === s.player.id) s.events.push(e);
       game.events.length = 0;
       if (tick % every === 0) {
-        const built = JSON.stringify([...buildings(game)]);
+        // What stands is sent again when a building changes in any way, or when there is more or less standing.
+        const standing = JSON.stringify([...buildings(game)]) + game.entities.filter(stands).length;
         for (const s of sessions.values()) {
-          send(s.ws, encode(game, s.player, tick, s.ack, s.events, built !== s.buildings));
-          s.buildings = built;
+          send(s.ws, encode(game, s.player, tick, s.ack, s.events, standing !== s.standing));
+          s.standing = standing;
           s.events = [];
         }
       }

@@ -12,6 +12,7 @@ import { drawCreature } from './draw/creature.ts';
 import { drawBuildCursor, drawNames, drawOrders, drawSelection, drawSupplyRanges, drawThrow } from './draw/overlay.ts';
 import { drawBalls, drawGrenades, drawShots } from './draw/projectiles.ts';
 import { drawFiringArcs, drawShip } from './draw/ship.ts';
+import { drawCrown, drawRock, drawTrunk } from './draw/nature.ts';
 import { drawLand, drawShallows, drawWaves, WATER } from './draw/terrain.ts';
 import { visible } from './frame.ts';
 import type { Frame } from './frame.ts';
@@ -48,6 +49,8 @@ export function drawScene(ctx: CanvasRenderingContext2D, s: State, scenery: Scen
   drawWaves(f);
   for (const wake of wakes.values()) wake.draw(ctx);
   drawLand(f);
+  for (const e of eachOf(world, 'rock', 'pos')) drawRock(f, e);
+  for (const e of eachOf(world, 'tree', 'pos')) drawTrunk(f, e);
   for (const s of buildings(world)) drawHarborPlan(f, s);
   for (const harbor of world.harbors) drawBerths(f, harbor, world);
   for (const harbor of world.harbors) drawPier(f, harbor.pier);
@@ -64,6 +67,7 @@ export function drawScene(ctx: CanvasRenderingContext2D, s: State, scenery: Scen
   // Other players, then you on top, then their names.
   for (const p of world.players) if (p !== me) drawPerson(f, p.person);
   drawPerson(f, me.person);
+  for (const e of eachOf(world, 'tree', 'pos')) drawCrown(f, e);
   drawNames(f, world, me);
   drawBalls(f, eachOf(world, 'cannonball', 'pos', 'motion', 'flight'));
   drawGrenades(f, eachOf(world, 'grenade', 'pos', 'flight'));

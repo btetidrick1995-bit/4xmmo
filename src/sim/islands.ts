@@ -16,6 +16,8 @@ interface Piece {
   y: number;
   reach: number;
   land: Compound;
+  /** Ground that nothing grows on of its own accord, kept for building. */
+  clear: Shape[];
 }
 
 /** The middle of the home island. It is set down so that the foot of the home pier is where it was when the island was small. */
@@ -53,6 +55,8 @@ const HOME_PIECE: Piece = {
     ],
     cut: [],
   },
+  // The ground behind the head of the bay, where the town will stand, and the beach before it.
+  clear: [{ shape: 'box', ...home(0, 80), length: 440, width: 280, rot: 0, round: 60 }],
 };
 
 /** Every piece of land made by hand. */
@@ -146,6 +150,11 @@ export function distanceToNearestShoreline(x: number, y: number): number {
 export function directionAwayFromNearestLand(x: number, y: number): { x: number; y: number } {
   const land = nearestLand(x, y);
   return land ? directionAwayFromShape(land, x, y) : { x: 0, y: 0 };
+}
+
+/** Is this ground that nothing grows on of its own accord, because a piece of land made by hand keeps it for something? */
+export function keptClear(x: number, y: number): boolean {
+  return PIECES.some((p) => p.clear.some((shape) => distanceToShape(shape, x, y) < 0));
 }
 
 /** How far apart the shoreline is measured when looking along a line for it, in metres. */

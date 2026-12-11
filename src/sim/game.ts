@@ -27,6 +27,7 @@ import { stepOrders } from './components/orders.ts';
 import type { Ship } from './components/hull.ts';
 import { berthPose, berthTaken, castOff, dockCheck, moor, stepMoorings } from './components/mooring.ts';
 import type { DockRefusal } from './components/mooring.ts';
+import { stepChunks } from './chunks.ts';
 import { stepFootprints } from './components/footprint.ts';
 import type { Obstacles } from './components/footprint.ts';
 import { drive } from './components/motion.ts';
@@ -111,6 +112,8 @@ export interface Game extends World {
   nextId: number;
   /** Seconds until each player's crew does its next piece of construction work, by the player's id. See stepBuildings. */
   workTimers: Map<number, number>;
+  /** The chunks whose trees and rocks have been put into the world (see chunks.ts). */
+  chunks: Set<string>;
   /** Where creatures live, and how long until each empty one is filled again. */
   creatureSpawns: CreatureSpawn[];
 }
@@ -141,6 +144,7 @@ export function createWorld(seed = 1): Game {
     entities: [],
     harbors: harborsOf([]),
     workTimers: new Map(),
+    chunks: new Set(),
     creatureSpawns: homeSpawns(),
   };
   createHomeBuilding(game);
@@ -331,6 +335,7 @@ function removeSunk(game: Game): void {
  */
 export function stepGame(game: Game, dt: number): void {
   applyCommands(game);
+  stepChunks(game);
   stepFootprints(game);
 
   // Decide: everything that acts is given its intent, by whoever is in charge of it.

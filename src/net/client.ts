@@ -27,7 +27,7 @@ export class Connection {
   private next: Snapshot | null = null;
   private arrived = 0;
   /** What is built, as last sent: it comes only when it has changed. */
-  private buildings: Entity[] = [];
+  private standing: Entity[] = [];
   private harbors: Harbor[] = harborsOf([]);
   private seq = 0;
   private sent = '';
@@ -56,10 +56,10 @@ export class Connection {
       this.arrived = now;
       this.you = msg.you;
       this.events.push(...msg.events);
-      if (msg.buildings) {
-        this.buildings = msg.buildings;
+      if (msg.standing) {
+        this.standing = msg.standing;
         // The harbours follow from what is built, so they are worked out only when that changes.
-        this.harbors = harborsOf(this.buildings);
+        this.harbors = harborsOf(this.standing);
       }
       if (this.status === 'connecting') this.status = 'playing';
     }
@@ -68,9 +68,9 @@ export class Connection {
   /** The world to draw right now: part-way from the picture before last to the last one. */
   view(now: number): World | null {
     if (!this.next) return null;
-    if (!this.prev) return decode(this.next, this.buildings, this.harbors);
+    if (!this.prev) return decode(this.next, this.standing, this.harbors);
     const t = Math.min(1, (now - this.arrived) / INTERVAL);
-    return decode(between(this.prev, this.next, t, ((t - 1) * INTERVAL) / 1000), this.buildings, this.harbors);
+    return decode(between(this.prev, this.next, t, ((t - 1) * INTERVAL) / 1000), this.standing, this.harbors);
   }
 
   /** Tell the server the controls: at once when they change, and a few times a second regardless. */

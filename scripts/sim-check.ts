@@ -7,6 +7,7 @@ import { creatures, spawnCreature } from '../src/sim/components/creature.ts';
 import type { CreatureEntity } from '../src/sim/components/creature.ts';
 import { remove } from '../src/sim/entities.ts';
 import { createWorld } from '../src/sim/game.ts';
+import { CHUNK } from '../src/sim/chunks.ts';
 import { looseBullet } from '../src/sim/components/bullet.ts';
 import { lob } from '../src/sim/components/burst.ts';
 import { carriedByObstacle, directionAwayFromNearestObstacle, distanceToNearestObstacle, firstObstacleBetween, onLand } from '../src/sim/components/footprint.ts';
@@ -1291,7 +1292,7 @@ check('out of range falls short', far.hulk.health.hp === def(far.hulk, 'health')
 
   // She is told what is in every hold of hers, and each ship says whose it is.
   const sent = JSON.parse(JSON.stringify(encode(g, me, 1, 0, [], true)));
-  const seenWorld = decode(sent, sent.buildings);
+  const seenWorld = decode(sent, sent.standing);
   const seen = seenBy(seenWorld, playerById(seenWorld, me.id)!);
   const far = inspect(g, { kind: 'ship', id: brig.id }, g.local)!;
   check('both ships are hers on the wire and in the detail view, cargo and all', seen.local.ship.id === sloop.id && seen.ships.filter((s) => s.owner === me.id).length === 2 && seen.ships.find((s) => s.id === brig.id)!.storage.items.timber === 5 && seen.player.storage.items.rum === 2 && far.info.title.startsWith('Your ship') && far.info.lines.some((l) => l.t === 'text' && l.left === 'Timber') && far.info.lines.some((l) => l.t === 'text' && l.right === 'Nobody aboard'), `${far.info.title}; brig's timber as seen over the wire: ${seen.ships.find((s) => s.id === brig.id)!.storage.items.timber}`);
@@ -1435,7 +1436,7 @@ check('every kind is well formed', checkKinds().length === 0, checkKinds().join(
   const mine = sent.filter((e) => e.owner === g.local.id);
   const others = sent.filter((e) => e.owner === undefined);
   const laden = g.ships.filter((s) => s.owner === undefined && storageUsed(s.storage) > 0).length;
-  const seen = seenBy(decode(snap, snap.buildings!), g.local);
+  const seen = seenBy(decode(snap, snap.standing!), g.local);
   const shown = seen.ships.filter((s) => s.owner === undefined);
   check('a ship is sent as an entity, and only her owner is told what she carries', sent.length === g.ships.length && mine.length === 1 && !!mine[0].storage && others.length === ENEMY_KINDS.length && laden === others.length && others.every((e) => !e.storage && !e.patrol && !!e.sails && !!e.guns) && shown.every((s) => storageUsed(s.storage) === 0 && s.storage.capacity > 0), `${sent.length} ships sent; ${others.filter((e) => e.storage).length} of ${others.length} enemy holds told; ${others.filter((e) => e.patrol).length} patrols told`);
 }
@@ -1450,7 +1451,7 @@ check('every kind is well formed', checkKinds().length === 0, checkKinds().join(
   const people = snap.entities.filter((e) => e.place);
   const mine = people.find((e) => e.owner === g.local.id);
   const theirs = people.find((e) => e.owner === other.id);
-  const seen = decode(snap, snap.buildings!);
+  const seen = decode(snap, snap.standing!);
   const them = playerById(seen, other.id)!.person;
   check('a person is sent as an entity, and only they are told what they carry', people.length === 2 && (mine?.storage?.items.grenade ?? 0) === STARTING_GRENADES && !!mine?.thrower && !!theirs && !theirs.storage && !theirs.thrower && theirs.fighter?.wielding === 'cutlass' && them.id === other.person.id && storageUsed(them.storage) === 0 && them.place.at === 'ashore', `${people.length} people sent; the other's pack told: ${!!theirs?.storage}; seen holding a ${theirs?.fighter?.wielding}`);
 }
@@ -1778,6 +1779,50 @@ check('every kind is well formed', checkKinds().length === 0, checkKinds().join(
   const off = distanceToNearestObstacle(g, beside.x, beside.y, 'water');
   const far = distanceToNearestObstacle(g, mid.x + 40, mid.y, 'water', 60);
   check('a pier is in the way of ships and not of people, whom it carries', Math.abs(toShips + pier.width / 2) < 1e-6 && toFeet === Infinity && Math.abs(off - (10 - pier.width / 2)) < 1e-6 && Math.abs(far - 38) < 1e-6 && carriedByObstacle(g, mid.x, mid.y, 'ground') && !carriedByObstacle(g, mid.x, mid.y, 'water') && onLand(g, head.x, head.y) && !onLand(g, beside.x, beside.y) && !onLand(g, beyond.x, beyond.y), `on its middle: ${toShips} to a ship, ${toFeet} to someone on foot; ${off} m off its side; ${far} from 40 m off when looked for that far; its head is somewhere to stand: ${onLand(g, head.x, head.y)}, 6 m past it: ${onLand(g, beyond.x, beyond.y)}`);
+}
+
+// Trees and rocks are put into the world, a chunk at a time, when a player first comes near.
+{
+  const g = soloGame();
+  g.maxEnemies = 0; g.ships = [g.player];
+  for (const m of creatures(g)) remove(m);
+  g.creatureSpawns.length = 0;
+  const of = (kind: string) => g.entities.filter((e) => e.kind === kind && !e.removed) as (Entity & { pos: { x: number; y: number } })[];
+  const before = of('tree').length + of('rock').length;
+  tick(g, { turn: 0 }, STEP);
+  const trees = of('tree');
+  const rocks = of('rock');
+  const again = soloGame();
+  tick(again, { turn: 0 }, STEP);
+  const same = again.entities.filter((e) => e.kind === 'tree').length === trees.length && again.entities.find((e) => e.kind === 'tree')!.pos!.x === trees[0].pos.x;
+  for (let i = 0; i < 20; i++) tick(g, { turn: 0 }, STEP);
+  const wet = [...trees, ...rocks].filter((e) => distanceToNearestShoreline(e.pos.x, e.pos.y) > 0).length;
+  const nearStart = [...trees, ...rocks].filter((e) => Math.hypot(e.pos.x - HOME.spawn.x, e.pos.y - HOME.spawn.y) < 60).length;
+  const reach = Math.max(...trees.map((e) => Math.hypot(e.pos.x - g.person.pos.x, e.pos.y - g.person.pos.y)));
+  check('trees and rocks grow on the land near a player, once, and the same each time', before === 0 && trees.length > 50 && rocks.length > 5 && of('tree').length === trees.length && same && wet === 0 && nearStart === 0 && reach < 3 * CHUNK, `${before} before the first step; then ${trees.length} trees and ${rocks.length} rocks, none more after 20 steps; ${wet} in the sea; ${nearStart} within 60 m of where a player starts; the furthest ${reach.toFixed(0)} m off`);
+
+  // Each is in the way of whoever walks, and of building.
+  const tree = trees.reduce((a, b) => (Math.hypot(a.pos.x - HOME.spawn.x, a.pos.y - HOME.spawn.y) < Math.hypot(b.pos.x - HOME.spawn.x, b.pos.y - HOME.spawn.y) ? a : b));
+  const rock = rocks[0];
+  const c = g.person;
+  putAshore(c, tree.pos.x + 0.2, tree.pos.y + 5, -Math.PI / 2);
+  let gap = Infinity;
+  for (let i = 0; i < 2 / STEP; i++) {
+    tick(g, { turn: 0, moveX: 0, moveY: -1 }, STEP);
+    gap = Math.min(gap, Math.hypot(c.pos.x - tree.pos.x, c.pos.y - tree.pos.y));
+  }
+  const trunk = kindDef('tree').footprint!.size[0] / 2;
+  const onRock = checkPlacement(g, 'chest', rock.pos.x, rock.pos.y);
+  const beside = checkPlacement(g, 'chest', Math.round(HOME.spawn.x), Math.round(HOME.spawn.y) - 20);
+  check('a tree turns aside someone walking into it, and nothing can be built on a rock', gap >= trunk + PERSON_RADIUS - 1e-6 && gap < trunk + PERSON_RADIUS + 0.01 && c.pos.y < tree.pos.y - 1 && !onRock.ok && beside.ok, `never nearer than ${gap.toFixed(2)} m to its middle, and ended ${(tree.pos.y - c.pos.y).toFixed(1)} m past it; a chest on a rock: "${onRock.reason}"`);
+
+  // A client is told of them with the buildings, when they change, and not in every snapshot.
+  const first = encode(g, g.local, 1, 0, [], true);
+  const later = encode(g, g.local, 2, 0, [], false);
+  const moving = first.entities.filter((e) => e.kind === 'tree' || e.kind === 'rock').length;
+  const standing = first.standing!.filter((e) => e.kind === 'tree' || e.kind === 'rock').length;
+  const seen = decode(JSON.parse(JSON.stringify(first)), first.standing!);
+  check('what stands is sent apart from what moves, and only when it has changed', moving === 0 && standing === of('tree').length + of('rock').length && standing >= trees.length + rocks.length && later.standing === undefined && seen.entities.filter((e) => e.kind === 'tree').length === of('tree').length && distanceToNearestObstacle(seen, tree.pos.x, tree.pos.y, 'ground') < 0, `${moving} among what moves, ${standing} among what stands; a later snapshot carries ${later.standing?.length ?? 'none'}; the client finds the tree in its way: ${distanceToNearestObstacle(seen, tree.pos.x, tree.pos.y, 'ground') < 0}`);
 }
 
 process.exit(failures ? 1 : 0);

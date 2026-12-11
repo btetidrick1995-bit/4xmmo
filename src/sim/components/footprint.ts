@@ -31,6 +31,8 @@ export const LAYERS: Layer[] = ['ground', 'water', 'shot'];
 export interface FootprintDef {
   /** How wide and how deep it is, in metres: a rectangle about where it stands, turned the way it faces. */
   size: [number, number];
+  /** It is round, and as far across as it is wide. Left out, it is the rectangle. */
+  round?: boolean;
   /** Nothing else may be built within this of its middle. */
   radius: number;
   /** What it stops. Nothing, if things pass over it. */
@@ -59,10 +61,13 @@ const BUCKET = 16;
 const bucket = (bx: number, by: number) => (bx + 32768) * 65536 + (by + 32768);
 
 /** The outline of an entity that takes up ground, where it stands now. */
-function outline(e: Entity & { pos: { x: number; y: number } }, def: FootprintDef): Shape & { shape: 'box' } {
+function outline(e: Entity & { pos: { x: number; y: number } }, def: FootprintDef): Shape & { shape: 'box' | 'circle' } {
   const rot = e.heading ?? 0;
   const ahead = def.ahead ?? 0;
-  return { shape: 'box', x: e.pos.x + Math.cos(rot) * ahead, y: e.pos.y + Math.sin(rot) * ahead, length: def.size[0], width: def.size[1], rot, round: 0 };
+  const x = e.pos.x + Math.cos(rot) * ahead;
+  const y = e.pos.y + Math.sin(rot) * ahead;
+  if (def.round) return { shape: 'circle', x, y, r: def.size[0] / 2 };
+  return { shape: 'box', x, y, length: def.size[0], width: def.size[1], rot, round: 0 };
 }
 
 /** Is this standing in the way? Something planned and not yet built is not. */
@@ -93,12 +98,30 @@ function gather(world: World): Obstacles {
   return all;
 }
 
+/** A number that changes whenever something comes to stand in the way, or stops: what is standing, added up. */
+function tally(world: World): number {
+  let sum = 0;
+  for (const e of world.entities) {
+    if (!kindDef(e.kind).footprint || !inTheWay(e)) continue;
+    // Its kind counts too, since a building improved into another has another footprint.
+    sum = (sum + Math.imul(e.id + 1, 2654435761) + e.kind.length * 97 + e.kind.charCodeAt(e.kind.length - 1)) | 0;
+  }
+  return sum;
+}
+
+/** What each world's obstacles added up to when they were last gathered. */
+const tallies = new WeakMap<Obstacles, number>();
+
 /**
- * The obstacles are gathered afresh at the start of each step of the world, so that what was
- * built or taken down in the last one is in the way, or out of it, in this.
+ * At the start of each step of the world, the obstacles are gathered again if anything has
+ * come to stand in the way or stopped since they last were. So what was built or taken down
+ * in the last step is in the way, or out of it, in this. Nothing that stands is ever moved.
  */
 export function stepFootprints(world: World): void {
+  const now = tally(world);
+  if (world.obstacles && tallies.get(world.obstacles) === now) return;
   world.obstacles = gather(world);
+  tallies.set(world.obstacles, now);
 }
 
 /** What a client has gathered, by the list of entities it was gathered from. A client never changes a list, it is given a new one. */
