@@ -6,7 +6,7 @@ import { canOrder, giveOrder, readOrder } from './components/orders.ts';
 import type { Order } from './components/orders.ts';
 import { orderSail } from './components/sails.ts';
 import { byId } from './entities.ts';
-import { holdInteract, interact } from './game.ts';
+import { holdInteract, interact, teleport } from './game.ts';
 import { throwGrenade } from './components/thrower.ts';
 import type { Game, Player } from './game.ts';
 import { act } from './inspect.ts';
@@ -27,6 +27,8 @@ export type Command =
   | { c: 'interact' }
   /** Hold F: dock, cast off, or jump overboard. */
   | { c: 'hold' }
+  /** An admin puts themselves, or the ship they are steering, at a spot in the world. */
+  | { c: 'teleport'; x: number; y: number }
   /** Throw a grenade at a spot in the world. */
   | { c: 'throw'; x: number; y: number }
   | { c: 'place'; kind: KindId; x: number; y: number }
@@ -76,6 +78,9 @@ export function applyCommand(game: Game, who: Player, raw: unknown): void {
       return;
     case 'hold':
       holdInteract(game, who);
+      return;
+    case 'teleport':
+      if (num(cmd.x) && num(cmd.y)) teleport(game, who, cmd.x, cmd.y);
       return;
     case 'throw':
       if (num(cmd.x) && num(cmd.y)) throwGrenade(game, who, cmd.x, cmd.y);

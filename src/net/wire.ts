@@ -16,7 +16,7 @@ import { def, kindDef } from '../sim/kinds.ts';
 // Client -> server:  hello, then input (the held controls) and cmd (one-off actions).
 // Server -> client:  welcome, then snap (the world as you may see it) several times a second.
 
-export const PROTOCOL_VERSION = 16;
+export const PROTOCOL_VERSION = 17;
 export const TICK_HZ = 60;
 export const SNAPSHOT_HZ = 20;
 export const MAX_PLAYERS = 20;
@@ -62,6 +62,7 @@ interface WirePlayer {
   kills: number;
   /** Their body, by the id of the entity. */
   person: number;
+  admin: boolean;
 }
 
 export interface Snapshot {
@@ -124,7 +125,7 @@ export function encode(game: Game, who: Player, tick: number, ack: number, event
     time: game.time,
     you: who.id,
     ack,
-    players: game.players.map((p) => ({ id: p.id, name: p.name, ship: p.ship.id, kills: p.kills, person: p.person.id })),
+    players: game.players.map((p) => ({ id: p.id, name: p.name, ship: p.ship.id, kills: p.kills, person: p.person.id, admin: p.admin })),
     entities: [...each(game)].filter((e) => !stands(e)).map((e) => shown(e, who)),
     standing: withStanding ? [...each(game)].filter(stands).map((e) => shown(e, who)) : undefined,
     events,
@@ -145,7 +146,7 @@ export function decode(snap: Snapshot, standing: Entity[], harbors: Harbor[] = h
   // Nobody is told what is in a ship, or on a person, that is not theirs: it is shown with nothing in it.
   const entities = snap.entities.map((e) => (!e.storage && kindDef(e.kind).storage ? { ...e, storage: createStorage(def(e, 'storage').capacity) } : e));
   const byId = new Map(entities.map((e) => [e.id, e]));
-  const players: Player[] = snap.players.map((p) => ({ id: p.id, name: p.name, kills: p.kills, person: byId.get(p.person) as Person, ship: byId.get(p.ship) as Ship, input: { turn: 0 } }));
+  const players: Player[] = snap.players.map((p) => ({ id: p.id, name: p.name, kills: p.kills, person: byId.get(p.person) as Person, ship: byId.get(p.ship) as Ship, input: { turn: 0 }, admin: p.admin }));
   return {
     time: snap.time,
     players,

@@ -1832,4 +1832,33 @@ check('every kind is well formed', checkKinds().length === 0, checkKinds().join(
   check('what stands is sent apart from what moves, and only when it has changed', moving === 0 && standing === of('tree').length + of('rock').length && standing >= trees.length + rocks.length && later.standing === undefined && seen.entities.filter((e) => e.kind === 'tree').length === of('tree').length && distanceToNearestObstacle(seen, tree.pos.x, tree.pos.y, 'ground') < 0, `${moving} among what moves, ${standing} among what stands; a later snapshot carries ${later.standing?.length ?? 'none'}; the client finds the tree in its way: ${distanceToNearestObstacle(seen, tree.pos.x, tree.pos.y, 'ground') < 0}`);
 }
 
+// An admin can put themselves anywhere, or the ship they are steering anywhere at sea.
+{
+  const g = soloGame();
+  g.maxEnemies = 0; g.ships = [g.player];
+  const c = g.person;
+  const inland = { x: HOME.middle.x + 30, y: HOME.middle.y - 200 };
+  const start = { x: c.pos.x, y: c.pos.y };
+  applyCommand(g, g.local, { c: 'teleport', ...inland });
+  const refused = c.pos.x === start.x && c.pos.y === start.y;
+  g.local.admin = true;
+  applyCommand(g, g.local, { c: 'teleport', ...inland });
+  tick(g, { turn: 0 }, STEP);
+  const walked = Math.hypot(c.pos.x - inland.x, c.pos.y - inland.y) < 3 && !isSwimming(c) && !isAboard(c);
+  applyCommand(g, g.local, { c: 'teleport', ...HOME.bay });
+  tick(g, { turn: 0 }, STEP);
+  const swam = Math.hypot(c.pos.x - HOME.bay.x, c.pos.y - HOME.bay.y) < 1 && isSwimming(c);
+  // At the helm it is the ship that goes, cast off, and they go with her. She is not put on land.
+  standAtHelm(c, g.player);
+  const moored = !!g.player.mooring;
+  const sea = { x: HOME.bay.x + 20, y: HOME.bay.y + 900 };
+  applyCommand(g, g.local, { c: 'teleport', ...sea });
+  tick(g, { turn: 0 }, STEP);
+  const sailed = Math.hypot(g.player.pos.x - sea.x, g.player.pos.y - sea.y) < 1 && !g.player.mooring && isAtHelm(c) && Math.hypot(c.pos.x - sea.x, c.pos.y - sea.y) < 30;
+  applyCommand(g, g.local, { c: 'teleport', ...inland });
+  tick(g, { turn: 0 }, STEP);
+  const notAshore = Math.hypot(g.player.pos.x - sea.x, g.player.pos.y - sea.y) < 1;
+  check('an admin is put where they ask, on foot or with the ship they steer, and nobody else is', refused && walked && swam && moored && sailed && notAshore, `not an admin, stayed: ${refused}; inland on foot: ${walked}; in the bay, swimming: ${swam}; at the helm, ship and all, cast off: ${sailed}; the ship not put on land: ${notAshore}`);
+}
+
 process.exit(failures ? 1 : 0);

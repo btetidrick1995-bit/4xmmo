@@ -239,5 +239,19 @@ const frame = (s: State, now: number, keyPresses: Press[] = [], events: GameEven
   check('the wheel zooms for what you are doing, and losing the window lets every key go', zoomed.zoom.foot > 14 && zoomed.zoom.ship === 2.6 && lost.keys.size === 0, `foot zoom ${zoomed.zoom.foot.toFixed(1)}, ship zoom ${zoomed.zoom.ship}; keys down after blur: ${lost.keys.size}`);
 }
 
+// --- An admin puts themselves somewhere ---------------------------------------------------
+{
+  const g = soloGame();
+  const plain = client(g);
+  const there = { x: plain.me.person.pos.x + 40, y: plain.me.person.pos.y - 60 };
+  const refused = sent(play(at(plain, there.x, there.y), [key('KeyT'), click()]));
+  g.local.admin = true;
+  const admin = client(g);
+  const went = sent(play(at(admin, there.x, there.y), [key('KeyT'), click()]))[0] as Extract<Command, { c: 'teleport' }> | undefined;
+  const without = sent(play(at(admin, there.x, there.y), [click()]));
+  const letGo = sent(play(at(admin, there.x, there.y), [key('KeyT'), { on: 'keyup', code: 'KeyT' }, click()]));
+  check('an admin holding T and clicking asks to be put at the cursor, and nobody else does', !refused.some((c) => c.c === 'teleport') && went?.c === 'teleport' && went.x === there.x && went.y === there.y && !without.some((c) => c.c === 'teleport') && !letGo.some((c) => c.c === 'teleport'), `not an admin: sent ${JSON.stringify(refused)}; an admin: sent ${JSON.stringify(went)}; without T: ${JSON.stringify(without)}`);
+}
+
 console.log(failures ? `\n${failures} check(s) failed` : '\nall input checks passed');
 process.exit(failures ? 1 : 0);

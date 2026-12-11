@@ -60,6 +60,12 @@ function snapshotPlayer(game: Game, p: Player): SavedPlayer {
 
 const SHIP_KINDS = Object.keys(SHIPS) as KindId[];
 /** The kind of ship with this name, whatever its capitals. A save names its ships this way. */
+/**
+ * Who is an admin: ADMINS=anne,bart names them, by the name of their account. A name is not
+ * proof of who someone is, so this is for a server among friends.
+ */
+const ADMINS = (process.env.ADMINS ?? '').split(',').map((name) => name.trim().toLowerCase()).filter(Boolean);
+
 const shipNamed = (name: string | undefined) => SHIP_KINDS.find((kind) => kindDef(kind).name.toLowerCase() === name?.trim().toLowerCase());
 
 /** Put a ship back where she was left. She arrives stopped, sails furled. */
@@ -152,6 +158,7 @@ export async function startServer(port: number, store: Store, onCrash: () => voi
     }
     if (game.players.length >= MAX_PLAYERS) return void send(ws, { t: 'error', reason: 'server full' });
     const player = addPlayer(game, account.name, shipNamed(saved?.ships[0]?.cls));
+    player.admin = ADMINS.includes(account.name.toLowerCase());
     if (saved) restore(game, player, saved);
     // Until there is a way to come by one in play: FLEET=sloop,galleon gives every new account those ships too.
     else for (const n of (process.env.FLEET ?? '').split(',')) {

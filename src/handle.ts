@@ -77,6 +77,8 @@ function click(s: State, button: 0 | 1 | 2, shift: boolean, buttons: readonly Bu
   // An open panel gets the click first if it lands on one of its buttons, whatever else is going on.
   const pressed = s.selected || s.container || s.menu ? pressButton(s, shift, buttons) : null;
   if (pressed) return step(pressed.state, ...pressed.outputs, { play: 'click' });
+  // An admin holding T is put where they click, or their ship is if they are steering her.
+  if (s.me.admin && s.keys.has('KeyT')) return step(s, { play: 'click' }, { send: { c: 'teleport', ...pointerWorld(s) } });
   return offer(s, (layer) => layer.click?.(s));
 }
 

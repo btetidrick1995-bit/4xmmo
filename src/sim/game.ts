@@ -28,7 +28,7 @@ import type { Ship } from './components/hull.ts';
 import { berthPose, berthTaken, castOff, dockCheck, moor, stepMoorings } from './components/mooring.ts';
 import type { DockRefusal } from './components/mooring.ts';
 import { stepChunks } from './chunks.ts';
-import { stepFootprints } from './components/footprint.ts';
+import { nearLand, stepFootprints } from './components/footprint.ts';
 import type { Obstacles } from './components/footprint.ts';
 import { drive } from './components/motion.ts';
 import { ENEMY_KINDS, MAX_ENEMIES, respawnEnemies, spawnEnemy, stepPatrols } from './components/patrol.ts';
@@ -81,6 +81,8 @@ export interface Player {
   person: Person;
   input: PlayerInput;
   kills: number;
+  /** May they do what only someone running the game may, such as putting themselves anywhere (see `teleport`)? */
+  admin: boolean;
 }
 
 /**
@@ -275,6 +277,24 @@ function bringHome(game: Game, ship: Ship): void {
   }
 }
 
+/**
+ * An admin puts themselves somewhere, for looking at the world and trying things out. At the
+ * helm it is their ship that goes, and they with her, but only to open water. Otherwise it is
+ * they alone: off whatever ship they are aboard, to stand or swim at the spot.
+ */
+export function teleport(game: Game, who: Player, x: number, y: number): void {
+  if (!who.admin) return;
+  const ship = who.ship;
+  if (isAtHelm(who.person) && ship.hull.sinking === 0) {
+    if (nearLand(game, x, y, def(ship, 'hull').length / 2)) return;
+    castOff(ship);
+    place(ship.pos, x, y);
+    drive(ship.motion, 0, 0);
+    return;
+  }
+  putAshore(who.person, x, y, who.person.heading);
+}
+
 /** Put a person on the home beach. */
 function bringAshore(c: Person): void {
   putAshore(c, HOME.spawn.x, HOME.spawn.y, HOME.spawn.facing);
@@ -291,7 +311,7 @@ export function addPlayer(game: Game, name: string, kind: KindId = 'brig'): Play
   const person = createPerson(game, id, ship);
   addItem(person.storage, 'grenade', STARTING_GRENADES);
   bringAshore(person);
-  const player: Player = { id, name, ship, person, input: { turn: 0 }, kills: 0 };
+  const player: Player = { id, name, ship, person, input: { turn: 0 }, kills: 0, admin: false };
   game.players.push(player);
   return player;
 }

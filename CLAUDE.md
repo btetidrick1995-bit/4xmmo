@@ -20,6 +20,7 @@ npm run dev            # client (Vite); needs a game server to connect to
 npm run server         # game server on :8080, saving to PostgreSQL
 npm run server:dev     # the same, restarting whenever a file it uses changes
 STORE=memory npm run server   # game server with nothing saved
+ADMINS=zach npm run server     # the accounts named are admins: hold T and click to be put there
 npm run db             # start PostgreSQL in Docker
 npm run typecheck
 npm run test:sim       # rules of the world
