@@ -18,3 +18,8 @@ export function older(flight: Flight, dt: number): void {
 export function spent(flight: Flight): boolean {
   return flight.age >= flight.life;
 }
+
+/** It is brought down now, wherever it has got to. */
+export function end(flight: Flight): void {
+  flight.age = flight.life;
+}

@@ -7,7 +7,9 @@ import { creatures, spawnCreature } from '../src/sim/components/creature.ts';
 import type { CreatureEntity } from '../src/sim/components/creature.ts';
 import { remove } from '../src/sim/entities.ts';
 import { createWorld } from '../src/sim/game.ts';
-import { carriedByObstacle, directionAwayFromNearestObstacle, distanceToNearestObstacle, onLand } from '../src/sim/components/footprint.ts';
+import { looseBullet } from '../src/sim/components/bullet.ts';
+import { lob } from '../src/sim/components/burst.ts';
+import { carriedByObstacle, directionAwayFromNearestObstacle, distanceToNearestObstacle, firstObstacleBetween, onLand } from '../src/sim/components/footprint.ts';
 import { berthPose, castOff, DOCK_RANGE, DOCK_TIME, dockCheck, freeBerths, moor } from '../src/sim/components/mooring.ts';
 import { counterpart, nearContainer } from '../src/sim/components/storage.ts';
 import { sources, SUPPLY_RANGE, supplier } from '../src/sim/components/supply.ts';
@@ -1702,6 +1704,38 @@ check('every kind is well formed', checkKinds().length === 0, checkKinds().join(
   const far = distanceToNearestObstacle(g, at.x + 200, at.y, 'ground');
   const afloat = distanceToNearestObstacle(g, at.x + 5.5, at.y, 'water');
   check('a building is an obstacle once it is built, to what goes on the ground', planned === Infinity && throughPlan && house.built && Math.abs(inside + 2.5) < 1e-6 && Math.abs(beside - 2) < 1e-6 && Math.abs(away.x - 1) < 1e-6 && far === Infinity && afloat === Infinity, `while planned ${planned}; built: ${inside} in its middle, ${beside} m off its side, away is (${away.x.toFixed(2)}, ${away.y.toFixed(2)}); 200 m off ${far}; to a ship ${afloat}`);
+  // What is fired or thrown across it is stopped at the wall it comes to first.
+  const south = { x: at.x, y: at.y + 10 };
+  const north = { x: at.x, y: at.y - 10 };
+  const met = firstObstacleBetween(g, south.x, south.y, north.x, north.y, 'shot');
+  const past = firstObstacleBetween(g, south.x + 5, south.y, north.x + 5, north.y, 'shot');
+  const short = firstObstacleBetween(g, south.x, south.y, south.x, at.y + 4, 'shot');
+  const onFoot = firstObstacleBetween(g, south.x, south.y, north.x, north.y, 'water');
+  check('a line across a building meets its nearer wall, and one beside it or short of it meets nothing', !!met && met.id === house.id && Math.abs(met.y - (at.y + 2.5)) < 0.02 && past === null && short === null && onFoot === null, `met ${met ? (met.y - at.y).toFixed(3) : 'nothing'} m south of its middle; beside it: ${past}; short of it: ${short}`);
+  const seen = g.events.length;
+  const since = (type: string) => g.events.slice(seen).filter((e) => e.type === type) as { type: string; x: number; y: number }[];
+  let crossed = 0;
+  const fly = (sec: number) => {
+    for (let i = 0; i < sec / STEP; i++) {
+      tick(g, { turn: 0 }, STEP);
+      for (const e of each(g, 'pos', 'flight')) if (e.pos.y < at.y + 2.4) crossed++;
+    }
+  };
+  putAshore(c, south.x + 20, south.y, 0);
+  g.creatureSpawns.push({ kind: 'boar', x: north.x, y: north.y, respawn: 0 });
+  const behind = spawnCreature(g, g.creatureSpawns.length - 1);
+  looseBullet(g, 'musket', south.x, south.y, 0, -120, 1);
+  fly(1);
+  const spentAt = since('shot-spent');
+  const unhurt = behind.health.hp === kindDef('boar').health!.max;
+  remove(behind);
+  g.creatureSpawns.length = 0;
+  lob(g, g.local, south, north, 1);
+  fly(1.2);
+  const burst = since('explode');
+  const atWall = (e?: { y: number }) => !!e && Math.abs(e.y - (at.y + 2.5)) < 0.05;
+  check('a bullet and a grenade are each stopped by a building in their way', crossed === 0 && spentAt.length === 1 && atWall(spentAt[0]) && unhurt && burst.length === 1 && atWall(burst[0]), `${crossed} steps past the wall; ${spentAt.length} bullet spent, ${burst.length} burst, each at the wall: ${atWall(spentAt[0])}, ${atWall(burst[0])}; the boar behind it unhurt: ${unhurt}`);
+
   // Walking straight at its wall they stop against it.
   putAshore(c, at.x + 1, at.y + 8, -Math.PI / 2);
   walkNorth(4);

@@ -6,10 +6,12 @@ import { creatures, strike } from './creature.ts';
 import type { CreatureEntity } from './creature.ts';
 import { def } from '../kinds.ts';
 import { older, spent } from './flight.ts';
+import { firstObstacleBetween } from './footprint.ts';
 import { shift } from './pos.ts';
 
 // Bullet: what a ranged weapon looses, be it a ball, a pellet or an arrow. It flies straight
-// and level, and stops at the first creature in its way, or when it has gone as far as it can.
+// and level, and stops at the first creature in its way, at anything that stands in the way of
+// shot, or when it has gone as far as it can.
 
 export interface Bullet {
   /** The weapon it came from, which says what it does to what it hits, and how it looks. */
@@ -21,7 +23,7 @@ export function looseBullet(game: Game, item: ItemId, x: number, y: number, vx: 
   create(game, 'shot', { pos: { x, y }, motion: { vx, vy }, flight: { age: 0, life }, bullet: { item } });
 }
 
-/** Every bullet flies on, and stops at the first creature it meets. */
+/** Every bullet flies on, and stops at the first creature or obstacle it meets. */
 export function stepBullets(game: Game, dt: number): void {
   for (const e of each(game, 'pos', 'motion', 'flight', 'bullet')) {
     const step = Math.min(dt, e.flight.life - e.flight.age);
@@ -39,6 +41,13 @@ export function stepBullets(game: Game, dt: number): void {
         hitAt = along;
         hit = m;
       }
+    }
+    // Anything that stops shot stops it too, if it comes before the creature.
+    const wall = firstObstacleBetween(game, e.pos.x, e.pos.y, e.pos.x + dx * Math.min(hitAt, 1), e.pos.y + dy * Math.min(hitAt, 1), 'shot');
+    if (wall) {
+      game.events.push({ type: 'shot-spent', x: wall.x, y: wall.y });
+      remove(e);
+      continue;
     }
     if (hit) {
       strike(game, hit, ITEMS[e.bullet.item].weapon!, e.motion.vx, e.motion.vy);

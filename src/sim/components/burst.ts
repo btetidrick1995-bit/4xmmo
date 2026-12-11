@@ -1,14 +1,14 @@
 import { create, each, remove } from '../entities.ts';
 import { playerById } from '../game.ts';
 import type { Game, Player } from '../game.ts';
-import { onLand } from './footprint.ts';
+import { firstObstacleBetween, onLand } from './footprint.ts';
 import { def, has } from '../kinds.ts';
-import { older, spent } from './flight.ts';
-import { shift } from './pos.ts';
+import { end, older, spent } from './flight.ts';
+import { place, shift } from './pos.ts';
 import { damageShip, pointInHull, ships } from './hull.ts';
 
 // Burst: something thrown that goes off where it comes down, if that is somewhere solid: a
-// deck, a pier, the land. It hurts every ship close by, the thrower's own included, and
+// deck, a pier, the land. Whatever stands in the way of shot brings it down early. It hurts every ship close by, the thrower's own included, and
 // nothing else. One that comes down in the sea only splashes, however near a ship it falls.
 // It is only numbers: what is thrown holds nothing for it beyond its flight.
 
@@ -34,8 +34,15 @@ export function stepBursts(game: Game, dt: number): void {
   for (const e of each(game, 'pos', 'motion', 'flight')) {
     if (!has(e, 'burst')) continue;
     const step = Math.min(dt, e.flight.life - e.flight.age);
-    shift(e.pos, e.motion.vx * step, e.motion.vy * step);
-    older(e.flight, dt);
+    // Anything that stops shot, in the stretch it crosses this step, brings it down there.
+    const wall = firstObstacleBetween(game, e.pos.x, e.pos.y, e.pos.x + e.motion.vx * step, e.pos.y + e.motion.vy * step, 'shot');
+    if (wall) {
+      place(e.pos, wall.x, wall.y);
+      end(e.flight);
+    } else {
+      shift(e.pos, e.motion.vx * step, e.motion.vy * step);
+      older(e.flight, dt);
+    }
     if (!spent(e.flight)) continue;
 
     const { x, y } = e.pos;

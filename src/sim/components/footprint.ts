@@ -9,7 +9,9 @@ import type { Shape } from '../shapes.ts';
 // that stops something is an obstacle: a building now, and in time a rock, a tree, a wall.
 //
 // Whatever moves asks two questions of the obstacles, as it asks two of the shoreline: how
-// far is the nearest, and which way leads away from it. Nothing outside this file handles
+// far is the nearest, and which way leads away from it. What is fired or thrown goes too far
+// in one step for that, and asks a third: what is the first thing between where it was and
+// where it is. Nothing outside this file handles
 // the shape of an obstacle to see whether something has run into it, so that another way of
 // answering can be tried by changing this file alone.
 //
@@ -41,6 +43,8 @@ export interface FootprintDef {
 
 /** One thing in the way: its outline in the world, and what it stops. */
 interface Obstacle {
+  /** The entity it is, by id. */
+  id: number;
   shape: Shape;
   blocks: Layer[];
   carries: Layer[];
@@ -74,7 +78,7 @@ function gather(world: World): Obstacles {
     const carries = def?.carries ?? [];
     if (!def || (def.blocks.length === 0 && carries.length === 0) || !inTheWay(e)) continue;
     const shape = outline(e, def);
-    const obstacle = { shape, blocks: def.blocks, carries };
+    const obstacle = { id: e.id, shape, blocks: def.blocks, carries };
     // Every bucket that a circle round the whole of it touches.
     const r = Math.hypot(def.size[0], def.size[1]) / 2;
     for (let by = Math.floor((shape.y - r) / BUCKET); by <= Math.floor((shape.y + r) / BUCKET); by++) {
@@ -178,4 +182,29 @@ export function clearOfObstacles(world: World, x: number, y: number, radius: num
   if (!obstacle || d >= radius) return { x, y };
   const away = directionAwayFromShape(obstacle.shape, x, y);
   return { x: x + away.x * (radius - d), y: y + away.y * (radius - d) };
+}
+
+/** Something in flight is taken to have met an obstacle when it is this near its edge, in metres. */
+const TOUCH = 0.01;
+
+/**
+ * The first obstacle that stops what moves in a layer, going in a straight line from one point
+ * to another: which entity it is, by id, and the place just short of it where it was met.
+ * Nothing, if the way is clear. A line that starts inside an obstacle meets it where it starts.
+ */
+export function firstObstacleBetween(world: World, x0: number, y0: number, x1: number, y1: number, layer: Layer): { id: number; x: number; y: number } | null {
+  const length = Math.hypot(x1 - x0, y1 - y0);
+  const dx = length > 0 ? (x1 - x0) / length : 0;
+  const dy = length > 0 ? (y1 - y0) / length : 0;
+  // Nothing is nearer than the nearest obstacle, so it is safe to go that far along the line and look again.
+  let gone = 0;
+  for (;;) {
+    const x = x0 + dx * gone;
+    const y = y0 + dy * gone;
+    const { obstacle, d } = nearest(world, x, y, layer, BUCKET);
+    if (obstacle && d <= TOUCH) return { id: obstacle.id, x, y };
+    if (gone >= length) return null;
+    // Where nothing was found, nothing is within a bucket's width.
+    gone = Math.min(length, gone + Math.min(d, BUCKET));
+  }
 }
