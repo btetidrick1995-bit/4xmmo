@@ -8,7 +8,7 @@ import { ITEMS, storageStacks, storageUsed } from './items.ts';
 import { creatures } from './components/creature.ts';
 import type { CreatureEntity, CreatureState } from './components/creature.ts';
 import { def as componentDef, kindDef } from './kinds.ts';
-import { ships } from './components/hull.ts';
+import { pointInHull, ships } from './components/hull.ts';
 import type { Ship } from './components/hull.ts';
 import { speed } from './components/motion.ts';
 import { clearOrders, orderPoint } from './components/orders.ts';
@@ -185,14 +185,8 @@ const nature: Inspectable<With<'pos'>> = {
 
 const ship: Inspectable<Ship> = {
   all: (world) => ships(world),
-  hit: (_g, s, x, y, slop) => {
-    // Inside the hull, roughly: an ellipse along her heading.
-    const dx = x - s.pos.x;
-    const dy = y - s.pos.y;
-    const f = dx * Math.cos(s.heading) + dy * Math.sin(s.heading);
-    const l = -dx * Math.sin(s.heading) + dy * Math.cos(s.heading);
-    return (f / (componentDef(s, 'hull').length / 2 + slop)) ** 2 + (l / (componentDef(s, 'hull').beam / 2 + 1 + slop)) ** 2 <= 1;
-  },
+  // Inside her hull, with a metre to spare so she is easy to click.
+  hit: (_g, s, x, y, slop) => pointInHull(s, x, y, slop + 1),
   bounds: (_g, s) => ({ x: s.pos.x, y: s.pos.y, r: componentDef(s, 'hull').length / 2 + 3 }),
   describe: (world, s, who) => {
     const mine = s.owner === who.id;

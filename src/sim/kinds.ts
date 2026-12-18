@@ -67,6 +67,9 @@ export interface KindDef {
 export const KINDS = { ...DROPS, ...PROJECTILES, ...CREATURES, ...BUILDINGS, ...NATURE, ...SHIPS, ...PEOPLE } satisfies Record<string, KindDef>;
 export type KindId = keyof typeof KINDS;
 
+/** The most circles a hull may have: every question asked of a hull goes through each of them. */
+export const MAX_HULL_CIRCLES = 12;
+
 /** A kind, by id, as any kind: every component it might have is there to ask for. */
 export function kindDef(kind: KindId): KindDef {
   return KINDS[kind];
@@ -127,6 +130,11 @@ export function checkKinds(): string[] {
       else if (to && to.building!.site !== site) say(`building.upgradeTo names a kind that stands somewhere else: ${upgradeTo}`);
     }
     if (kind.hull && !(kind.hull.length > 0 && kind.hull.beam > 0)) say('hull.length and hull.beam must be more than 0');
+    if (kind.hull?.circles) {
+      const { circles } = kind.hull;
+      if (!circles.length || circles.length > MAX_HULL_CIRCLES) say(`hull.circles must have from 1 to ${MAX_HULL_CIRCLES} circles`);
+      if (!circles.every(([x, y, r]) => Number.isFinite(x) && Number.isFinite(y) && r > 0)) say('every circle of a hull needs a place and a radius of more than 0');
+    }
     if (kind.sails) {
       if (!kind.hull) say('sails need a hull');
       const { speed, accel, turn, masts } = kind.sails;

@@ -22,7 +22,7 @@ import { flatBuilding, loneShip, seenBy, shipAt, soloGame, buildingsOf } from '.
 import { dropItems } from '../src/sim/components/stack.ts';
 import { each } from '../src/sim/entities.ts';
 import type { Entity } from '../src/sim/entities.ts';
-import { checkKinds, def, kindDef, KINDS } from '../src/sim/kinds.ts';
+import { checkKinds, def, kindDef, KINDS, MAX_HULL_CIRCLES } from '../src/sim/kinds.ts';
 import type { KindId } from '../src/sim/kinds.ts';
 import type { World } from '../src/sim/game.ts';
 import type { Game, PlayerInput } from '../src/sim/game.ts';
@@ -30,7 +30,7 @@ import { pierClosest } from '../src/sim/islands.ts';
 import { between, decode, encode } from '../src/net/wire.ts';
 import { BUILD_REACH, WORK_TIME, cancelJob, checkPlacement, demolishBlock, jobProgress, markDemolish, markUpgrade, placeGhost as place, upgradeBlock } from '../src/sim/components/building.ts';
 import { GUN_RANGE, orderFire } from '../src/sim/components/guns.ts';
-import { collideShip, pointInHull, SINK_TIME } from '../src/sim/components/hull.ts';
+import { collideShip, hullShape, pointInHull, SINK_TIME } from '../src/sim/components/hull.ts';
 import type { Ship } from '../src/sim/components/hull.ts';
 import { drive, speed } from '../src/sim/components/motion.ts';
 import { ARRIVE } from '../src/sim/orders/move.ts';
@@ -218,6 +218,21 @@ function gunnery(dist: number, side: 0 | 1) {
   const again = orderFire(g.player, side);
   for (let i = 0; i < 4 / STEP; i++) tick(g, { turn: 0 }, STEP);
   return { g, hulk, fired, again };
+}
+
+// A hull is circles in her own frame; with none given she is an oval of her length and beam.
+{
+  const brig = loneShip('brig', 0, 0); // heading north: her bow is toward -y
+  const { length, beam } = KINDS.brig.hull;
+  check('a hull with no circles given is an oval of seven', hullShape(KINDS.brig.hull).circles.length === 7 && hullShape(KINDS.brig.hull).circles.length <= MAX_HULL_CIRCLES, `${hullShape(KINDS.brig.hull).circles.length} circles`);
+  check('her reach is about half her length', Math.abs(hullShape(KINDS.brig.hull).reach - length / 2) < 1.5, `${hullShape(KINDS.brig.hull).reach.toFixed(1)} m of ${length / 2} m`);
+  check('a point at her middle is in her hull', pointInHull(brig, 0, 0), '');
+  check('a point just inside her bow is in her hull', pointInHull(brig, 0, -(length / 2 - 2)), '');
+  check('a point just inside her beam is in her hull', pointInHull(brig, beam / 2 - 0.5, 0), '');
+  check('a point well off her beam is not', !pointInHull(brig, beam / 2 + 2, 0), '');
+  check('a point well off her bow is not', !pointInHull(brig, 0, -(length / 2 + 2)), '');
+  const bastioned = { length: 30, beam: 7, circles: [[0, 0, 3.5], [4.5, 4.4, 1.3]] as [number, number, number][] };
+  check('a circle that sticks out sets her reach', Math.abs(hullShape(bastioned).reach - (Math.hypot(4.5, 4.4) + 1.3)) < 1e-9, `${hullShape(bastioned).reach.toFixed(2)} m`);
 }
 
 const stbd = gunnery(100, 1);

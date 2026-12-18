@@ -22,6 +22,41 @@ export interface HullDef {
   /** Length and beam, in metres. */
   length: number;
   beam: number;
+  /**
+   * What she takes up, as circles in her own frame: [metres forward of midships, metres to
+   * starboard, radius]. Shot, bombs and clicks ask about these. Left out, her hull is an oval
+   * of her length and beam. A ship with something that sticks out, such as a gun bastion or a
+   * ram, gives the circles that cover it.
+   */
+  circles?: [number, number, number][];
+}
+
+/** A hull as its questions need it: the circles, and how far from midships anything of her reaches. */
+interface HullShape {
+  circles: readonly (readonly [number, number, number])[];
+  reach: number;
+}
+
+/** Across the length of an oval hull, where the circles stand, as fractions of half her length. */
+const OVAL_AT = [-0.8, -0.533, -0.267, 0, 0.267, 0.533, 0.8];
+
+/** The circles of an oval hull: each as wide as the oval is at that point along her. */
+function ovalCircles(length: number, beam: number): [number, number, number][] {
+  return OVAL_AT.map((f) => [(f * length) / 2, 0, (beam / 2) * Math.sqrt(1 - f * f)]);
+}
+
+/** What is worked out from a hull's numbers is kept with them, since they never change. */
+const shapes = new WeakMap<HullDef, HullShape>();
+
+/** The circles of a hull, and how far from midships anything of her reaches. */
+export function hullShape(d: HullDef): HullShape {
+  let shape = shapes.get(d);
+  if (!shape) {
+    const circles = d.circles ?? ovalCircles(d.length, d.beam);
+    shape = { circles, reach: Math.max(...circles.map(([x, y, r]) => Math.hypot(x, y) + r)) };
+    shapes.set(d, shape);
+  }
+  return shape;
 }
 
 export interface Hull {
@@ -61,16 +96,28 @@ export function createShip(game: World & { nextId: number }, kind: KindId, x: nu
   }) as Ship;
 }
 
-/** Is a point within a ship's hull, taken as an ellipse `grow` metres bigger all round than she is? */
+/**
+ * Is a point within a ship's hull, with every circle of it `grow` metres bigger than it is?
+ * Anything further from her middle than the reach of her hull is turned away first, so most
+ * of the ships in the world cost one comparison.
+ */
 export function pointInHull(s: Ship, x: number, y: number, grow = 0.5): boolean {
-  const { length, beam } = def(s, 'hull');
-  const fx = Math.cos(s.heading);
-  const fy = Math.sin(s.heading);
+  const { circles, reach } = hullShape(def(s, 'hull'));
   const dx = x - s.pos.x;
   const dy = y - s.pos.y;
-  const lx = (dx * fx + dy * fy) / (length / 2 + grow);
-  const ly = (-dx * fy + dy * fx) / (beam / 2 + grow);
-  return lx * lx + ly * ly < 1;
+  const near = reach + grow;
+  if (dx * dx + dy * dy >= near * near) return false;
+  const fx = Math.cos(s.heading);
+  const fy = Math.sin(s.heading);
+  const lx = dx * fx + dy * fy;
+  const ly = -dx * fy + dy * fx;
+  for (const [cx, cy, r] of circles) {
+    const ex = lx - cx;
+    const ey = ly - cy;
+    const reachOfThis = r + grow;
+    if (ex * ex + ey * ey < reachOfThis * reachOfThis) return true;
+  }
+  return false;
 }
 
 /**
