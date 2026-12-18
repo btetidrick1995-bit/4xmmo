@@ -372,9 +372,7 @@ After each of these the old array for that family is gone, and all checks pass.
 
 ## Open decisions
 
+The decisions still open are now kept in `docs/costs.md`, under "Decisions left open", and under its item 2 for what a client is sent. The two below were settled while this plan went in, and keep their numbers.
+
 0. **What construction waits on.** Settled: a queue for each player. Several players build at once, and one player's sites are still built one at a time, oldest first.
-1. **How a kind's parents combine.** Spreading replaces a whole component definition: a sloop that only changes `hull.length` must restate `beam`. A small `extend(parent, changes)` that merges one level deeper would avoid that, at the cost of one helper to learn. The plan uses plain spreading until it hurts.
-2. **Whether to adopt conditions.** Not adopted at change 14: "cannot move while moored" and "cannot steer while sinking" are a line of code each. Worth looking at again when several kinds share rules of that sort.
 3. **Where a body aboard a ship is kept.** Settled: in `place`. A `riding` component with a list of riders on the ship can replace it when there are garrisons or transports to carry.
-4. **What a client is sent.** Today everyone is sent the whole world. `encode` is the one place to change that, by distance from the viewer. Not needed at 20 players; needed before the world is large.
-5. **Whether drawing between snapshots should follow the server's clock.** Today it follows when each snapshot arrives, which will jump on an uneven connection. It is about how the game feels, not how the rules are built, so it is left out of the changes. It can be done at any point after change 8.

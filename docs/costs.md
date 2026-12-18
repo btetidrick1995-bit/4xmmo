@@ -20,7 +20,7 @@ What stands (buildings, trees, rocks) is sent as one list, to every player, when
 
 The server also writes out every building as text, twenty times a second, to see whether one has changed.
 
-**Where to start:** send by chunk. A client is told of the chunks near it, and of a chunk again only when something in that chunk changes. The server keeps a number for each chunk that goes up when it changes, in place of comparing text. This is the same idea as "interest management" in other networked games. What moves (ships, creatures, shot) could later be limited by distance in the same way.
+**Where to start:** send by chunk. A client is told of the chunks near it, and of a chunk again only when something in that chunk changes. The server keeps a number for each chunk that goes up when it changes, in place of comparing text. This is the same idea as "interest management" in other networked games. What moves (ships, creatures, shot) could later be limited by distance in the same way. `encode` in `src/net/wire.ts` is the one place to change that. It is not needed at 20 players, and is needed before the world is large.
 
 ## 3. Every system looks at every entity
 
@@ -40,6 +40,14 @@ The server also writes out every building as text, twenty times a second, to see
 - A teleport of a ship too near land does nothing, with the same sound as one that worked.
 
 **Where to start:** the throw already draws where it will land (`drawThrow`); ask `firstObstacleBetween` for the same line and draw the place it would stop. For commands that are refused, the server could say so to the one who sent it, as it does for "no room".
+
+## Decisions left open
+
+These are not costs. They are choices `docs/ecs-plan.md` put off until something needed them, moved here so that what is still open is in one place.
+
+- **How a kind's parents combine.** Spreading replaces a whole component definition: a sloop that only changes `hull.length` must restate `beam`. A small `extend(parent, changes)` that merges one level deeper would avoid that, at the cost of one helper to learn. The code uses plain spreading until it hurts.
+- **Whether to adopt conditions.** Not adopted when `docs/ecs-plan.md` went in: "cannot move while moored" and "cannot steer while sinking" are a line of code each. Worth looking at again when several kinds share rules of that sort.
+- **Whether drawing between snapshots should follow the server's clock.** Today it follows when each snapshot arrives, which will jump on an uneven connection. It is about how the game feels, not how the rules are built, so the plan left it out.
 
 ## Also noted, and not looked into
 
