@@ -69,7 +69,7 @@ export const KINDS = { ...DROPS, ...PROJECTILES, ...CREATURES, ...BUILDINGS, ...
 export type KindId = keyof typeof KINDS;
 
 /** The most circles a hull may have: every question asked of a hull goes through each of them. */
-export const MAX_HULL_CIRCLES = 12;
+export const MAX_HULL_CIRCLES = 16;
 
 /** A kind, by id, as any kind: every component it might have is there to ask for. */
 export function kindDef(kind: KindId): KindDef {

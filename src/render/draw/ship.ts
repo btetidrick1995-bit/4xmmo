@@ -6,6 +6,9 @@ import { TAU } from '../../sim/math.ts';
 import type { Ship } from '../../sim/components/hull.ts';
 import type { Frame } from '../frame.ts';
 import { def } from '../../sim/kinds.ts';
+import type { KindId } from '../../sim/kinds.ts';
+import type { ShipDrawing } from './ships/kit.ts';
+import { reaver } from './ships/reaver.ts';
 
 interface Palette {
   hull: string;
@@ -34,13 +37,23 @@ function hullPath(ctx: CanvasRenderingContext2D, L: number, B: number): void {
   ctx.closePath();
 }
 
-/** A ship from above. `whose` picks her colours: your own, another player's, or an enemy's. */
+/**
+ * The ships that have a drawing of their own, by kind. One that is not here is drawn as a
+ * plain hull of her length and beam. A new drawing is a file in ./ships and a line here.
+ */
+const DRAWINGS: Partial<Record<KindId, ShipDrawing>> = { reaver };
+
+/** From this many pixels to the metre, the small things on a deck are drawn: planks, gratings, studs. */
+const FINE = 5;
+
+/** A ship from above. `whose` picks her colours: your own, another player's, or an enemy's. A ship with a drawing of her own keeps her own colours, and shows whose she is by her pennant. */
 export function drawShip(f: Frame, ship: Ship, whose: keyof typeof PALETTES): void {
   const { ctx, t } = f;
   const pal = PALETTES[whose];
   const L = def(ship, 'hull').length;
   const B = def(ship, 'hull').beam;
   const masts = def(ship, 'sails').masts;
+  const art = DRAWINGS[ship.kind];
   // A sinking ship settles and fades beneath the surface.
   const sunk = Math.min(1, ship.hull.sinking / SINK_TIME);
   ctx.save();
@@ -50,9 +63,12 @@ export function drawShip(f: Frame, ship: Ship, whose: keyof typeof PALETTES): vo
   ctx.save();
   ctx.translate(ship.pos.x + 1.6, ship.pos.y + 2);
   ctx.rotate(ship.heading);
-  hullPath(ctx, L, B);
   ctx.fillStyle = 'rgba(0, 20, 35, 0.25)';
-  ctx.fill();
+  if (art) ctx.fill(art.outline(ship));
+  else {
+    hullPath(ctx, L, B);
+    ctx.fill();
+  }
   ctx.restore();
 
   ctx.save();
@@ -74,45 +90,48 @@ export function drawShip(f: Frame, ship: Ship, whose: keyof typeof PALETTES): vo
   ctx.stroke();
   ctx.restore();
 
-  // Bowsprit.
-  ctx.strokeStyle = '#3a2616';
-  ctx.lineWidth = 0.6;
-  ctx.beginPath();
-  ctx.moveTo(L / 2 - 1, 0);
-  ctx.lineTo(L / 2 + L * 0.18, 0);
-  ctx.stroke();
+  if (art) art.paint(ctx, ship, f.zoom >= FINE);
+  else {
+    // Bowsprit.
+    ctx.strokeStyle = '#3a2616';
+    ctx.lineWidth = 0.6;
+    ctx.beginPath();
+    ctx.moveTo(L / 2 - 1, 0);
+    ctx.lineTo(L / 2 + L * 0.18, 0);
+    ctx.stroke();
 
-  // Hull and deck.
-  hullPath(ctx, L, B);
-  ctx.fillStyle = pal.hull;
-  ctx.fill();
-  ctx.strokeStyle = '#2e1c0f';
-  ctx.lineWidth = 0.5;
-  ctx.stroke();
-  hullPath(ctx, L * 0.9, B * 0.74);
-  ctx.fillStyle = pal.deck;
-  ctx.fill();
-  ctx.strokeStyle = 'rgba(70, 45, 20, 0.35)';
-  ctx.lineWidth = 0.2;
-  ctx.beginPath();
-  for (const y of [-B * 0.18, 0, B * 0.18]) {
-    ctx.moveTo(-L * 0.4, y);
-    ctx.lineTo(L * 0.36, y);
-  }
-  ctx.stroke();
+    // Hull and deck.
+    hullPath(ctx, L, B);
+    ctx.fillStyle = pal.hull;
+    ctx.fill();
+    ctx.strokeStyle = '#2e1c0f';
+    ctx.lineWidth = 0.5;
+    ctx.stroke();
+    hullPath(ctx, L * 0.9, B * 0.74);
+    ctx.fillStyle = pal.deck;
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(70, 45, 20, 0.35)';
+    ctx.lineWidth = 0.2;
+    ctx.beginPath();
+    for (const y of [-B * 0.18, 0, B * 0.18]) {
+      ctx.moveTo(-L * 0.4, y);
+      ctx.lineTo(L * 0.36, y);
+    }
+    ctx.stroke();
 
-  // The wheel, so there is something to walk back to.
-  const helm = helmPosition(ship);
-  ctx.strokeStyle = '#3a2616';
-  ctx.lineWidth = 0.18;
-  ctx.beginPath();
-  ctx.arc(helm.x, helm.y, 0.7, 0, TAU);
-  for (let i = 0; i < 4; i++) {
-    const a = (i * Math.PI) / 4;
-    ctx.moveTo(helm.x - Math.cos(a) * 0.95, helm.y - Math.sin(a) * 0.95);
-    ctx.lineTo(helm.x + Math.cos(a) * 0.95, helm.y + Math.sin(a) * 0.95);
+    // The wheel, so there is something to walk back to.
+    const helm = helmPosition(ship);
+    ctx.strokeStyle = '#3a2616';
+    ctx.lineWidth = 0.18;
+    ctx.beginPath();
+    ctx.arc(helm.x, helm.y, 0.7, 0, TAU);
+    for (let i = 0; i < 4; i++) {
+      const a = (i * Math.PI) / 4;
+      ctx.moveTo(helm.x - Math.cos(a) * 0.95, helm.y - Math.sin(a) * 0.95);
+      ctx.lineTo(helm.x + Math.cos(a) * 0.95, helm.y + Math.sin(a) * 0.95);
+    }
+    ctx.stroke();
   }
-  ctx.stroke();
 
   // Masts, yards and sails.
   for (let i = 0; i < masts.length; i++) {
@@ -128,7 +147,7 @@ export function drawShip(f: Frame, ship: Ship, whose: keyof typeof PALETTES): vo
       ctx.quadraticCurveTo(belly * 2, 0, 0, half);
       ctx.quadraticCurveTo(belly * 0.5, 0, 0, -half);
       ctx.closePath();
-      ctx.fillStyle = pal.sail;
+      ctx.fillStyle = art?.sail ?? pal.sail;
       ctx.fill();
       ctx.strokeStyle = 'rgba(120, 100, 70, 0.7)';
       ctx.lineWidth = 0.2;

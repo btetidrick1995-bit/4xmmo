@@ -3,6 +3,15 @@ import { broadside } from './guns.ts';
 
 // What sails. Add a ship by adding a row.
 
+/** Where the Reaver's gun bastions stand: how far forward of midships, how far out from her middle line the bastion is, and how far out the muzzle of its gun. */
+const REAVER_BASTIONS = [
+  [9, 3.5, 4.5],
+  [4.5, 3.7, 4.8],
+  [0, 3.8, 4.85],
+  [-4.5, 3.8, 4.8],
+  [-9, 3.55, 4.6],
+];
+
 export const SHIPS = {
   /** Small, quick and nimble, but fragile. Runs when you get close. */
   sloop: {
@@ -53,5 +62,41 @@ export const SHIPS = {
     guns: { mounts: broadside('heavy-cannon', [14, 9.5, 5, 0.5, -4, -8.5, -13], 12) },
     storage: { capacity: 8000 },
     patrol: { behaviour: 'steady', weight: 2, cargo: [40, 70] },
+  },
+  /** A corsair of no period: a gun bastion swelling from her side at every gun, an iron ram and two horns astern. Her guns swing wide. Nobody sails one but a player, for now. */
+  reaver: {
+    name: 'Reaver',
+    family: 'ship',
+    hull: {
+      length: 30,
+      beam: 7.4,
+      // Her body, a bastion on each side for every gun, and her ram. Her horns are for show.
+      circles: [
+        [11, 0, 2.8],
+        [5.5, 0, 3.6],
+        [0, 0, 3.7],
+        [-5.5, 0, 3.6],
+        [-11, 0, 3.3],
+        ...REAVER_BASTIONS.flatMap(([x, y]): [number, number, number][] => [[x, -y, 1.3], [x, y, 1.3]]),
+        [17, 0, 1.6],
+      ],
+    },
+    sails: {
+      speed: 1.1,
+      accel: 1.1,
+      turn: 0.95,
+      masts: [
+        { x: 7, yard: 6.6 },
+        { x: -4.5, yard: 7.6 },
+      ],
+    },
+    health: { max: 120 },
+    guns: {
+      mounts: REAVER_BASTIONS.flatMap(([x, , muzzle]) => [
+        { x, y: -muzzle, face: -Math.PI / 2, arc: 0.9, gun: 'cannon' as const },
+        { x, y: muzzle, face: Math.PI / 2, arc: 0.9, gun: 'cannon' as const },
+      ]),
+    },
+    storage: { capacity: 2000 },
   },
 } satisfies Record<string, KindDef>;

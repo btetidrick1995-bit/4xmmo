@@ -51,6 +51,7 @@ src/render/     drawing
   frame.ts      Camera, Frame, visible(), Viewport, fitCanvas()
   scenery.ts    smoke, splashes and wakes: kept between frames, read only by drawing
   draw/         one file per kind of thing drawn, with its own colours and constants
+  draw/ships/   one file for each ship that has a drawing of her own, and the kit of parts they are made from
   hud.ts        the HUD
 src/            the client
 scripts/        sim-check.ts, server-check.ts and input-check.ts

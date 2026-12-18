@@ -264,6 +264,18 @@ function gunnery(dist: number, side: 0 | 1) {
   check('two brigs lying a beam and a half apart are left where they are', Math.abs(pair(beam * 1.5, 0) - beam * 1.5) < 1e-9, '');
 }
 
+// The Reaver: her bastions and her ram are part of her hull, and her guns stand in the bastions.
+{
+  const reaver = loneShip('reaver', 0, 0); // heading north: her bow is toward -y, starboard toward +x
+  const { beam, circles } = KINDS.reaver.hull;
+  const mounts = KINDS.reaver.guns.mounts;
+  check('the Reaver has five guns a side, one in each bastion', mounts.length === 10 && mounts.filter((m) => m.y > 0).length === 5 && circles.length <= MAX_HULL_CIRCLES, `${mounts.length} mounts, ${circles.length} circles`);
+  check('a point in a bastion, outside her beam, is in her hull', pointInHull(reaver, beam / 2 + 0.8, 0, 0) && !pointInHull(reaver, beam / 2 + 0.8, 2.25, 0), `${beam / 2 + 0.8} m off her middle line: at a bastion, and between two`);
+  check('a run across her ram, ahead of her bow, meets it', !!hullMetBetween(reaver, -20, -17, 20, -17, 0) && !hullMetBetween(reaver, -20, -21, 20, -21, 0), '');
+  check('her guns swing wider than a broadside gun', mounts.every((m) => m.arc > KINDS.brig.guns.mounts[0].arc), `${mounts[0].arc} against ${KINDS.brig.guns.mounts[0].arc}`);
+  check('every muzzle is at the outside of its bastion', mounts.every((m) => pointInHull(reaver, m.y, -m.x, 0.2) && !pointInHull(reaver, m.y * 1.15, -m.x, 0)), '');
+}
+
 const stbd = gunnery(100, 1);
 check('starboard broadside hits a ship abeam', stbd.fired && stbd.hulk.health.hp < def(stbd.hulk, 'health').max, `target hp ${stbd.hulk.health.hp}/${def(stbd.hulk, 'health').max}`);
 check('cannot fire again while firing/reloading', !stbd.again && stbd.g.player.guns.mounts.some((gun) => gun.reload > 0), `reload ${Math.max(...stbd.g.player.guns.mounts.map((gun) => gun.reload)).toFixed(1)} s`);
