@@ -1,4 +1,4 @@
-import { fixZoom, openContainer, pickPiece, pinPointer, select, showMenu, takeInHand } from './actions.ts';
+import { fixZoom, openContainer, pickPiece, pinPointer, select, showMarks, showMenu, takeInHand } from './actions.ts';
 import { BUILDABLE } from './sim/components/building.ts';
 import type { KindId } from './sim/kinds.ts';
 import { soundCheck } from './audio/sound.ts';
@@ -31,6 +31,8 @@ export function debugStart(params: URLSearchParams): void {
 export function debugJoin(s: State, params: URLSearchParams): State {
   // &zoom=1 sets the starting zoom.
   if (params.has('zoom')) s = fixZoom(s, Number(params.get('zoom')));
+  // &marks=1 draws over each ship what the rules take her for: the circles of her hull, her guns and how far each swings, and her wheel.
+  if (params.has('marks')) s = showMarks(s);
   // &open=1 opens the container the player stands at.
   if (params.has('open')) s = openContainer(s);
   // &select=x,y opens the detail view on whatever is at that world point.

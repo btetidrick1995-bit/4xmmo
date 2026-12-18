@@ -1,7 +1,7 @@
 // Checks what the keyboard and the mouse lead to, with no browser: each check hands
 // handle() or update() a state and what the player did, and looks at the state and
 // the outputs that come back. Run with `npm run test:input`.
-import { closeStale, pinPointer } from '../src/actions.ts';
+import { closeStale, pinPointer, showMarks } from '../src/actions.ts';
 import type { Button } from '../src/buttons.ts';
 import type { Press } from '../src/events.ts';
 import { handle } from '../src/handle.ts';
@@ -209,6 +209,8 @@ const frame = (s: State, now: number, keyPresses: Press[] = [], events: GameEven
   check('with Shift the click does not fire, and Q, E and Space no longer do', shifted.every((c) => c.c !== 'fire') && keys.length === 0, `shift-click sent ${JSON.stringify(shifted)}; the keys sent ${keys.length}`);
   const beach = sent(play(ashore(), [{ on: 'mouse', x: 300, y: 200 }, click()]));
   check('ashore a left click does not fire the guns', beach.every((c) => c.c !== 'fire'), `sent ${JSON.stringify(beach)}`);
+
+  check('the marks over each ship are off until asked for, and asking changes nothing else', !s.marks && showMarks(s).marks && showMarks(s).hand === s.hand && showMarks(s).selected === s.selected, `off: ${s.marks}; asked for: ${showMarks(s).marks}`);
 
   const off = play(ashore(), [key('KeyM')]);
   const on = play(off.state, [{ on: 'keyup', code: 'KeyM' }, key('KeyM')]);

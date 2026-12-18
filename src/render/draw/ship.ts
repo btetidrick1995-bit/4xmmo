@@ -1,7 +1,7 @@
 import { helmPosition } from '../../sim/components/place.ts';
 import { bears, muzzle } from '../../sim/components/guns.ts';
 import { GUNS } from '../../sim/kinds/guns.ts';
-import { SINK_TIME } from '../../sim/components/hull.ts';
+import { hullShape, SINK_TIME } from '../../sim/components/hull.ts';
 import { TAU } from '../../sim/math.ts';
 import type { Ship } from '../../sim/components/hull.ts';
 import type { Frame } from '../frame.ts';
@@ -237,6 +237,58 @@ export function drawAim(f: Frame, ship: Ship, x: number, y: number): void {
   ctx.lineTo(x, y - r * 0.5);
   ctx.moveTo(x, y + r * 0.5);
   ctx.lineTo(x, y + r * 1.6);
+  ctx.stroke();
+  ctx.restore();
+}
+
+const MARK_HULL = 'rgba(255, 225, 90, 0.95)';
+const MARK_REACH = 'rgba(255, 225, 90, 0.35)';
+const MARK_GUN = 'rgba(110, 235, 255, 0.95)';
+const MARK_HELM = 'rgba(255, 120, 220, 0.95)';
+
+/**
+ * What the rules take a ship for, drawn over her (debug): the circles of her hull and how far
+ * they reach, each gun with the way it faces and how far it swings, and where her wheel is.
+ * For seeing whether her row agrees with her drawing.
+ */
+export function drawMarks(f: Frame, ship: Ship): void {
+  const { ctx, zoom } = f;
+  const { circles, reach } = hullShape(def(ship, 'hull'));
+  ctx.save();
+  ctx.translate(ship.pos.x, ship.pos.y);
+  ctx.rotate(ship.heading);
+  ctx.lineWidth = 1.2 / zoom;
+  ctx.strokeStyle = MARK_REACH;
+  ctx.beginPath();
+  ctx.arc(0, 0, reach, 0, TAU);
+  ctx.stroke();
+  ctx.strokeStyle = MARK_HULL;
+  for (const [x, y, r] of circles) {
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, TAU);
+    ctx.stroke();
+  }
+  // Each gun: a dot where it stands, and a short fan for the way it faces and how far it swings.
+  ctx.strokeStyle = MARK_GUN;
+  ctx.fillStyle = MARK_GUN;
+  for (const m of def(ship, 'guns').mounts) {
+    ctx.beginPath();
+    ctx.arc(m.x, m.y, 2.5 / zoom, 0, TAU);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.moveTo(m.x, m.y);
+    ctx.arc(m.x, m.y, 5, m.face - m.arc, m.face + m.arc);
+    ctx.closePath();
+    ctx.stroke();
+  }
+  const helm = helmPosition(ship);
+  const k = 5 / zoom;
+  ctx.strokeStyle = MARK_HELM;
+  ctx.beginPath();
+  ctx.moveTo(helm.x - k, helm.y - k);
+  ctx.lineTo(helm.x + k, helm.y + k);
+  ctx.moveTo(helm.x - k, helm.y + k);
+  ctx.lineTo(helm.x + k, helm.y - k);
   ctx.stroke();
   ctx.restore();
 }

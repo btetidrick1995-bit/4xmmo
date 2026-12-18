@@ -11,7 +11,7 @@ import { drawDrop } from './draw/drop.ts';
 import { drawCreature } from './draw/creature.ts';
 import { drawBuildCursor, drawNames, drawOrders, drawSelection, drawSupplyRanges, drawThrow } from './draw/overlay.ts';
 import { drawBalls, drawGrenades, drawShots } from './draw/projectiles.ts';
-import { drawAim, drawFiringArcs, drawShip } from './draw/ship.ts';
+import { drawAim, drawFiringArcs, drawMarks, drawShip } from './draw/ship.ts';
 import { drawCrown, drawRock, drawTrunk } from './draw/nature.ts';
 import { drawLand, drawShallows, drawWaves, WATER } from './draw/terrain.ts';
 import { visible } from './frame.ts';
@@ -65,6 +65,7 @@ export function drawScene(ctx: CanvasRenderingContext2D, s: State, scenery: Scen
   if (isAtHelm(me.person)) drawFiringArcs(f, me.ship);
   if (isAtHelm(me.person)) drawAim(f, me.ship, aim.x, aim.y);
   for (const ship of ships(world)) drawShip(f, ship, ship.owner === me.id ? 'mine' : ship.owner !== undefined ? 'other' : 'enemy');
+  if (s.marks) for (const ship of ships(world)) drawMarks(f, ship);
   for (const m of creatures(world)) if (visible(f, m.pos.x, m.pos.y, 3)) drawCreature(f, m);
   // Other players, then you on top, then their names.
   for (const p of world.players) if (p !== me) drawPerson(f, p.person);

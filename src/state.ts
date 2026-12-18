@@ -42,6 +42,8 @@ export interface State {
   readonly mouse: Readonly<{ x: number; y: number }>;
   /** A world point the cursor is held at whatever the mouse does (debug). */
   readonly pinned: Readonly<{ x: number; y: number }> | null;
+  /** Whether what the rules take each ship for is drawn over her (debug): her hull, her guns and her wheel. */
+  readonly marks: boolean;
 
   // What the player has open. None of it is in the world: the server never hears of it except through the commands it leads to.
   /** The chest or storehouse whose contents are on screen. */
@@ -84,6 +86,7 @@ export function defaults(world: World, you: number, viewport: Viewport, now: num
     zoom,
     mouse: { x: 0, y: 0 },
     pinned: null,
+    marks: false,
     container: null,
     selected: null,
     holds: new Map(),

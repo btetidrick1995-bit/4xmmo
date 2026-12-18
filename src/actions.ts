@@ -174,6 +174,11 @@ export function pinPointer(s: State, x: number, y: number): State {
   return { ...s, pinned: { x, y } };
 }
 
+/** Draw over each ship what the rules take her for (debug). */
+export function showMarks(s: State): State {
+  return { ...s, marks: true };
+}
+
 /**
  * Ease the view toward where it should be. It leads the ship slightly so you can see where you're going;
  * off the helm it follows the character instead, at a closer zoom.
