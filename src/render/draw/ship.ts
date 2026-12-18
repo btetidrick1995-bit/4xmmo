@@ -1,6 +1,6 @@
 import { helmPosition } from '../../sim/components/place.ts';
-import { GUN_RANGE, GUN_SPREAD, sideLoaded, sideOf } from '../../sim/components/guns.ts';
-import type { Side } from '../../sim/components/guns.ts';
+import { bears, muzzle } from '../../sim/components/guns.ts';
+import { GUNS } from '../../sim/kinds/guns.ts';
 import { SINK_TIME } from '../../sim/components/hull.ts';
 import { TAU } from '../../sim/math.ts';
 import type { Ship } from '../../sim/components/hull.ts';
@@ -168,39 +168,75 @@ export function drawShip(f: Frame, ship: Ship, whose: keyof typeof PALETTES): vo
   ctx.restore();
 }
 
-/** Faint fans showing where each loaded broadside will land. */
+/** Faint fans showing what her loaded guns can reach: one for each lot of guns that face the same way, once all of that lot are loaded. */
 export function drawFiringArcs(f: Frame, ship: Ship): void {
   const { ctx } = f;
   if (ship.hull.sinking > 0) return;
-  const fan = Math.tan(GUN_SPREAD) * GUN_RANGE;
   const { mounts } = def(ship, 'guns');
+  const lots = new Map<number, number[]>();
+  mounts.forEach((m, i) => lots.set(m.face, [...(lots.get(m.face) ?? []), i]));
   ctx.save();
   ctx.translate(ship.pos.x, ship.pos.y);
   ctx.rotate(ship.heading);
-  for (let side = 0; side < 2; side++) {
-    // A fan for a side that is loaded all along, from its foremost gun to its aftmost.
-    if (sideLoaded(ship, side as Side) < 1) continue;
-    const mine = mounts.filter((m) => sideOf(m) === side);
-    if (!mine.length) continue;
-    const bow = Math.max(...mine.map((m) => m.x));
-    const stern = Math.min(...mine.map((m) => m.x));
-    const s = side === 0 ? -1 : 1;
-    const near = s * Math.max(...mine.map((m) => Math.abs(m.y)));
-    const far = near + s * GUN_RANGE;
+  for (const [face, lot] of lots) {
+    if (!lot.every((i) => ship.guns.mounts[i].reload <= 0 && ship.guns.mounts[i].fireIn < 0)) continue;
+    // From the middle of the lot, as far as the gun throws and as wide as it swings.
+    const x = lot.reduce((sum, i) => sum + mounts[i].x, 0) / lot.length;
+    const y = lot.reduce((sum, i) => sum + mounts[i].y, 0) / lot.length;
+    const first = mounts[lot[0]];
+    const reach = GUNS[first.gun].range;
     ctx.beginPath();
-    ctx.moveTo(bow, near);
-    ctx.lineTo(bow + fan, far);
-    ctx.lineTo(stern - fan, far);
-    ctx.lineTo(stern, near);
+    ctx.moveTo(x, y);
+    ctx.arc(x, y, reach, face - first.arc, face + first.arc);
     ctx.closePath();
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.045)';
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.04)';
     ctx.fill();
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.22)';
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.2)';
     ctx.lineWidth = 0.5;
     ctx.beginPath();
-    ctx.moveTo(bow + fan, far);
-    ctx.lineTo(stern - fan, far);
+    ctx.arc(x, y, reach, face - first.arc, face + first.arc);
     ctx.stroke();
   }
+  ctx.restore();
+}
+
+const AIM_READY = 'rgba(255, 255, 255, 0.85)';
+const AIM_NOT = 'rgba(255, 120, 110, 0.7)';
+
+/** Where the player is aiming: a mark at the point, and a line to it from each gun that would fire there. The mark is red where no loaded gun bears. */
+export function drawAim(f: Frame, ship: Ship, x: number, y: number): void {
+  const { ctx, zoom } = f;
+  if (ship.hull.sinking > 0) return;
+  const { mounts } = def(ship, 'guns');
+  const firing = mounts.filter((m, i) => ship.guns.mounts[i].reload <= 0 && ship.guns.mounts[i].fireIn < 0 && bears(ship, m, x, y));
+  ctx.save();
+  ctx.lineCap = 'round';
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.22)';
+  ctx.lineWidth = 1 / zoom;
+  ctx.beginPath();
+  for (const m of firing) {
+    // Each line stops where its gun's shot would come down.
+    const from = muzzle(ship, m);
+    const far = Math.hypot(x - from.x, y - from.y) || 1;
+    const k = Math.min(1, GUNS[m.gun].range / far);
+    ctx.moveTo(from.x, from.y);
+    ctx.lineTo(from.x + (x - from.x) * k, from.y + (y - from.y) * k);
+  }
+  ctx.stroke();
+  // The mark is the same size on screen at any zoom.
+  const r = 7 / zoom;
+  ctx.strokeStyle = firing.length ? AIM_READY : AIM_NOT;
+  ctx.lineWidth = 1.5 / zoom;
+  ctx.beginPath();
+  ctx.arc(x, y, r, 0, TAU);
+  ctx.moveTo(x - r * 1.6, y);
+  ctx.lineTo(x - r * 0.5, y);
+  ctx.moveTo(x + r * 0.5, y);
+  ctx.lineTo(x + r * 1.6, y);
+  ctx.moveTo(x, y - r * 1.6);
+  ctx.lineTo(x, y - r * 0.5);
+  ctx.moveTo(x, y + r * 0.5);
+  ctx.lineTo(x, y + r * 1.6);
+  ctx.stroke();
   ctx.restore();
 }

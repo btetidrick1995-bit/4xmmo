@@ -4,14 +4,14 @@ import { creatures } from '../sim/components/creature.ts';
 import { each } from '../sim/entities.ts';
 import { onLand } from '../sim/components/footprint.ts';
 import { eachOf } from '../sim/kinds.ts';
-import { buildView, selectionRing, throwView } from '../view.ts';
+import { buildView, pointerWorld, selectionRing, throwView } from '../view.ts';
 import { drawPerson } from './draw/person.ts';
 import { drawBerths, drawHarborPlan, drawPier, drawBuilding } from './draw/construction.ts';
 import { drawDrop } from './draw/drop.ts';
 import { drawCreature } from './draw/creature.ts';
 import { drawBuildCursor, drawNames, drawOrders, drawSelection, drawSupplyRanges, drawThrow } from './draw/overlay.ts';
 import { drawBalls, drawGrenades, drawShots } from './draw/projectiles.ts';
-import { drawFiringArcs, drawShip } from './draw/ship.ts';
+import { drawAim, drawFiringArcs, drawShip } from './draw/ship.ts';
 import { drawCrown, drawRock, drawTrunk } from './draw/nature.ts';
 import { drawLand, drawShallows, drawWaves, WATER } from './draw/terrain.ts';
 import { visible } from './frame.ts';
@@ -32,6 +32,7 @@ export function drawScene(ctx: CanvasRenderingContext2D, s: State, scenery: Scen
   const build = s.menu ? null : buildView(s);
   const selected = selectionRing(s);
   const thrown = throwView(s);
+  const aim = pointerWorld(s);
 
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.fillStyle = WATER;
@@ -62,6 +63,7 @@ export function drawScene(ctx: CanvasRenderingContext2D, s: State, scenery: Scen
   if (build) drawSupplyRanges(f, world, me.ship, build);
   for (const e of each(world, 'pos', 'stack')) if (visible(f, e.pos.x, e.pos.y, 5)) drawDrop(f, e, !onLand(world, e.pos.x, e.pos.y));
   if (isAtHelm(me.person)) drawFiringArcs(f, me.ship);
+  if (isAtHelm(me.person)) drawAim(f, me.ship, aim.x, aim.y);
   for (const ship of ships(world)) drawShip(f, ship, ship.owner === me.id ? 'mine' : ship.owner !== undefined ? 'other' : 'enemy');
   for (const m of creatures(world)) if (visible(f, m.pos.x, m.pos.y, 3)) drawCreature(f, m);
   // Other players, then you on top, then their names.

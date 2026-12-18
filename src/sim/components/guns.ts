@@ -54,7 +54,6 @@ const RIPPLE = 0.09;
 /** The cannon's numbers, for what does not yet ask a ship's own guns: the attack order's aim and the fans drawn for the player. */
 export const MUZZLE_SPEED = GUNS.cannon.speed;
 export const GUN_RANGE = GUNS.cannon.range;
-export const GUN_SPREAD = GUNS.cannon.spread;
 
 /** Guns for a ship new to the world: all loaded. */
 export function loaded(d: GunsDef): Guns {
