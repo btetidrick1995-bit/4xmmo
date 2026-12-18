@@ -102,6 +102,11 @@ export function raise(hull: Hull): void {
   hull.aground = false;
 }
 
+/** She is off the bottom: for a ship held in her berth, where the grounding system does not look at her. */
+export function refloat(hull: Hull): void {
+  hull.aground = false;
+}
+
 /** Crude hull-vs-hull: keep ships from sailing through each other. */
 export function separateShips(world: World): void {
   const all = ships(world);

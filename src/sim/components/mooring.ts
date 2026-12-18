@@ -5,7 +5,7 @@ import { def } from '../kinds.ts';
 import { wrapAngle } from '../math.ts';
 import { face } from './heading.ts';
 import type { HullDef, Ship } from './hull.ts';
-import { ships } from './hull.ts';
+import { refloat, ships } from './hull.ts';
 import { drive } from './motion.ts';
 import { place } from './pos.ts';
 import { centre, lower, orderSail } from './sails.ts';
@@ -132,5 +132,5 @@ function stepMooring(ship: Ship, harbors: Harbor[], dt: number): void {
   centre(ship.sails);
   orderSail(ship.sails, 0);
   lower(ship.sails, dt);
-  ship.hull.aground = false;
+  refloat(ship.hull);
 }
