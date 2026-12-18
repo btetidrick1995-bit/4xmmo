@@ -197,21 +197,44 @@ export function refloat(hull: Hull): void {
   hull.aground = false;
 }
 
-/** Crude hull-vs-hull: keep ships from sailing through each other. */
+/** Where each circle of a ship's hull is in the world: [x, y, radius]. */
+function circlesInWorld(s: Ship): [number, number, number][] {
+  const fx = Math.cos(s.heading);
+  const fy = Math.sin(s.heading);
+  return hullShape(def(s, 'hull')).circles.map(([cx, cy, r]) => [s.pos.x + fx * cx - fy * cy, s.pos.y + fy * cx + fx * cy, r]);
+}
+
+/**
+ * Keep ships from sailing through each other. Two that are further apart than their hulls
+ * reach are passed over at once. For the rest, the two circles that overlap most say which way
+ * to part them and by how much.
+ */
 export function separateShips(world: World): void {
   const all = ships(world);
   for (let i = 0; i < all.length; i++) {
     for (let j = i + 1; j < all.length; j++) {
       const a = all[i];
       const b = all[j];
-      const dx = b.pos.x - a.pos.x;
-      const dy = b.pos.y - a.pos.y;
-      const d = Math.hypot(dx, dy) || 1e-6;
-      const min = (def(a, 'hull').length + def(b, 'hull').length) * 0.275;
-      if (d >= min) continue;
-      const nx = dx / d;
-      const ny = dy / d;
-      const apart = (min - d) / 2;
+      const apartAtMost = hullShape(def(a, 'hull')).reach + hullShape(def(b, 'hull')).reach;
+      if ((b.pos.x - a.pos.x) ** 2 + (b.pos.y - a.pos.y) ** 2 >= apartAtMost * apartAtMost) continue;
+      let deepest = 0;
+      let nx = 0;
+      let ny = 0;
+      const ofB = circlesInWorld(b);
+      for (const [ax, ay, ar] of circlesInWorld(a)) {
+        for (const [bx, by, br] of ofB) {
+          const dx = bx - ax;
+          const dy = by - ay;
+          const d = Math.hypot(dx, dy) || 1e-6;
+          const overlap = ar + br - d;
+          if (overlap <= deepest) continue;
+          deepest = overlap;
+          nx = dx / d;
+          ny = dy / d;
+        }
+      }
+      if (deepest <= 0) continue;
+      const apart = deepest / 2;
       shift(a.pos, -nx * apart, -ny * apart);
       shift(b.pos, nx * apart, ny * apart);
       const closing = (a.motion.vx - b.motion.vx) * nx + (a.motion.vy - b.motion.vy) * ny;
@@ -238,32 +261,40 @@ export function stepGrounding(world: World, dt: number): void {
   for (const s of ships(world)) if (!isMoored(s)) collideShip(s, world, dt);
 }
 
-/** Push the ship out of any land or obstacle she has run into, and say whether she is aground. */
+/** How much of each circle of a hull is below the water: she grounds when that much of it meets the shore, not when her rail does. */
+const DRAUGHT = 0.8;
+
+/**
+ * Push the ship out of any land or obstacle she has run into, and say whether she is aground.
+ * Out at sea, with nothing within the reach of her hull, that is two questions and no more.
+ */
 export function collideShip(s: Ship, world: World, dt: number): void {
-  const { length, beam } = def(s, 'hull');
   s.hull.aground = false;
-  const fx = Math.cos(s.heading);
-  const fy = Math.sin(s.heading);
+  const { reach } = hullShape(def(s, 'hull'));
+  const nearShore = distanceToNearestShoreline(s.pos.x, s.pos.y) < reach;
+  const nearObstacle = distanceToNearestObstacle(world, s.pos.x, s.pos.y, 'water', reach) < reach;
+  if (!nearShore && !nearObstacle) return;
 
-  // Test bow, midships and stern against the shore.
-  for (let p = -1; p <= 1; p++) {
-    const off = p * length * 0.4;
-    const px = s.pos.x + fx * off;
-    const py = s.pos.y + fy * off;
-    const depth = beam * 0.4 - distanceToNearestShoreline(px, py);
-    if (depth <= 0) continue;
-    const out = directionAwayFromNearestLand(px, py);
-    ground(s, out.x, out.y, depth, dt);
-  }
-
-  // And against whatever stands in the water, such as a pier.
-  for (let p = -1; p <= 1; p++) {
-    const off = p * length * 0.4;
-    const px = s.pos.x + fx * off;
-    const py = s.pos.y + fy * off;
-    const depth = beam * 0.4 - distanceToNearestObstacle(world, px, py, 'water');
-    if (depth <= 0) continue;
-    const out = directionAwayFromNearestObstacle(world, px, py, 'water');
-    ground(s, out.x, out.y, depth, dt);
+  // Each circle is taken where the ship now is, since grounding the one before may have moved her.
+  const x0 = s.pos.x;
+  const y0 = s.pos.y;
+  for (const [cx, cy, r] of circlesInWorld(s)) {
+    const px = cx + s.pos.x - x0;
+    const py = cy + s.pos.y - y0;
+    if (nearShore) {
+      const depth = r * DRAUGHT - distanceToNearestShoreline(px, py);
+      if (depth > 0) {
+        const out = directionAwayFromNearestLand(px, py);
+        ground(s, out.x, out.y, depth, dt);
+        continue;
+      }
+    }
+    if (nearObstacle) {
+      const depth = r * DRAUGHT - distanceToNearestObstacle(world, px, py, 'water');
+      if (depth > 0) {
+        const out = directionAwayFromNearestObstacle(world, px, py, 'water');
+        ground(s, out.x, out.y, depth, dt);
+      }
+    }
   }
 }

@@ -30,7 +30,7 @@ import { pierClosest } from '../src/sim/islands.ts';
 import { between, decode, encode } from '../src/net/wire.ts';
 import { BUILD_REACH, WORK_TIME, cancelJob, checkPlacement, demolishBlock, jobProgress, markDemolish, markUpgrade, placeGhost as place, upgradeBlock } from '../src/sim/components/building.ts';
 import { canFire, GUN_RANGE, orderFire, sideLoaded } from '../src/sim/components/guns.ts';
-import { collideShip, hullMetBetween, hullShape, pointInHull, SINK_TIME } from '../src/sim/components/hull.ts';
+import { collideShip, hullMetBetween, hullShape, pointInHull, separateShips, SINK_TIME } from '../src/sim/components/hull.ts';
 import type { Ship } from '../src/sim/components/hull.ts';
 import { drive, speed } from '../src/sim/components/motion.ts';
 import { ARRIVE } from '../src/sim/orders/move.ts';
@@ -243,6 +243,25 @@ function gunnery(dist: number, side: 0 | 1) {
   check('a run along her length meets her at her bow', (() => { const m = hullMetBetween(brig, 0, -60, 0, 60); return !!m && Math.abs(m.y + length / 2) < 2.5; })(), '');
   const bastioned = { length: 30, beam: 7, circles: [[0, 0, 3.5], [4.5, 4.4, 1.3]] as [number, number, number][] };
   check('a circle that sticks out sets her reach', Math.abs(hullShape(bastioned).reach - (Math.hypot(4.5, 4.4) + 1.3)) < 1e-9, `${hullShape(bastioned).reach.toFixed(2)} m`);
+}
+
+// Ships are kept apart by their hulls, not by a ring round each.
+{
+  const pair = (dx: number, dy: number) => {
+    const g = soloGame(1, SPAWN);
+    const a = shipAt(g, SPAWN.x, SPAWN.y, 'brig', 0);
+    const b = shipAt(g, SPAWN.x + dx, SPAWN.y + dy, 'brig', 98);
+    g.ships = [a, b];
+    for (const e of g.entities) if (e !== a && e !== b && e.hull) e.removed = true;
+    for (let i = 0; i < 20; i++) separateShips(g);
+    return Math.hypot(b.pos.x - a.pos.x, b.pos.y - a.pos.y);
+  };
+  const { length, beam } = KINDS.brig.hull;
+  const beside = pair(3, 0);
+  const astern = pair(0, 25);
+  check('two brigs side by side are parted to about a beam apart', Math.abs(beside - beam) < 1, `${beside.toFixed(1)} m apart, beam ${beam} m`);
+  check('two brigs with bow run into stern are parted to about a length apart', Math.abs(astern - length) < 1.5, `${astern.toFixed(1)} m apart, length ${length} m`);
+  check('two brigs lying a beam and a half apart are left where they are', Math.abs(pair(beam * 1.5, 0) - beam * 1.5) < 1e-9, '');
 }
 
 const stbd = gunnery(100, 1);
