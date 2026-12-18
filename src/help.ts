@@ -5,8 +5,8 @@ import { mode, orderable } from './view.ts';
 
 const HELP = {
   ship:
-    '<b>W / S</b> raise / lower sails · <b>A / D</b> rudder · <b>Q / E</b> fire port / starboard · ' +
-    '<b>Space</b> fire both · <b>F</b> leave the helm · <b>Hold F</b> dock / cast off / jump overboard · <b>Scroll</b> zoom',
+    '<b>W / S</b> raise / lower sails · <b>A / D</b> rudder · <b>Left click</b> fire at the cursor · ' +
+    '<b>Shift + click</b> select · <b>F</b> leave the helm · <b>Hold F</b> dock / cast off / jump overboard · <b>Scroll</b> zoom',
   deck: '<b>W A S D</b> walk the deck · <b>F</b> take the helm (at the wheel) · <b>Hold F</b> jump overboard · <b>Scroll</b> zoom',
   foot: '<b>W A S D</b> walk / swim · <b>Left click</b> attack toward the cursor · <b>F</b> climb aboard (when beside your ship) · <b>Scroll</b> zoom',
 };

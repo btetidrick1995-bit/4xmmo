@@ -200,9 +200,15 @@ const frame = (s: State, now: number, keyPresses: Press[] = [], events: GameEven
 // --- Keys at the helm, and sound --------------------------------------------------------
 {
   const s = atHelm();
-  const both = sent(play(s, [key('Space')]));
-  const port = sent(play(s, [key('KeyQ')]));
-  check('at the helm Q and E fire a broadside and Space fires both', both.length === 2 && both.every((c) => c.c === 'fire') && port.length === 1 && (port[0] as { side: number }).side === 0, `Space: ${both.length} fire commands; Q: side ${(port[0] as { side: number }).side}`);
+  const fired = sent(play(s, [{ on: 'mouse', x: 300, y: 200 }, click()]));
+  const aimed = pointerWorld({ ...s, mouse: { x: 300, y: 200 } } as State);
+  const shot = fired[0] as { c: string; x: number; y: number } | undefined;
+  check('at the helm a left click fires at the point under the mouse', fired.length === 1 && shot?.c === 'fire' && Math.abs(shot.x - aimed.x) < 0.01 && Math.abs(shot.y - aimed.y) < 0.01, `sent ${JSON.stringify(shot)}; the mouse is over ${aimed.x.toFixed(1)}, ${aimed.y.toFixed(1)}`);
+  const shifted = sent(play(s, [{ on: 'mouse', x: 300, y: 200 }, click(0, true)]));
+  const keys = sent(play(s, [key('KeyQ'), key('KeyE'), key('Space')]));
+  check('with Shift the click does not fire, and Q, E and Space no longer do', shifted.every((c) => c.c !== 'fire') && keys.length === 0, `shift-click sent ${JSON.stringify(shifted)}; the keys sent ${keys.length}`);
+  const beach = sent(play(ashore(), [{ on: 'mouse', x: 300, y: 200 }, click()]));
+  check('ashore a left click does not fire the guns', beach.every((c) => c.c !== 'fire'), `sent ${JSON.stringify(beach)}`);
 
   const off = play(ashore(), [key('KeyM')]);
   const on = play(off.state, [{ on: 'keyup', code: 'KeyM' }, key('KeyM')]);

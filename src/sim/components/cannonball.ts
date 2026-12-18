@@ -10,9 +10,9 @@ import { shift } from './pos.ts';
 import { damageShip, hullMetBetween, ships } from './hull.ts';
 import type { Ship } from './hull.ts';
 
-// Cannonball: shot from a ship's gun. It flies straight, and holes the first ship it comes
-// down inside, other than the one that fired it. Land stops it, and whatever stands in the way
-// of shot, and so does the sea in the end.
+// Cannonball: shot from a ship's gun. It flies straight, and holes the first ship it meets,
+// other than the one that fired it. It flies over land and sea alike, and whatever stands in
+// the way of shot stops it. It comes down where it was aimed, or as far off as its gun throws.
 
 export interface CannonballDef {
   /** What one takes off the hull of a ship it hits. */
@@ -70,9 +70,10 @@ export function stepCannonballs(game: Game, dt: number): void {
       game.events.push({ type: 'impact', x: at.x, y: at.y, shot: e.kind, surface: 'hull', dir, ship: struck.id });
       const from = all.find((o) => o.id === e.cannonball.from);
       damageShip(game, struck, def(e, 'cannonball').damage, from ? ownerOf(game, from) : null);
-    } else if (distanceToNearestShoreline(x1, y1) < 0) game.events.push({ type: 'impact', x: x1, y: y1, shot: e.kind, surface: 'land', dir });
-    else if (spent(e.flight)) game.events.push({ type: 'impact', x: x1, y: y1, shot: e.kind, surface: 'water', dir });
-    else continue;
+    } else if (spent(e.flight)) {
+      // It comes down where it was aimed, on the land or in the sea; that is the one time the shoreline is asked.
+      game.events.push({ type: 'impact', x: x1, y: y1, shot: e.kind, surface: distanceToNearestShoreline(x1, y1) < 0 ? 'land' : 'water', dir });
+    } else continue;
     remove(e);
   }
 }

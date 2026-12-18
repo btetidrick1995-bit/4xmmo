@@ -31,13 +31,13 @@ export const GUNS = {
 export type GunId = keyof typeof GUNS;
 
 /**
- * A broadside: one gun at each place along the ship, on the rail of each side and firing
- * straight out. `at` is how far forward of midships each stands, and `beam` is how wide the
- * ship is where they stand.
+ * A broadside: one gun at each place along the ship, on the rail of each side, facing
+ * straight out and able to swing about 35 degrees either way. `at` is how far forward of
+ * midships each stands, and `beam` is how wide the ship is where they stand.
  */
 export function broadside(gun: GunId, at: number[], beam: number): Mount[] {
   return at.flatMap((x) => [
-    { x, y: -beam / 2, face: -Math.PI / 2, gun },
-    { x, y: beam / 2, face: Math.PI / 2, gun },
+    { x, y: -beam / 2, face: -Math.PI / 2, arc: 0.6, gun },
+    { x, y: beam / 2, face: Math.PI / 2, arc: 0.6, gun },
   ]);
 }

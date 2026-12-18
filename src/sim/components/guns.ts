@@ -1,24 +1,27 @@
 import type { Game } from '../game.ts';
 import { def } from '../kinds.ts';
 import type { KindId } from '../kinds.ts';
+import { clamp, wrapAngle } from '../math.ts';
 import { GUNS } from '../kinds/guns.ts';
 import type { GunId } from '../kinds/guns.ts';
 import { fireCannonball } from './cannonball.ts';
 import { ships } from './hull.ts';
 import type { Ship } from './hull.ts';
 
-// Guns: a ship's guns. Each stands at a place on her, faces a way, and loads on its own.
-// What a gun is (how long it takes to load, how far it throws, what it fires) is its row in
-// `kinds/guns.ts`. A side is ordered to fire, and its guns go off one after another from the
-// bow rather than all at once.
+// Guns: a ship's guns. Each stands at a place on her, faces a way and can swing a little
+// either side of it, and loads on its own. What a gun is (how long it takes to load, how far it
+// throws, what it fires) is its row in `kinds/guns.ts`. A ship is ordered to fire at a point:
+// every gun that can bear on it and is loaded goes off, one after another from the bow.
 
 /** Where one gun stands on a ship, and which it is. */
 export interface Mount {
   /** Where it stands, in metres forward of midships and to starboard of her middle line. */
   x: number;
   y: number;
-  /** The way it fires, in radians clockwise from her bow: negative to port, positive to starboard. */
+  /** The way it fires when it is not swung, in radians clockwise from her bow: negative to port, positive to starboard. */
   face: number;
+  /** How far it can swing either side of that, in radians. */
+  arc: number;
   gun: GunId;
 }
 
@@ -35,8 +38,13 @@ export interface Gun {
   fireIn: number;
 }
 
-/** A ship's guns, one for each of the mounts in her kind, in the same order. */
-export type Guns = Gun[];
+/** A ship's guns. */
+export interface Guns {
+  /** Where the guns that have been ordered to fire are to fire, in the world. */
+  aim: { x: number; y: number };
+  /** One for each of the mounts in her kind, in the same order. */
+  mounts: Gun[];
+}
 
 export type Side = 0 | 1; // 0 = port, 1 = starboard
 
@@ -50,12 +58,12 @@ export const GUN_SPREAD = GUNS.cannon.spread;
 
 /** Guns for a ship new to the world: all loaded. */
 export function loaded(d: GunsDef): Guns {
-  return d.mounts.map(() => ({ reload: 0, fireIn: -1 }));
+  return { aim: { x: 0, y: 0 }, mounts: d.mounts.map(() => ({ reload: 0, fireIn: -1 })) };
 }
 
 /** Everything loaded and nothing about to fire, at once: for a ship made new again. */
 export function makeReady(guns: Guns): void {
-  for (const g of guns) {
+  for (const g of guns.mounts) {
     g.reload = 0;
     g.fireIn = -1;
   }
@@ -78,20 +86,39 @@ export function sideLoaded(ship: Ship, side: Side): number {
   if (!mine.length) return 0;
   const { mounts } = def(ship, 'guns');
   let total = 0;
-  for (const i of mine) total += ship.guns[i].fireIn >= 0 ? 0 : 1 - ship.guns[i].reload / GUNS[mounts[i].gun].reload;
+  for (const i of mine) total += ship.guns.mounts[i].fireIn >= 0 ? 0 : 1 - ship.guns.mounts[i].reload / GUNS[mounts[i].gun].reload;
   return total / mine.length;
 }
 
-/** Order a side to fire: every gun on it that is loaded goes off in turn, bow first. Returns false if there was none to. */
-export function orderFire(ship: Ship, side: Side): boolean {
+/** Where in the world a gun's muzzle is. */
+export function muzzle(ship: Ship, m: Mount): { x: number; y: number } {
+  const fx = Math.cos(ship.heading);
+  const fy = Math.sin(ship.heading);
+  return { x: ship.pos.x + fx * m.x - fy * m.y, y: ship.pos.y + fy * m.x + fx * m.y };
+}
+
+/** Can this gun be swung to bear on a point in the world? */
+export function bears(ship: Ship, m: Mount, x: number, y: number): boolean {
+  const at = muzzle(ship, m);
+  return Math.abs(wrapAngle(Math.atan2(y - at.y, x - at.x) - (ship.heading + m.face))) <= m.arc;
+}
+
+/** Can any gun of hers that is loaded bear on this point? For showing the player whether a shot would go. */
+export function canFire(ship: Ship, x: number, y: number): boolean {
+  const { mounts } = def(ship, 'guns');
+  return ship.hull.sinking === 0 && mounts.some((m, i) => ship.guns.mounts[i].reload <= 0 && ship.guns.mounts[i].fireIn < 0 && bears(ship, m, x, y));
+}
+
+/** Order her to fire at a point: every gun that is loaded and can bear on it goes off in turn, bow first. Returns false if there was none to. */
+export function orderFire(ship: Ship, x: number, y: number): boolean {
   if (ship.hull.sinking > 0) return false;
-  let n = 0;
-  for (const i of onSide(ship, side)) {
-    const g = ship.guns[i];
-    if (g.reload > 0 || g.fireIn >= 0) continue;
-    g.fireIn = n++ * RIPPLE;
-  }
-  return n > 0;
+  const { mounts } = def(ship, 'guns');
+  const ready = mounts.flatMap((m, i) => (ship.guns.mounts[i].reload <= 0 && ship.guns.mounts[i].fireIn < 0 && bears(ship, m, x, y) ? [i] : [])).sort((a, b) => mounts[b].x - mounts[a].x);
+  if (!ready.length) return false;
+  ship.guns.aim.x = x;
+  ship.guns.aim.y = y;
+  ready.forEach((i, n) => (ship.guns.mounts[i].fireIn = n * RIPPLE));
+  return true;
 }
 
 /** Every ship's guns: one that is loading loads, and one that has been ordered to fire fires when its time comes. */
@@ -99,7 +126,7 @@ export function stepGuns(game: Game, dt: number): void {
   for (const s of ships(game)) {
     const { mounts } = def(s, 'guns');
     for (let i = 0; i < mounts.length; i++) {
-      const g = s.guns[i];
+      const g = s.guns.mounts[i];
       if (g.reload > 0) g.reload = Math.max(0, g.reload - dt);
       if (g.fireIn < 0) continue;
       g.fireIn -= dt;
@@ -111,15 +138,18 @@ export function stepGuns(game: Game, dt: number): void {
   }
 }
 
+/** A gun goes off toward the aim of the ship. Shot leaves at the speed of the gun, whatever way the ship is going, and flies as far as the aim is, or as far as the gun throws if that is less. */
 function fireGun(game: Game, ship: Ship, m: Mount): void {
   const gun = GUNS[m.gun];
-  const fx = Math.cos(ship.heading);
-  const fy = Math.sin(ship.heading);
-  const x = ship.pos.x + fx * m.x - fy * m.y;
-  const y = ship.pos.y + fy * m.x + fx * m.y;
-  const dir = ship.heading + m.face + (game.rng() * 2 - 1) * gun.spread;
-  const speed = gun.speed * (1 + (game.rng() - 0.5) * 0.08);
-  const flight = (gun.range / gun.speed) * (1 + (game.rng() - 0.5) * 0.1);
-  fireCannonball(game, ship, x, y, ship.motion.vx + Math.cos(dir) * speed, ship.motion.vy + Math.sin(dir) * speed, flight, gun.shot as KindId);
-  game.events.push({ type: 'fire', x, y, dir });
+  const at = muzzle(ship, m);
+  const dx = ship.guns.aim.x - at.x;
+  const dy = ship.guns.aim.y - at.y;
+  // The ship may have turned since the order was given: the gun swings only as far as it can.
+  const face = ship.heading + m.face;
+  const swing = clamp(wrapAngle(Math.atan2(dy, dx) - face), -m.arc, m.arc);
+  const dir = face + swing + (game.rng() * 2 - 1) * gun.spread;
+  const speed = gun.speed * (1 + (game.rng() - 0.5) * 0.04);
+  const flight = (Math.min(Math.max(Math.hypot(dx, dy), 1), gun.range) / speed) * (1 + (game.rng() - 0.5) * 0.04);
+  fireCannonball(game, ship, at.x, at.y, Math.cos(dir) * speed, Math.sin(dir) * speed, flight, gun.shot as KindId);
+  game.events.push({ type: 'fire', x: at.x, y: at.y, dir });
 }

@@ -22,7 +22,8 @@ import { isAtHelm } from './components/place.ts';
 
 export type Command =
   | { c: 'sail'; d: 1 | -1 }
-  | { c: 'fire'; side: 0 | 1 }
+  /** Fire the guns that can bear on a point in the world. */
+  | { c: 'fire'; x: number; y: number }
   /** The F key: take or leave the helm, climb aboard. */
   | { c: 'interact' }
   /** Hold F: dock, cast off, or jump overboard. */
@@ -72,7 +73,7 @@ export function applyCommand(game: Game, who: Player, raw: unknown): void {
       if (cmd.d === -1) orderSail(ship.sails, ship.sails.notch - 1);
       return;
     case 'fire':
-      if (atHelm && (cmd.side === 0 || cmd.side === 1)) orderFire(ship, cmd.side);
+      if (atHelm && num(cmd.x) && num(cmd.y)) orderFire(ship, cmd.x, cmd.y);
       return;
     case 'interact':
       interact(game, who);

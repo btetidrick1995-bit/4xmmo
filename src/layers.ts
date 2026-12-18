@@ -13,7 +13,8 @@ import { isAboard, isAtHelm } from './sim/components/place.ts';
 export interface Layer {
   active(s: State): boolean;
   key?(s: State, code: string): Step | null;
-  click?(s: State): Step | null;
+  /** A left click. `shift` is whether Shift was held. */
+  click?(s: State, shift: boolean): Step | null;
 }
 
 /** Offer something to each active layer, the one on top first, until one takes it. If none does, nothing happens. */
@@ -70,6 +71,17 @@ const grenadeLayer: Layer = {
   },
 };
 
+// At the helm, a click fires the guns at the point under the mouse: every gun of the ship's
+// that is loaded and can bear on it. With Shift held it selects, as it does anywhere else.
+const helmLayer: Layer = {
+  active: (s) => isAtHelm(s.me.person),
+  click(s, shift) {
+    if (shift) return null;
+    const { x, y } = pointerWorld(s);
+    return step(s, { send: { c: 'fire', x, y } });
+  },
+};
+
 /** The number keys choose what is in hand. */
 const HAND_KEYS: Record<string, Hand> = { Digit1: 'weapon', Digit2: 'hammer', Digit3: 'grenade' };
 
@@ -95,12 +107,6 @@ const worldLayer: Layer = {
       case 'ArrowDown':
         if (isAtHelm(me.person) && me.ship.sails.notch > 0) sail.push({ play: 'sail' });
         return step(s, ...sail, { send: { c: 'sail', d: -1 } });
-      case 'KeyQ':
-        return step(s, { send: { c: 'fire', side: 0 } });
-      case 'KeyE':
-        return step(s, { send: { c: 'fire', side: 1 } });
-      case 'Space':
-        return step(s, { send: { c: 'fire', side: 0 } }, { send: { c: 'fire', side: 1 } });
       case 'KeyF':
         // Aboard, F waits to see if it is a tap or a hold. In the water there is
         // nothing to hold for, so it acts at once.
@@ -121,4 +127,4 @@ const worldLayer: Layer = {
   },
 };
 
-const LAYERS = [containerLayer, detailLayer, hammerLayer, grenadeLayer, worldLayer];
+const LAYERS = [containerLayer, detailLayer, hammerLayer, grenadeLayer, helmLayer, worldLayer];

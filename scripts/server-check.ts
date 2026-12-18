@@ -135,8 +135,12 @@ const b = await connect('Bart');
 // --- Gunnery reaches other clients as events ------------------------------------------
 {
   const before = b.snaps.length;
-  a.cmd({ c: 'fire', side: 0 });
-  a.cmd({ c: 'fire', side: 1 });
+  // A point 60 m off each beam, whichever way she is heading: one side's guns bear on each.
+  const her = a.game().player;
+  const beam = { x: -Math.sin(her.heading) * 60, y: Math.cos(her.heading) * 60 };
+  a.cmd({ c: 'fire', x: her.pos.x - beam.x, y: her.pos.y - beam.y });
+  await sleep(100);
+  a.cmd({ c: 'fire', x: her.pos.x + beam.x, y: her.pos.y + beam.y });
   await sleep(600);
   const shots = b.snaps.slice(before).flatMap((s) => s.events).filter((e) => e.type === 'fire').length;
   check('a broadside is seen and heard by the other player', shots >= 4, `${shots} guns reported to Bart`);
@@ -147,7 +151,7 @@ const b = await connect('Bart');
   // Bart is ashore: he cannot work Anne's ship, or his own from the beach.
   const sail = b.game().player.sails.notch;
   b.cmd({ c: 'sail', d: 1 });
-  b.cmd({ c: 'fire', side: 0 });
+  b.cmd({ c: 'fire', x: 0, y: 0 });
   b.cmd({ c: 'transfer', building: 0, item: 'timber', qty: 5, dir: 'in' });
   b.cmd({ c: 'place', kind: 'harbor-large', x: 350, y: 440 });
   b.cmd({ c: 'nonsense' });

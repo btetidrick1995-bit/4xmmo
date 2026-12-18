@@ -757,7 +757,7 @@ function drawPanel(ctx: CanvasRenderingContext2D, x: number, y: number, ship: Sh
     ctx.fillStyle = ready ? '#8fe38a' : WARN;
     ctx.fillRect(gx, y + 144, gw * loaded, 8);
     ctx.fillStyle = ready ? TEXT : DIM;
-    ctx.fillText(side === 0 ? 'Q  port' : 'E  starboard', gx, y + 164);
+    ctx.fillText(side === 0 ? 'Port' : 'Starboard', gx, y + 164);
   }
 
   // Status line.

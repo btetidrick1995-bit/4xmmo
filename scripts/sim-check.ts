@@ -29,7 +29,7 @@ import type { Game, PlayerInput } from '../src/sim/game.ts';
 import { pierClosest } from '../src/sim/islands.ts';
 import { between, decode, encode } from '../src/net/wire.ts';
 import { BUILD_REACH, WORK_TIME, cancelJob, checkPlacement, demolishBlock, jobProgress, markDemolish, markUpgrade, placeGhost as place, upgradeBlock } from '../src/sim/components/building.ts';
-import { GUN_RANGE, orderFire, sideLoaded } from '../src/sim/components/guns.ts';
+import { canFire, GUN_RANGE, orderFire, sideLoaded } from '../src/sim/components/guns.ts';
 import { collideShip, hullMetBetween, hullShape, pointInHull, SINK_TIME } from '../src/sim/components/hull.ts';
 import type { Ship } from '../src/sim/components/hull.ts';
 import { drive, speed } from '../src/sim/components/motion.ts';
@@ -214,8 +214,10 @@ function gunnery(dist: number, side: 0 | 1) {
   g.player.sails.notch = 0;
   const hulk = shipAt(g, g.player.pos.x + dist, g.player.pos.y, 'brig', 99); // player heads north, so east = starboard
   hulk.sails.notch = 0;
-  const fired = orderFire(g.player, side);
-  const again = orderFire(g.player, side);
+  // Aim at a point on the side asked for: the hulk is to starboard, so a shot to port is one that misses.
+  const aimX = g.player.pos.x + (side === 1 ? dist : -dist);
+  const fired = orderFire(g.player, aimX, g.player.pos.y);
+  const again = orderFire(g.player, aimX, g.player.pos.y);
   for (let i = 0; i < 4 / STEP; i++) tick(g, { turn: 0 }, STEP);
   return { g, hulk, fired, again };
 }
@@ -245,7 +247,7 @@ function gunnery(dist: number, side: 0 | 1) {
 
 const stbd = gunnery(100, 1);
 check('starboard broadside hits a ship abeam', stbd.fired && stbd.hulk.health.hp < def(stbd.hulk, 'health').max, `target hp ${stbd.hulk.health.hp}/${def(stbd.hulk, 'health').max}`);
-check('cannot fire again while firing/reloading', !stbd.again && stbd.g.player.guns.some((gun) => gun.reload > 0), `reload ${Math.max(...stbd.g.player.guns.map((gun) => gun.reload)).toFixed(1)} s`);
+check('cannot fire again while firing/reloading', !stbd.again && stbd.g.player.guns.mounts.some((gun) => gun.reload > 0), `reload ${Math.max(...stbd.g.player.guns.mounts.map((gun) => gun.reload)).toFixed(1)} s`);
 const impacts = (g: Game, surface: string) => g.events.filter((e) => e.type === 'impact' && e.surface === surface) as Extract<Game['events'][number], { type: 'impact' }>[];
 check('a ball that strikes a hull says so, with her id and the way it was going', impacts(stbd.g, 'hull').some((e) => e.ship === stbd.hulk.id && e.shot === 'cannonball' && Math.abs(Math.cos(e.dir)) > 0.9), `${impacts(stbd.g, 'hull').length} hull impacts, on ship ${impacts(stbd.g, 'hull')[0]?.ship}`);
 const port = gunnery(100, 0);
@@ -258,7 +260,7 @@ check('out of range falls short', far.hulk.health.hp === def(far.hulk, 'health')
 {
   const { g, hulk } = gunnery(60, 1);
   let t = 0;
-  while (hulk.health.hp > 0 && t < 120) { orderFire(g.player, 1); tick(g, { turn: 0 }, STEP); t += STEP; }
+  while (hulk.health.hp > 0 && t < 120) { orderFire(g.player, hulk.pos.x, hulk.pos.y); tick(g, { turn: 0 }, STEP); t += STEP; }
   const sunkAt = t;
   for (let i = 0; i < 12 / STEP; i++) tick(g, { turn: 0 }, STEP);
   const fresh = g.ships.find((s) => s !== g.player);
@@ -324,7 +326,7 @@ check('out of range falls short', far.hulk.health.hp === def(far.hulk, 'health')
     g.ships = [shooter];
     const hulk = shipAt(g, shooter.pos.x + 60, shooter.pos.y, 'galleon', 99);
     hulk.sails.notch = 0;
-    orderFire(shooter, 1);
+    orderFire(shooter, hulk.pos.x, hulk.pos.y);
     for (let i = 0; i < 3 / STEP; i++) tick(g, { turn: 0 }, STEP);
     return (def(hulk, 'health').max - hulk.health.hp) / 8;
   };
@@ -340,19 +342,65 @@ check('out of range falls short', far.hulk.health.hp === def(far.hulk, 'health')
     g.ships = [ship];
     g.player = ship;
     ship.sails.notch = 0;
-    orderFire(ship, side);
+    orderFire(ship, ship.pos.x + (side === 1 ? 60 : -60), ship.pos.y);
     for (let i = 0; i < 1 / STEP; i++) tick(g, { turn: 0 }, STEP);
     return ship;
   };
   const brig = fire('brig', 1);
   const mounts = def(brig, 'guns').mounts;
   check('a brig has four guns a side', mounts.length === 8 && mounts.filter((m) => m.face > 0).length === 4, `${mounts.length} mounts`);
-  check('firing one side loads that side only', mounts.every((m, i) => (m.face > 0 ? brig.guns[i].reload > 0 : brig.guns[i].reload === 0)), brig.guns.map((gun) => gun.reload.toFixed(1)).join(' '));
+  check('firing one side loads that side only', mounts.every((m, i) => (m.face > 0 ? brig.guns.mounts[i].reload > 0 : brig.guns.mounts[i].reload === 0)), brig.guns.mounts.map((gun) => gun.reload.toFixed(1)).join(' '));
   check('a side that has fired is less loaded than one that has not', sideLoaded(brig, 1) < 0.9 && sideLoaded(brig, 0) === 1, `starboard ${sideLoaded(brig, 1).toFixed(2)}, port ${sideLoaded(brig, 0).toFixed(2)}`);
   const sloop = fire('sloop', 1);
   const galleon = fire('galleon', 1);
-  const longest = (ship: Ship) => Math.max(...ship.guns.map((gun) => gun.reload));
+  const longest = (ship: Ship) => Math.max(...ship.guns.mounts.map((gun) => gun.reload));
   check('a gun loads at the rate of its own kind', Math.abs(longest(sloop) - 3.6) < 0.5 && Math.abs(longest(brig) - 5.5) < 0.5 && Math.abs(longest(galleon) - 7.4) < 0.7, `longest left after a second: sloop ${longest(sloop).toFixed(1)}, brig ${longest(brig).toFixed(1)}, galleon ${longest(galleon).toFixed(1)}`);
+}
+
+// Guns are aimed: what can bear on a point fires at it, and shot comes down there.
+{
+  const afloat = () => {
+    const g = soloGame(1, SPAWN);
+    const ship = shipAt(g, SPAWN.x, SPAWN.y, 'brig', 0); // heading north: ahead is toward -y, starboard toward +x
+    g.ships = [ship];
+    g.player = ship;
+    ship.sails.notch = 0;
+    return { g, ship };
+  };
+  const downs = (g: Game) => g.events.filter((e) => e.type === 'impact') as Extract<Game['events'][number], { type: 'impact' }>[];
+  const { g, ship } = afloat();
+  const { x, y } = ship.pos;
+  check('no broadside gun bears on a point dead ahead or dead astern', !canFire(ship, x, y - 100) && !canFire(ship, x, y + 100) && !orderFire(ship, x, y - 100), '');
+  check('guns bear on a point off the beam, a little before it or abaft it, and not far before it', canFire(ship, x + 100, y) && canFire(ship, x + 100, y - 40) && canFire(ship, x - 100, y + 40) && !canFire(ship, x + 100, y - 150), '');
+  const aim = { x: x + 120, y: y + 30 };
+  orderFire(ship, aim.x, aim.y);
+  for (let i = 0; i < 3 / STEP; i++) tick(g, { turn: 0 }, STEP);
+  const off = downs(g).map((e) => Math.hypot(e.x - aim.x, e.y - aim.y));
+  check('shot comes down about where it was aimed', off.length === 4 && off.every((d) => d < 12), `${off.length} balls, ${off.map((d) => d.toFixed(1)).join(', ')} m from the aim`);
+  check('only the side that bears has fired', def(ship, 'guns').mounts.every((m, i) => (m.face > 0) === ship.guns.mounts[i].reload > 0), '');
+
+  const long = afloat();
+  orderFire(long.ship, long.ship.pos.x - 1000, long.ship.pos.y);
+  for (let i = 0; i < 4 / STEP; i++) tick(long.g, { turn: 0 }, STEP);
+  const reach = downs(long.g).map((e) => Math.hypot(e.x - long.ship.pos.x, e.y - long.ship.pos.y));
+  check('shot aimed beyond the reach of a gun comes down at its reach', reach.length === 4 && reach.every((d) => Math.abs(d - GUN_RANGE) < 20), `${reach.map((d) => d.toFixed(0)).join(', ')} m off, of ${GUN_RANGE} m`);
+
+  // Lying off the home shore with her side to it, she aims 20 m inland: shot flies over the beach to it.
+  const inland = afloat();
+  const head = { x: HOME.pier.x1, y: HOME.pier.y1 };
+  const out = directionAwayFromNearestLand(head.x, head.y);
+  const sea = { x: head.x + out.x * 50 - out.y * 70, y: head.y + out.y * 50 + out.x * 70 };
+  const toShore = distanceToNearestShoreline(sea.x, sea.y);
+  const away = directionAwayFromNearestLand(sea.x, sea.y);
+  inland.ship.pos.x = sea.x;
+  inland.ship.pos.y = sea.y;
+  inland.ship.heading = Math.atan2(-away.y, -away.x) - Math.PI / 2;
+  const target = { x: sea.x - away.x * (toShore + 20), y: sea.y - away.y * (toShore + 20) };
+  const spot = distanceToNearestShoreline(target.x, target.y) < -10 && canFire(inland.ship, target.x, target.y) ? target : null;
+  if (spot) orderFire(inland.ship, spot.x, spot.y);
+  for (let i = 0; i < 3 / STEP; i++) tick(inland.g, { turn: 0 }, STEP);
+  const ashore = downs(inland.g).filter((e) => e.surface === 'land' && spot && Math.hypot(e.x - spot.x, e.y - spot.y) < 12);
+  check('shot aimed inland flies over the beach and comes down on the land', !!spot && ashore.length > 0, spot ? `aimed ${Math.hypot(spot.x - inland.ship.pos.x, spot.y - inland.ship.pos.y).toFixed(0)} m off, ${(-distanceToNearestShoreline(spot.x, spot.y)).toFixed(0)} m inland; ${ashore.length} came down there, ${downs(inland.g).filter((e) => e.surface === 'structure').length} met something first` : `no land her guns bear on: ${toShore.toFixed(0)} m off the shore`);
 }
 
 // Let the AI patrol for 10 minutes: every class should keep moving and stay in touch.
@@ -507,7 +555,7 @@ check('out of range falls short', far.hulk.health.hp === def(far.hulk, 'health')
   addItem(hulk.storage, 'rum', 3);
   addItem(hulk.storage, 'cutlass', 1);
   let t = 0;
-  while (hulk.health.hp > 0 && t < 120) { orderFire(g.player, 1); tick(g, { turn: 0 }, STEP); t += STEP; }
+  while (hulk.health.hp > 0 && t < 120) { orderFire(g.player, hulk.pos.x, hulk.pos.y); tick(g, { turn: 0 }, STEP); t += STEP; }
   const floating = (id: string) => drops(g).filter((d) => d.item === id).reduce((n, d) => n + d.qty, 0);
   check('a sunk ship spills its cargo', floating('timber') === 10 && floating('rum') === 3 && floating('cutlass') === 1 && storageUsed(hulk.storage) === 0, `${drops(g).length} floating bundles: timber ${floating('timber')}, rum ${floating('rum')}, cutlass ${floating('cutlass')}`);
   const nearWreck = drops(g).every((d) => Math.hypot(d.x - hulk.pos.x, d.y - hulk.pos.y) < 40);

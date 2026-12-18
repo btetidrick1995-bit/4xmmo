@@ -13,8 +13,8 @@ import { orderSail, SAIL_NOTCHES, topSpeed } from '../components/sails.ts';
 
 // The attack order: sink a ship. Only a ship with guns can carry it out so far. She casts
 // off if she is tied up, chases under full sail, and as she comes into range turns to put
-// the other ship on her beam and shortens sail. Each broadside fires when the other ship
-// lies in front of its guns. The order is done when the other ship goes down or is gone.
+// the other ship on her beam and shortens sail. Her guns fire when the other ship is in
+// range and can be swung to bear on it. The order is done when the other ship goes down or is gone.
 //
 // She does not keep clear of ships in her line of fire, does not give up a chase she is
 // losing, and like the move order does not find her way round an island.
@@ -56,21 +56,17 @@ export function stepAttack(game: Game, e: Entity & { intent: Intent }, order: At
   const target = attackTarget(game, e, order)!;
   if (ship.mooring) castOff(ship);
 
-  // Aim at where the other ship will be when shot gets there, as seen from this one: shot keeps the way of the ship that fired it.
+  // Aim at where the other ship will be when shot gets there. Shot leaves at the speed of the gun whatever way she is going.
   const gap = Math.hypot(target.pos.x - ship.pos.x, target.pos.y - ship.pos.y);
   const flight = gap / MUZZLE_SPEED;
-  const dx = target.pos.x + (target.motion.vx - ship.motion.vx) * flight - ship.pos.x;
-  const dy = target.pos.y + (target.motion.vy - ship.motion.vy) * flight - ship.pos.y;
+  const dx = target.pos.x + target.motion.vx * flight - ship.pos.x;
+  const dy = target.pos.y + target.motion.vy * flight - ship.pos.y;
   const range = Math.hypot(dx, dy) / GUN_RANGE;
 
-  // In the ship's own frame: how far ahead of midships the aim point lies, and how far out to starboard.
-  const fx = Math.cos(ship.heading);
-  const fy = Math.sin(ship.heading);
-  const ahead = dx * fx + dy * fy;
-  const abeam = -dx * fy + dy * fx;
-  const side = abeam > 0 ? 1 : 0;
-  // A broadside goes straight out from her side, so it bears when the other ship is level with her guns.
-  if (Math.abs(abeam) < FIRE * GUN_RANGE && Math.abs(ahead) < def(target, 'hull').length * 0.35) orderFire(ship, side);
+  // In the ship's own frame: how far out to starboard the aim point lies, which side she turns to face it.
+  const abeam = -dx * Math.sin(ship.heading) + dy * Math.cos(ship.heading);
+  // Within range, whatever guns can bear on it fire.
+  if (range < FIRE) orderFire(ship, ship.pos.x + dx, ship.pos.y + dy);
 
   // Chasing, all the sail she has. In range, the least that keeps up with the other ship, so she neither runs past nor is left behind.
   let notch = SAIL_NOTCHES;

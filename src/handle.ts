@@ -79,7 +79,7 @@ function click(s: State, button: 0 | 1 | 2, shift: boolean, buttons: readonly Bu
   if (pressed) return step(pressed.state, ...pressed.outputs, { play: 'click' });
   // An admin holding T is put where they click, or their ship is if they are steering her.
   if (s.me.admin && s.keys.has('KeyT')) return step(s, { play: 'click' }, { send: { c: 'teleport', ...pointerWorld(s) } });
-  return offer(s, (layer) => layer.click?.(s));
+  return offer(s, (layer) => layer.click?.(s, shift));
 }
 
 /** A click on the HUD: press the button under the mouse, if there is one. Null if the click is not the HUD's. */
