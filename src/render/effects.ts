@@ -1,4 +1,5 @@
-import type { GameEvent } from '../sim/game.ts';
+import type { GameEvent, Surface } from '../sim/game.ts';
+import type { KindId } from '../sim/kinds.ts';
 import { ITEMS } from '../sim/items.ts';
 import { TAU } from '../sim/math.ts';
 
@@ -28,20 +29,39 @@ export class Effects {
     this.ps.length = 0;
   }
 
-  private add(p: Partial<Particle> & { x: number; y: number; life: number; color: string }): void {
-    this.ps.push({ vx: 0, vy: 0, age: 0, r0: 1, r1: 1, alpha: 1, ring: false, drag: 0, ...p });
+  /** What a ship is doing that has been hit, while its effect is made: it carries what comes of the hit along with it. */
+  private carry = { vx: 0, vy: 0 };
+
+  add(p: Partial<Particle> & { x: number; y: number; life: number; color: string }): void {
+    this.ps.push({ age: 0, r0: 1, r1: 1, alpha: 1, ring: false, drag: 0, ...p, vx: (p.vx ?? 0) + this.carry.vx, vy: (p.vy ?? 0) + this.carry.vy });
   }
 
-  private burst(x: number, y: number, n: number, speed: [number, number], p: Omit<Partial<Particle>, 'x' | 'y'> & { life: number; color: string }): void {
+  /** `n` particles thrown out from a point, in all directions. */
+  burst(x: number, y: number, n: number, speed: [number, number], p: Omit<Partial<Particle>, 'x' | 'y'> & { life: number; color: string }): void {
+    this.cone(x, y, 0, Math.PI, n, speed, p);
+  }
+
+  /** `n` particles thrown out from a point, within `half` radians of the direction `dir`. */
+  cone(x: number, y: number, dir: number, half: number, n: number, speed: [number, number], p: Omit<Partial<Particle>, 'x' | 'y'> & { life: number; color: string }): void {
     for (let i = 0; i < n; i++) {
-      const a = Math.random() * TAU;
+      const a = dir + rand(-half, half);
       const v = rand(speed[0], speed[1]);
       this.add({ ...p, x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, life: p.life * rand(0.7, 1.3) });
     }
   }
 
-  spawn(e: GameEvent): void {
+  /** Answer an event. `carry` is the way the ship it happened to is moving, if it happened to one. */
+  spawn(e: GameEvent, carry?: { vx: number; vy: number }): void {
+    this.carry = carry ?? { vx: 0, vy: 0 };
+    this.answer(e);
+    this.carry = { vx: 0, vy: 0 };
+  }
+
+  private answer(e: GameEvent): void {
     switch (e.type) {
+      case 'impact':
+        (IMPACTS[e.shot] ?? IMPACTS.cannonball)[e.surface](this, e);
+        break;
       case 'fire': {
         const dx = Math.cos(e.dir);
         const dy = Math.sin(e.dir);
@@ -67,11 +87,6 @@ export class Effects {
         this.add({ x: e.x, y: e.y, life: 0.8, r0: 0.5, r1: 5, color: '240, 250, 255', alpha: 0.7, ring: true });
         this.add({ x: e.x, y: e.y, life: 0.35, r0: 1.3, r1: 0.3, color: '240, 250, 255', alpha: 0.9 });
         break;
-      case 'hit':
-        this.add({ x: e.x, y: e.y, life: 0.12, r0: 1.5, r1: 3, color: '255, 220, 150', alpha: 0.9 });
-        this.burst(e.x, e.y, 7, [8, 22], { life: 0.7, r0: 0.5, r1: 0.2, color: '120, 80, 45', drag: 2 });
-        this.add({ x: e.x, y: e.y, life: 1.6, r0: 1, r1: 4.5, color: '70, 60, 55', alpha: 0.45, drag: 2 });
-        break;
       case 'explode':
         // A grenade going off: a flash, a ring out to about the edge of the blast, splinters and smoke.
         this.add({ x: e.x, y: e.y, life: 0.14, r0: 1, r1: 3.2, color: '255, 225, 150', alpha: 0.95 });
@@ -84,9 +99,6 @@ export class Effects {
         break;
       case 'felled':
         this.burst(e.x, e.y, 9, [2, 7], { life: 0.9, r0: 0.5, r1: 1.6, color: '205, 190, 150', alpha: 0.6, drag: 3 });
-        break;
-      case 'thud':
-        this.burst(e.x, e.y, 4, [2, 7], { life: 0.9, r0: 0.8, r1: 2.6, color: '215, 195, 140', alpha: 0.7, drag: 3 });
         break;
       case 'shoot': {
         // A gun going off: a flash and a puff of powder smoke, more of both from a bigger gun. A bow makes neither.
@@ -166,3 +178,38 @@ export class Effects {
     }
   }
 }
+
+type Impact = Extract<GameEvent, { type: 'impact' }>;
+type Recipe = (fx: Effects, e: Impact) => void;
+
+/** Dust thrown up where something hard is struck. */
+const dust: Recipe = (fx, e) => fx.burst(e.x, e.y, 4, [2, 7], { life: 0.9, r0: 0.8, r1: 2.6, color: '215, 195, 140', alpha: 0.7, drag: 3 });
+
+/**
+ * What each sort of shot throws up where it comes down, by what it came down on. A shot with
+ * no row of its own throws up what a cannonball does. A new sort of shot is a new row here.
+ */
+const IMPACTS: Partial<Record<KindId, Record<Surface, Recipe>>> & { cannonball: Record<Surface, Recipe> } = {
+  cannonball: {
+    // A flash, splinters and sparks sprayed back the way it came, and a puff of smoke that stays with the ship.
+    hull: (fx, e) => {
+      const back = e.dir + Math.PI;
+      fx.add({ x: e.x, y: e.y, life: 0.12, r0: 1.5, r1: 3, color: '255, 220, 150', alpha: 0.9 });
+      fx.cone(e.x, e.y, back, 1.1, 8, [8, 22], { life: 0.7, r0: 0.5, r1: 0.2, color: '120, 80, 45', drag: 2 });
+      fx.cone(e.x, e.y, back, 1.6, 5, [4, 12], { life: 0.5, r0: 0.35, r1: 0.12, color: '205, 180, 130', drag: 3 });
+      fx.cone(e.x, e.y, back, 0.8, 5, [15, 32], { life: 0.25, r0: 0.25, r1: 0.05, color: '255, 200, 90', drag: 3 });
+      fx.add({ x: e.x, y: e.y, life: 1.6, r0: 1, r1: 4.5, color: '70, 60, 55', alpha: 0.45, drag: 2 });
+    },
+    // Dust, and chips thrown back from what it hit.
+    structure: (fx, e) => {
+      dust(fx, e);
+      fx.cone(e.x, e.y, e.dir + Math.PI, 1.2, 5, [3, 10], { life: 0.5, r0: 0.3, r1: 0.1, color: '205, 180, 130', drag: 3 });
+    },
+    land: dust,
+    // A ring spreading and a drop thrown up.
+    water: (fx, e) => {
+      fx.add({ x: e.x, y: e.y, life: 0.8, r0: 0.5, r1: 5, color: '240, 250, 255', alpha: 0.7, ring: true });
+      fx.add({ x: e.x, y: e.y, life: 0.35, r0: 1.3, r1: 0.3, color: '240, 250, 255', alpha: 0.9 });
+    },
+  },
+};

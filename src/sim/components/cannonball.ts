@@ -1,4 +1,4 @@
-import { create, each, remove } from '../entities.ts';
+import { byId, create, each, remove } from '../entities.ts';
 import { ownerOf } from '../game.ts';
 import type { Game } from '../game.ts';
 import { distanceToNearestShoreline } from '../islands.ts';
@@ -40,8 +40,9 @@ export function stepCannonballs(game: Game, dt: number): void {
     const y1 = y0 + e.motion.vy * dt;
     // Anything that stops shot, in the stretch it crosses this step, stops it there.
     const wall = firstObstacleBetween(game, x0, y0, x1, y1, 'shot');
+    const dir = Math.atan2(e.motion.vy, e.motion.vx);
     if (wall) {
-      game.events.push({ type: 'thud', x: wall.x, y: wall.y });
+      game.events.push({ type: 'impact', x: wall.x, y: wall.y, shot: e.kind, surface: 'structure', dir, on: byId(game, wall.id)?.kind });
       remove(e);
       continue;
     }
@@ -65,11 +66,11 @@ export function stepCannonballs(game: Game, dt: number): void {
     }
 
     if (struck) {
-      game.events.push({ type: 'hit', x: at.x, y: at.y });
+      game.events.push({ type: 'impact', x: at.x, y: at.y, shot: e.kind, surface: 'hull', dir, ship: struck.id });
       const from = all.find((o) => o.id === e.cannonball.from);
       damageShip(game, struck, def(e, 'cannonball').damage, from ? ownerOf(game, from) : null);
-    } else if (distanceToNearestShoreline(x1, y1) < 0) game.events.push({ type: 'thud', x: x1, y: y1 });
-    else if (spent(e.flight)) game.events.push({ type: 'splash', x: x1, y: y1 });
+    } else if (distanceToNearestShoreline(x1, y1) < 0) game.events.push({ type: 'impact', x: x1, y: y1, shot: e.kind, surface: 'land', dir });
+    else if (spent(e.flight)) game.events.push({ type: 'impact', x: x1, y: y1, shot: e.kind, surface: 'water', dir });
     else continue;
     remove(e);
   }

@@ -1,4 +1,4 @@
-import type { GameEvent, Player } from '../sim/game.ts';
+import type { GameEvent, Player, Surface } from '../sim/game.ts';
 import { ITEMS } from '../sim/items.ts';
 import { speed as speedOf } from '../sim/components/motion.ts';
 import { distanceToNearestShoreline } from '../sim/islands.ts';
@@ -132,16 +132,19 @@ const DEFS: Record<SoundId, Def> = {
 };
 
 /** Which sound an event makes, and whether it happens at a place in the world. */
-const EVENT_SOUND: Record<GameEvent['type'], SoundId> = {
+const EVENT_SOUND: Record<Exclude<GameEvent['type'], 'impact'>, SoundId> = {
   shoot: 'gunshot', 'shot-spent': 'tick',
   throw: 'toss', explode: 'explosion',
-  fire: 'cannon', splash: 'splash', hit: 'hit', thud: 'thud', sunk: 'sunk',
+  fire: 'cannon', splash: 'splash', sunk: 'sunk',
   swing: 'swing', 'creature-hit': 'punch', 'creature-die': 'creatureDie', 'player-hit': 'hurt', 'player-die': 'death',
   docked: 'docked', 'cast-off': 'castOff', 'dock-refused': 'refused',
   supplied: 'hammer', built: 'built', demolished: 'demolished',
   chop: 'thud', felled: 'demolished',
   pickup: 'pickup', 'no-room': 'noRoom',
 };
+
+/** The sound of shot coming down on each sort of thing. */
+const IMPACT_SOUND: Record<Surface, SoundId> = { hull: 'hit', structure: 'thud', land: 'thud', water: 'splash' };
 
 /** No more than this many sounds at once; beyond it, new ones are dropped rather than piling up. */
 const MAX_VOICES = 24;
@@ -267,7 +270,7 @@ export class Sound {
 
   /** The sound of something that happened in the world. */
   event(e: GameEvent, ears: { x: number; y: number }): void {
-    const id = e.type === 'shoot' && ITEMS[e.item].weapon?.style === 'bow' ? 'bow' : EVENT_SOUND[e.type];
+    const id = e.type === 'impact' ? IMPACT_SOUND[e.surface] : e.type === 'shoot' && ITEMS[e.item].weapon?.style === 'bow' ? 'bow' : EVENT_SOUND[e.type];
     this.play(id, 'x' in e ? e : undefined, ears);
   }
 

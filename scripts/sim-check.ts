@@ -246,8 +246,11 @@ function gunnery(dist: number, side: 0 | 1) {
 const stbd = gunnery(100, 1);
 check('starboard broadside hits a ship abeam', stbd.fired && stbd.hulk.health.hp < def(stbd.hulk, 'health').max, `target hp ${stbd.hulk.health.hp}/${def(stbd.hulk, 'health').max}`);
 check('cannot fire again while firing/reloading', !stbd.again && stbd.g.player.guns[1].reload > 0, `reload ${stbd.g.player.guns[1].reload.toFixed(1)} s`);
+const impacts = (g: Game, surface: string) => g.events.filter((e) => e.type === 'impact' && e.surface === surface) as Extract<Game['events'][number], { type: 'impact' }>[];
+check('a ball that strikes a hull says so, with her id and the way it was going', impacts(stbd.g, 'hull').some((e) => e.ship === stbd.hulk.id && e.shot === 'cannonball' && Math.abs(Math.cos(e.dir)) > 0.9), `${impacts(stbd.g, 'hull').length} hull impacts, on ship ${impacts(stbd.g, 'hull')[0]?.ship}`);
 const port = gunnery(100, 0);
 check('port broadside misses a ship to starboard', port.hulk.health.hp === def(port.hulk, 'health').max && [...each(port.g, 'cannonball')].length === 0, `target hp ${port.hulk.health.hp}`);
+check('balls that miss come down in the water as impacts, none on a hull', impacts(port.g, 'water').length > 0 && impacts(port.g, 'hull').length === 0, `${impacts(port.g, 'water').length} on the water`);
 const far = gunnery(GUN_RANGE + 60, 1);
 check('out of range falls short', far.hulk.health.hp === def(far.hulk, 'health').max, `target hp ${far.hulk.health.hp}`);
 

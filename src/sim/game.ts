@@ -41,12 +41,15 @@ import { stepSails, stow } from './components/sails.ts';
 import { getHarbor, HOME } from './islands.ts';
 import type { Harbor } from './islands.ts';
 
+/** What shot can come down on. */
+export type Surface = 'hull' | 'structure' | 'land' | 'water';
+
 /** Things that happened this step, for the renderer (and later, the network) to react to. */
 type Happening =
   | { type: 'fire'; x: number; y: number; dir: number }
   | { type: 'splash'; x: number; y: number }
-  | { type: 'hit'; x: number; y: number }
-  | { type: 'thud'; x: number; y: number }
+  /** Shot came down: `shot` is its kind, `surface` is what on, `dir` the way it was going. On a hull, `ship` is hers; on a structure, `on` is its kind. */
+  | { type: 'impact'; x: number; y: number; shot: KindId; surface: Surface; dir: number; ship?: number; on?: KindId }
   | { type: 'sunk'; x: number; y: number }
   | { type: 'swing'; x: number; y: number; dir: number; armed: boolean }
   | { type: 'shoot'; x: number; y: number; dir: number; item: ItemId }
