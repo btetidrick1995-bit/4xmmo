@@ -67,6 +67,11 @@ export function createStorage(capacity: number): Storage {
   return { capacity, items: {} };
 }
 
+/** Hold exactly these, in place of whatever was there: for one brought back from a save. Nothing is checked against the room there is. */
+export function restoreItems(s: Storage, items: Partial<Record<ItemId, number>>): void {
+  s.items = { ...items };
+}
+
 export function storageUsed(s: Storage): number {
   let used = 0;
   for (const id in s.items) used += (s.items[id as ItemId] ?? 0) * ITEMS[id as ItemId].volume;

@@ -7,6 +7,7 @@ import { addPlayer, addShip, createWorld, fleet, removePlayer, stepGame } from '
 import type { Game, GameEvent, Player } from '../src/sim/game.ts';
 import { face } from '../src/sim/components/heading.ts';
 import { restoreHealth } from '../src/sim/components/health.ts';
+import { restoreItems } from '../src/sim/items.ts';
 import { berthPose, castOff, moor, mooredAt } from '../src/sim/components/mooring.ts';
 import { place } from '../src/sim/components/pos.ts';
 import { checkKinds, def, kindDef } from '../src/sim/kinds.ts';
@@ -71,7 +72,7 @@ const shipNamed = (name: string | undefined) => SHIP_KINDS.find((kind) => kindDe
 /** Put a ship back where she was left. She arrives stopped, sails furled. */
 function restoreShip(game: Game, s: Ship, saved: SavedShip): void {
   restoreHealth(s.health, def(s, 'health'), saved.hp);
-  s.storage.items = { ...saved.hold };
+  restoreItems(s.storage, saved.hold);
   const at = saved.mooring;
   const harbor = at ? getHarbor(game.harbors, at.harbor) : undefined;
   const lying = at && harbor?.berths[at.berth] ? mooredAt(game, harbor, at.berth) : undefined;
@@ -105,7 +106,7 @@ function restore(game: Game, p: Player, saved: SavedPlayer): void {
   else if (was.place.at === 'deck') standOnDeck(c, p.ship, was.place.x, was.place.y);
   else putAshore(c, was.x, was.y, was.heading);
   face(c, was.heading);
-  c.storage.items = { ...was.pack };
+  restoreItems(c.storage, was.pack);
   restoreHealth(c.health, def(c, 'health'), was.hp);
 }
 
