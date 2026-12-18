@@ -1,99 +1,125 @@
 import type { Game } from '../game.ts';
 import { def } from '../kinds.ts';
+import type { KindId } from '../kinds.ts';
+import { GUNS } from '../kinds/guns.ts';
+import type { GunId } from '../kinds/guns.ts';
 import { fireCannonball } from './cannonball.ts';
 import { ships } from './hull.ts';
 import type { Ship } from './hull.ts';
 
-// Guns: a ship's two broadsides. A side fires as a ripple, one gun after another from the
-// bow, and is then loaded again before it can fire.
+// Guns: a ship's guns. Each stands at a place on her, faces a way, and loads on its own.
+// What a gun is (how long it takes to load, how far it throws, what it fires) is its row in
+// `kinds/guns.ts`. A side is ordered to fire, and its guns go off one after another from the
+// bow rather than all at once.
+
+/** Where one gun stands on a ship, and which it is. */
+export interface Mount {
+  /** Where it stands, in metres forward of midships and to starboard of her middle line. */
+  x: number;
+  y: number;
+  /** The way it fires, in radians clockwise from her bow: negative to port, positive to starboard. */
+  face: number;
+  gun: GunId;
+}
 
 export interface GunsDef {
-  /** Where the guns stand along each side, in metres forward of midships, bow first. */
-  at: number[];
-  /** Seconds to load a broadside again. */
-  reload: number;
+  /** Every gun she has. */
+  mounts: Mount[];
 }
 
-/** One broadside. */
-export interface Battery {
-  /** Seconds until the guns are loaded again (0 = ready). */
+/** One gun's state. */
+export interface Gun {
+  /** Seconds until it is loaded again (0 = ready). */
   reload: number;
-  /** Index of the next gun to fire in the current ripple, or -1 if not firing. */
-  next: number;
-  /** Seconds until that gun fires. */
-  timer: number;
+  /** Seconds until it fires, if it has been ordered to; -1 if it has not. */
+  fireIn: number;
 }
 
-/** A ship's guns: the port broadside, then the starboard. */
-export type Guns = [Battery, Battery];
+/** A ship's guns, one for each of the mounts in her kind, in the same order. */
+export type Guns = Gun[];
 
 export type Side = 0 | 1; // 0 = port, 1 = starboard
 
-/** How fast shot leaves a gun, in metres a second. */
-export const MUZZLE_SPEED = 120;
-const FLIGHT_TIME = 1.9;
-export const GUN_RANGE = MUZZLE_SPEED * FLIGHT_TIME;
-/** Half-angle of the random scatter per shot. */
-export const GUN_SPREAD = 0.035;
+/** Seconds from one gun of a side to the next, as they go off. */
+const RIPPLE = 0.09;
 
-/** Guns for a ship new to the world: both sides loaded. */
-export function loaded(): Guns {
-  return [
-    { reload: 0, next: -1, timer: 0 },
-    { reload: 0, next: -1, timer: 0 },
-  ];
+/** The cannon's numbers, for what does not yet ask a ship's own guns: the attack order's aim and the fans drawn for the player. */
+export const MUZZLE_SPEED = GUNS.cannon.speed;
+export const GUN_RANGE = GUNS.cannon.range;
+export const GUN_SPREAD = GUNS.cannon.spread;
+
+/** Guns for a ship new to the world: all loaded. */
+export function loaded(d: GunsDef): Guns {
+  return d.mounts.map(() => ({ reload: 0, fireIn: -1 }));
 }
 
-/** Both sides loaded and nothing firing, at once: for a ship made new again. */
+/** Everything loaded and nothing about to fire, at once: for a ship made new again. */
 export function makeReady(guns: Guns): void {
-  for (const b of guns) {
-    b.reload = 0;
-    b.next = -1;
+  for (const g of guns) {
+    g.reload = 0;
+    g.fireIn = -1;
   }
 }
 
-/** Order a broadside. Returns false if that side isn't loaded. */
+/** Which side a mount is on: port if it faces to port, starboard if to starboard. Nothing for one that faces fore or aft. */
+export function sideOf(m: Mount): Side | null {
+  return m.face < 0 ? 0 : m.face > 0 ? 1 : null;
+}
+
+/** The indexes of a ship's mounts that are on a side, bow first. */
+function onSide(ship: Ship, side: Side): number[] {
+  const { mounts } = def(ship, 'guns');
+  return mounts.flatMap((m, i) => (sideOf(m) === side ? [i] : [])).sort((a, b) => mounts[b].x - mounts[a].x);
+}
+
+/** How ready a side is to fire, 0 to 1: the average of its guns, each as far loaded as it is. */
+export function sideLoaded(ship: Ship, side: Side): number {
+  const mine = onSide(ship, side);
+  if (!mine.length) return 0;
+  const { mounts } = def(ship, 'guns');
+  let total = 0;
+  for (const i of mine) total += ship.guns[i].fireIn >= 0 ? 0 : 1 - ship.guns[i].reload / GUNS[mounts[i].gun].reload;
+  return total / mine.length;
+}
+
+/** Order a side to fire: every gun on it that is loaded goes off in turn, bow first. Returns false if there was none to. */
 export function orderFire(ship: Ship, side: Side): boolean {
-  const b = ship.guns[side];
-  if (b.reload > 0 || b.next >= 0 || ship.hull.sinking > 0) return false;
-  b.next = 0;
-  b.timer = 0;
-  return true;
+  if (ship.hull.sinking > 0) return false;
+  let n = 0;
+  for (const i of onSide(ship, side)) {
+    const g = ship.guns[i];
+    if (g.reload > 0 || g.fireIn >= 0) continue;
+    g.fireIn = n++ * RIPPLE;
+  }
+  return n > 0;
 }
 
-/** Every ship's guns: a side that is loading loads, and one that is firing fires each gun as it comes due. */
+/** Every ship's guns: one that is loading loads, and one that has been ordered to fire fires when its time comes. */
 export function stepGuns(game: Game, dt: number): void {
-  for (const s of ships(game)) stepShipGuns(game, s, dt);
-}
-
-function stepShipGuns(game: Game, ship: Ship, dt: number): void {
-  const d = def(ship, 'guns');
-  for (let side = 0; side < 2; side++) {
-    const b = ship.guns[side];
-    if (b.reload > 0) b.reload = Math.max(0, b.reload - dt);
-    if (b.next < 0) continue;
-    // Guns go off one after another down the side rather than all at once.
-    b.timer -= dt;
-    while (b.next >= 0 && b.timer <= 0) {
-      fireGun(game, ship, side as Side, d.at[b.next]);
-      b.timer += 0.06 + game.rng() * 0.06;
-      if (++b.next >= d.at.length) {
-        b.next = -1;
-        b.reload = d.reload;
-      }
+  for (const s of ships(game)) {
+    const { mounts } = def(s, 'guns');
+    for (let i = 0; i < mounts.length; i++) {
+      const g = s.guns[i];
+      if (g.reload > 0) g.reload = Math.max(0, g.reload - dt);
+      if (g.fireIn < 0) continue;
+      g.fireIn -= dt;
+      if (g.fireIn > 0) continue;
+      fireGun(game, s, mounts[i]);
+      g.fireIn = -1;
+      g.reload = GUNS[mounts[i].gun].reload;
     }
   }
 }
 
-function fireGun(game: Game, ship: Ship, side: Side, at: number): void {
-  const sign = side === 0 ? -1 : 1;
-  const halfBeam = def(ship, 'hull').beam / 2;
+function fireGun(game: Game, ship: Ship, m: Mount): void {
+  const gun = GUNS[m.gun];
   const fx = Math.cos(ship.heading);
   const fy = Math.sin(ship.heading);
-  const x = ship.pos.x + fx * at - fy * sign * halfBeam;
-  const y = ship.pos.y + fy * at + fx * sign * halfBeam;
-  const dir = ship.heading + (sign * Math.PI) / 2 + (game.rng() * 2 - 1) * GUN_SPREAD;
-  const speed = MUZZLE_SPEED * (1 + (game.rng() - 0.5) * 0.08);
-  fireCannonball(game, ship, x, y, ship.motion.vx + Math.cos(dir) * speed, ship.motion.vy + Math.sin(dir) * speed, FLIGHT_TIME * (1 + (game.rng() - 0.5) * 0.1));
+  const x = ship.pos.x + fx * m.x - fy * m.y;
+  const y = ship.pos.y + fy * m.x + fx * m.y;
+  const dir = ship.heading + m.face + (game.rng() * 2 - 1) * gun.spread;
+  const speed = gun.speed * (1 + (game.rng() - 0.5) * 0.08);
+  const flight = (gun.range / gun.speed) * (1 + (game.rng() - 0.5) * 0.1);
+  fireCannonball(game, ship, x, y, ship.motion.vx + Math.cos(dir) * speed, ship.motion.vy + Math.sin(dir) * speed, flight, gun.shot as KindId);
   game.events.push({ type: 'fire', x, y, dir });
 }

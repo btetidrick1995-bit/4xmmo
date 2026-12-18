@@ -3,6 +3,7 @@ import { ownerOf } from '../game.ts';
 import type { Game } from '../game.ts';
 import { distanceToNearestShoreline } from '../islands.ts';
 import { def } from '../kinds.ts';
+import type { KindId } from '../kinds.ts';
 import { older, spent } from './flight.ts';
 import { firstObstacleBetween } from './footprint.ts';
 import { shift } from './pos.ts';
@@ -24,8 +25,8 @@ export interface Cannonball {
 }
 
 /** A gun goes off: a ball leaves this point at this speed, to fly for `life` seconds. */
-export function fireCannonball(game: Game, from: Ship, x: number, y: number, vx: number, vy: number, life: number): void {
-  create(game, 'cannonball', { pos: { x, y }, motion: { vx, vy }, flight: { age: 0, life }, cannonball: { from: from.id } });
+export function fireCannonball(game: Game, from: Ship, x: number, y: number, vx: number, vy: number, life: number, kind: KindId = 'cannonball'): void {
+  create(game, kind, { pos: { x, y }, motion: { vx, vy }, flight: { age: 0, life }, cannonball: { from: from.id } });
 }
 
 /** Every cannonball flies on, and stops at the first ship it meets, at land, at anything in its way, or when it is spent. */

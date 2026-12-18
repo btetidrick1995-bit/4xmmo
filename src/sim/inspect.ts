@@ -8,6 +8,7 @@ import { ITEMS, storageStacks, storageUsed } from './items.ts';
 import { creatures } from './components/creature.ts';
 import type { CreatureEntity, CreatureState } from './components/creature.ts';
 import { def as componentDef, kindDef } from './kinds.ts';
+import { sideOf } from './components/guns.ts';
 import { pointInHull, ships } from './components/hull.ts';
 import type { Ship } from './components/hull.ts';
 import { speed } from './components/motion.ts';
@@ -203,7 +204,7 @@ const ship: Inspectable<Ship> = {
       { t: 'bar', frac: s.health.hp / componentDef(s, 'health').max, tone: s.health.hp / componentDef(s, 'health').max < 0.35 ? 'bad' : 'good' },
       { t: 'text', left: 'Hull', right: `${Math.max(0, Math.ceil(s.health.hp))} / ${componentDef(s, 'health').max}` },
       { t: 'text', left: 'Length', right: `${componentDef(s, 'hull').length} m` },
-      { t: 'text', left: 'Guns a side', right: String(componentDef(s, 'guns').at.length) },
+      { t: 'text', left: 'Guns a side', right: String(componentDef(s, 'guns').mounts.filter((m) => sideOf(m) === 1).length) },
       { t: 'text', left: 'Hold', right: mine ? `${storageUsed(s.storage)} / ${s.storage.capacity}` : String(s.storage.capacity) },
     );
     // What you know depends on whose ship it is.

@@ -90,7 +90,7 @@ export function createShip(game: World & { nextId: number }, kind: KindId, x: nu
     storage: createStorage(d.storage!.capacity),
     hull: { aground: false, sinking: 0 },
     sails: furled(),
-    guns: loaded(),
+    guns: loaded(d.guns!),
     intent: idle(),
     // Only a ship that is someone's can be given orders.
     ...(owner === undefined ? {} : { orders: [] }),

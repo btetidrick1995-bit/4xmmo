@@ -1,4 +1,5 @@
 import type { KindDef } from '../kinds.ts';
+import { broadside } from './guns.ts';
 
 // What sails. Add a ship by adding a row.
 
@@ -10,7 +11,7 @@ export const SHIPS = {
     hull: { length: 20, beam: 6 },
     sails: { speed: 1.25, accel: 1.4, turn: 1.5, masts: [{ x: 1.5, yard: 6 }] },
     health: { max: 50 },
-    guns: { at: [3, -3], reload: 4 },
+    guns: { mounts: broadside('light-cannon', [3, -3], 6) },
     storage: { capacity: 1000 },
     patrol: { behaviour: 'flee', weight: 4, cargo: [4, 9] },
   },
@@ -29,7 +30,7 @@ export const SHIPS = {
       ],
     },
     health: { max: 100 },
-    guns: { at: [5.5, 1, -3.5, -8], reload: 6 },
+    guns: { mounts: broadside('cannon', [5.5, 1, -3.5, -8], 8) },
     storage: { capacity: 2500 },
     patrol: { behaviour: 'wander', weight: 4, cargo: [12, 24] },
   },
@@ -49,7 +50,7 @@ export const SHIPS = {
       ],
     },
     health: { max: 240 },
-    guns: { at: [14, 9.5, 5, 0.5, -4, -8.5, -13], reload: 8 },
+    guns: { mounts: broadside('heavy-cannon', [14, 9.5, 5, 0.5, -4, -8.5, -13], 12) },
     storage: { capacity: 8000 },
     patrol: { behaviour: 'steady', weight: 2, cargo: [40, 70] },
   },

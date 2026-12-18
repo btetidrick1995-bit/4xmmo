@@ -28,6 +28,7 @@ import { NATURE } from './kinds/nature.ts';
 import { DROPS } from './kinds/drops.ts';
 import { PEOPLE } from './kinds/people.ts';
 import { PROJECTILES } from './kinds/projectiles.ts';
+import { GUNS } from './kinds/guns.ts';
 import { SHIPS } from './kinds/ships.ts';
 
 // Kinds: the sorts of entity there are. A kind is data, written once and never changed while
@@ -143,7 +144,11 @@ export function checkKinds(): string[] {
     }
     if (kind.guns) {
       if (!kind.hull) say('guns need a hull');
-      if (!kind.guns.at.length || !(kind.guns.reload > 0)) say('guns need somewhere to stand, and guns.reload must be more than 0');
+      if (!kind.guns.mounts.length) say('guns need at least one mount');
+      for (const m of kind.guns.mounts) {
+        if (!(m.gun in GUNS)) say(`a mount names a gun that does not exist: ${m.gun}`);
+        if (![m.x, m.y, m.face].every(Number.isFinite)) say('every mount needs a place and a way it faces');
+      }
     }
     if (kind.patrol) {
       if (!kind.sails || !kind.health || !kind.storage) say('a ship that patrols needs sails, health and storage');
@@ -170,6 +175,10 @@ export function checkKinds(): string[] {
       if (!(settle >= 0 && settle < life)) say('stack.settle must be between 0 and stack.life');
       if (!(Number.isInteger(bundle) && bundle >= 1)) say('stack.bundle must be a whole number, 1 or more');
     }
+  }
+  for (const [id, gun] of Object.entries(GUNS)) {
+    if (!(gun.reload > 0 && gun.speed > 0 && gun.range > 0 && gun.spread >= 0)) wrong.push(`gun ${id}: reload, speed and range must be more than 0, and spread 0 or more`);
+    if (!(KINDS as Record<string, KindDef>)[gun.shot]?.cannonball) wrong.push(`gun ${id}: it fires a kind that is not a cannonball: ${gun.shot}`);
   }
   return wrong;
 }

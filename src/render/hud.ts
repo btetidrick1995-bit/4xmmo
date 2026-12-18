@@ -22,6 +22,8 @@ import type { Tone } from '../sim/inspect.ts';
 import { dockCheck, freeBerths } from '../sim/components/mooring.ts';
 import type { DockRefusal } from '../sim/components/mooring.ts';
 import { getHarbor } from '../sim/islands.ts';
+import { sideLoaded } from '../sim/components/guns.ts';
+import type { Side } from '../sim/components/guns.ts';
 import { ships } from '../sim/components/hull.ts';
 import type { Ship } from '../sim/components/hull.ts';
 import { speed } from '../sim/components/motion.ts';
@@ -747,10 +749,9 @@ function drawPanel(ctx: CanvasRenderingContext2D, x: number, y: number, ship: Sh
   ctx.fillText('GUNS', px, y + 138);
   const gw = (rw - 8) / 2;
   for (let side = 0; side < 2; side++) {
-    const b = ship.guns[side];
     const gx = px + side * (gw + 8);
-    const ready = b.reload === 0 && b.next < 0;
-    const loaded = b.next >= 0 ? 0 : 1 - b.reload / def(ship, 'guns').reload;
+    const loaded = sideLoaded(ship, side as Side);
+    const ready = loaded === 1;
     ctx.fillStyle = 'rgba(255, 255, 255, 0.12)';
     ctx.fillRect(gx, y + 144, gw, 8);
     ctx.fillStyle = ready ? '#8fe38a' : WARN;

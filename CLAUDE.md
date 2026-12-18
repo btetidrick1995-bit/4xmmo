@@ -38,7 +38,7 @@ src/sim/        the rules of the world; shared by client and server; no DOM, no 
   game.ts       the world, the players, and the tick as one ordered list
   entities.ts   Entity, create(), remove(), each()
   kinds.ts      KindDef, KINDS and the start-up check
-  kinds/        one file per family of kind: ships, people, creatures, buildings, nature, projectiles, drops, weapons
+  kinds/        one file per family of kind: ships, people, creatures, buildings, nature, projectiles, drops, weapons, guns
   islands.ts    the land: generated islands, pieces made by hand, and the shoreline questions
   shapes.ts     the shapes land and footprints are made of
   chunks.ts     putting trees and rocks into the world, a square of it at a time

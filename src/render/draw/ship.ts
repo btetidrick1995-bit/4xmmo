@@ -1,5 +1,6 @@
 import { helmPosition } from '../../sim/components/place.ts';
-import { GUN_RANGE, GUN_SPREAD } from '../../sim/components/guns.ts';
+import { GUN_RANGE, GUN_SPREAD, sideLoaded, sideOf } from '../../sim/components/guns.ts';
+import type { Side } from '../../sim/components/guns.ts';
 import { SINK_TIME } from '../../sim/components/hull.ts';
 import { TAU } from '../../sim/math.ts';
 import type { Ship } from '../../sim/components/hull.ts';
@@ -172,18 +173,20 @@ export function drawFiringArcs(f: Frame, ship: Ship): void {
   const { ctx } = f;
   if (ship.hull.sinking > 0) return;
   const fan = Math.tan(GUN_SPREAD) * GUN_RANGE;
-  const bow = def(ship, 'guns').at[0];
-  const stern = def(ship, 'guns').at[def(ship, 'guns').at.length - 1];
-  const halfBeam = def(ship, 'hull').beam / 2;
+  const { mounts } = def(ship, 'guns');
   ctx.save();
   ctx.translate(ship.pos.x, ship.pos.y);
   ctx.rotate(ship.heading);
   for (let side = 0; side < 2; side++) {
-    const b = ship.guns[side];
-    if (b.reload > 0 || b.next >= 0) continue;
+    // A fan for a side that is loaded all along, from its foremost gun to its aftmost.
+    if (sideLoaded(ship, side as Side) < 1) continue;
+    const mine = mounts.filter((m) => sideOf(m) === side);
+    if (!mine.length) continue;
+    const bow = Math.max(...mine.map((m) => m.x));
+    const stern = Math.min(...mine.map((m) => m.x));
     const s = side === 0 ? -1 : 1;
-    const near = s * halfBeam;
-    const far = s * (halfBeam + GUN_RANGE);
+    const near = s * Math.max(...mine.map((m) => Math.abs(m.y)));
+    const far = near + s * GUN_RANGE;
     ctx.beginPath();
     ctx.moveTo(bow, near);
     ctx.lineTo(bow + fan, far);

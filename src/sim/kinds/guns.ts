@@ -1,0 +1,43 @@
+import type { Mount } from '../components/guns.ts';
+
+// Guns: what a ship's gun is. A gun is a row here, and a ship's guns name the row each stands
+// on: how long it takes to load, how fast and how far it throws what it fires, how wide it
+// strays, and which kind of shot it fires. Where a gun stands on the ship is for the ship's row.
+
+export interface GunDef {
+  /** Seconds to load it again after it has fired. */
+  reload: number;
+  /** How fast shot leaves it, in metres a second. */
+  speed: number;
+  /** How far shot flies before it comes down, in metres. */
+  range: number;
+  /** Half-angle of the random scatter of each shot, in radians. */
+  spread: number;
+  /** The id of the kind of shot it fires: a kind that has a `cannonball`. `checkKinds` sees that it is one. */
+  shot: string;
+}
+
+/** A gun's flight in seconds, which is its range at its speed. */
+const FLIGHT = 1.9;
+const SPEED = 120;
+
+/** Every gun there is. The three cannon are the same but for how long they take to load. */
+export const GUNS = {
+  'light-cannon': { reload: 4, speed: SPEED, range: SPEED * FLIGHT, spread: 0.035, shot: 'cannonball' },
+  cannon: { reload: 6, speed: SPEED, range: SPEED * FLIGHT, spread: 0.035, shot: 'cannonball' },
+  'heavy-cannon': { reload: 8, speed: SPEED, range: SPEED * FLIGHT, spread: 0.035, shot: 'cannonball' },
+} satisfies Record<string, GunDef>;
+
+export type GunId = keyof typeof GUNS;
+
+/**
+ * A broadside: one gun at each place along the ship, on the rail of each side and firing
+ * straight out. `at` is how far forward of midships each stands, and `beam` is how wide the
+ * ship is where they stand.
+ */
+export function broadside(gun: GunId, at: number[], beam: number): Mount[] {
+  return at.flatMap((x) => [
+    { x, y: -beam / 2, face: -Math.PI / 2, gun },
+    { x, y: beam / 2, face: Math.PI / 2, gun },
+  ]);
+}

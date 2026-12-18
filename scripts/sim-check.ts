@@ -29,7 +29,7 @@ import type { Game, PlayerInput } from '../src/sim/game.ts';
 import { pierClosest } from '../src/sim/islands.ts';
 import { between, decode, encode } from '../src/net/wire.ts';
 import { BUILD_REACH, WORK_TIME, cancelJob, checkPlacement, demolishBlock, jobProgress, markDemolish, markUpgrade, placeGhost as place, upgradeBlock } from '../src/sim/components/building.ts';
-import { GUN_RANGE, orderFire } from '../src/sim/components/guns.ts';
+import { GUN_RANGE, orderFire, sideLoaded } from '../src/sim/components/guns.ts';
 import { collideShip, hullMetBetween, hullShape, pointInHull, SINK_TIME } from '../src/sim/components/hull.ts';
 import type { Ship } from '../src/sim/components/hull.ts';
 import { drive, speed } from '../src/sim/components/motion.ts';
@@ -245,7 +245,7 @@ function gunnery(dist: number, side: 0 | 1) {
 
 const stbd = gunnery(100, 1);
 check('starboard broadside hits a ship abeam', stbd.fired && stbd.hulk.health.hp < def(stbd.hulk, 'health').max, `target hp ${stbd.hulk.health.hp}/${def(stbd.hulk, 'health').max}`);
-check('cannot fire again while firing/reloading', !stbd.again && stbd.g.player.guns[1].reload > 0, `reload ${stbd.g.player.guns[1].reload.toFixed(1)} s`);
+check('cannot fire again while firing/reloading', !stbd.again && stbd.g.player.guns.some((gun) => gun.reload > 0), `reload ${Math.max(...stbd.g.player.guns.map((gun) => gun.reload)).toFixed(1)} s`);
 const impacts = (g: Game, surface: string) => g.events.filter((e) => e.type === 'impact' && e.surface === surface) as Extract<Game['events'][number], { type: 'impact' }>[];
 check('a ball that strikes a hull says so, with her id and the way it was going', impacts(stbd.g, 'hull').some((e) => e.ship === stbd.hulk.id && e.shot === 'cannonball' && Math.abs(Math.cos(e.dir)) > 0.9), `${impacts(stbd.g, 'hull').length} hull impacts, on ship ${impacts(stbd.g, 'hull')[0]?.ship}`);
 const port = gunnery(100, 0);
@@ -330,6 +330,29 @@ check('out of range falls short', far.hulk.health.hp === def(far.hulk, 'health')
   };
   const h = (['sloop', 'brig', 'galleon'] as const).map(hits);
   check('broadside weight scales with class', h[0] === 2 && h[1] === 4 && h[2] === 7, `hits at 60 m: sloop ${h[0]}, brig ${h[1]}, galleon ${h[2]}`);
+}
+
+// Each gun loads on its own, at its own gun's rate.
+{
+  const fire = (kind: KindId, side: 0 | 1) => {
+    const g = soloGame(1, SPAWN);
+    const ship = shipAt(g, SPAWN.x, SPAWN.y, kind, 0);
+    g.ships = [ship];
+    g.player = ship;
+    ship.sails.notch = 0;
+    orderFire(ship, side);
+    for (let i = 0; i < 1 / STEP; i++) tick(g, { turn: 0 }, STEP);
+    return ship;
+  };
+  const brig = fire('brig', 1);
+  const mounts = def(brig, 'guns').mounts;
+  check('a brig has four guns a side', mounts.length === 8 && mounts.filter((m) => m.face > 0).length === 4, `${mounts.length} mounts`);
+  check('firing one side loads that side only', mounts.every((m, i) => (m.face > 0 ? brig.guns[i].reload > 0 : brig.guns[i].reload === 0)), brig.guns.map((gun) => gun.reload.toFixed(1)).join(' '));
+  check('a side that has fired is less loaded than one that has not', sideLoaded(brig, 1) < 0.9 && sideLoaded(brig, 0) === 1, `starboard ${sideLoaded(brig, 1).toFixed(2)}, port ${sideLoaded(brig, 0).toFixed(2)}`);
+  const sloop = fire('sloop', 1);
+  const galleon = fire('galleon', 1);
+  const longest = (ship: Ship) => Math.max(...ship.guns.map((gun) => gun.reload));
+  check('a gun loads at the rate of its own kind', Math.abs(longest(sloop) - 3.6) < 0.5 && Math.abs(longest(brig) - 5.5) < 0.5 && Math.abs(longest(galleon) - 7.4) < 0.7, `longest left after a second: sloop ${longest(sloop).toFixed(1)}, brig ${longest(brig).toFixed(1)}, galleon ${longest(galleon).toFixed(1)}`);
 }
 
 // Let the AI patrol for 10 minutes: every class should keep moving and stay in touch.
