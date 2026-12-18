@@ -1,0 +1,1076 @@
+<!doctype html>
+<meta charset="utf-8" />
+<style>
+  html, body { margin: 0; background: #1c5878; }
+  canvas { display: block; }
+</style>
+<canvas id="c"></canvas>
+<script>
+// A throwaway page: today's brig beside four hand-made vector drawings, at the zoom used on deck
+// and the zoom used when sailing. Nothing here is part of the game.
+const W = 1500, H = 860, DPR = 2;
+const cv = document.getElementById('c');
+cv.width = W * DPR; cv.height = H * DPR; cv.style.width = W + 'px'; cv.style.height = H + 'px';
+const c = cv.getContext('2d');
+const TAU = Math.PI * 2;
+
+// ---------- shared helpers ----------
+let seed = 7;
+const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+
+function spline(p, pts, a, b) {
+  for (let i = 0; i < pts.length - 1; i++) {
+    const p0 = i ? pts[i - 1] : a, p1 = pts[i], p2 = pts[i + 1], p3 = i + 2 < pts.length ? pts[i + 2] : b;
+    p.bezierCurveTo(p1[0] + (p2[0] - p0[0]) / 6, p1[1] + (p2[1] - p0[1]) / 6, p2[0] - (p3[0] - p1[0]) / 6, p2[1] - (p3[1] - p1[1]) / 6, p2[0], p2[1]);
+  }
+}
+/** A hull from stations [x forward, half breadth], bow first. A last station with breadth is a flat transom. */
+function hull(st, sharp, roundStern) {
+  const p = new Path2D();
+  const n = st.length;
+  const m = st.slice().reverse().map(([x, w]) => [x, -w]);
+  const tip = st[0];
+  p.moveTo(tip[0], tip[1]);
+  spline(p, st, sharp ? tip : [st[1][0], -st[1][1]], roundStern ? [st[n - 2][0], -st[n - 2][1]] : st[n - 1]);
+  p.lineTo(m[0][0], m[0][1]);
+  spline(p, m, roundStern ? [st[n - 2][0], st[n - 2][1]] : m[0], sharp ? tip : [st[1][0], st[1][1]]);
+  p.closePath();
+  return p;
+}
+const scaleSt = (st, fx, fw, dx = 0) => st.map(([x, w]) => [x * fx + dx, w * fw]);
+const mixSt = (a, b, t) => a.map(([x, w], i) => [x + (b[i][0] - x) * t, w + (b[i][1] - w) * t]);
+function widthAt(st, x) {
+  for (let i = 0; i < st.length - 1; i++) {
+    const [x0, w0] = st[i], [x1, w1] = st[i + 1];
+    if (x <= x0 && x >= x1) return w0 + ((w1 - w0) * (x0 - x)) / (x0 - x1 || 1);
+  }
+  return 0;
+}
+function shadow(path, dx = 1.6, dy = 2) {
+  c.save(); c.translate(dx, dy); c.fillStyle = 'rgba(0, 20, 35, 0.28)'; c.fill(path); c.restore();
+}
+function hullFill(path, hb, dark, mid) {
+  const g = c.createLinearGradient(0, -hb, 0, hb);
+  g.addColorStop(0, dark); g.addColorStop(0.5, mid); g.addColorStop(1, dark);
+  c.fillStyle = g; c.fill(path);
+  c.strokeStyle = '#1c120a'; c.lineWidth = 0.28; c.stroke(path);
+}
+function stripe(st, sharp, colour, width) {
+  c.strokeStyle = colour; c.lineWidth = width; c.stroke(hull(st, sharp));
+}
+/** A planked deck inside a path. */
+function planks(path, x0, x1, hb, base, line = 'rgba(84, 54, 26, 0.38)') {
+  c.save(); c.clip(path);
+  c.fillStyle = base; c.fillRect(x1, -hb, x0 - x1, hb * 2);
+  const step = 0.34;
+  for (let y = -hb; y < hb; y += step) {
+    c.fillStyle = `rgba(60, 35, 10, ${rnd() * 0.07})`;
+    c.fillRect(x1, y, x0 - x1, step);
+  }
+  c.strokeStyle = line; c.lineWidth = 0.05; c.beginPath();
+  for (let y = -hb; y < hb; y += step) {
+    c.moveTo(x1, y); c.lineTo(x0, y);
+    for (let k = 0; k < (x0 - x1) / 5; k++) { const bx = x1 + rnd() * (x0 - x1); c.moveTo(bx, y); c.lineTo(bx, y + step); }
+  }
+  c.stroke();
+  // The rail throws a little shade on the deck beside it.
+  c.strokeStyle = 'rgba(40, 22, 8, 0.28)'; c.lineWidth = 0.7; c.stroke(path);
+  c.restore();
+  c.strokeStyle = '#2a1a0e'; c.lineWidth = 0.16; c.stroke(path);
+}
+/** A step up to a higher deck at x, across the deck, with its shade falling on the lower side (toward `low`, +1 forward or -1 aft). */
+function step(path, x, hb, low) {
+  c.save(); c.clip(path);
+  c.fillStyle = 'rgba(30, 16, 6, 0.3)'; c.fillRect(low > 0 ? x : x - 0.7, -hb, 0.7, hb * 2);
+  c.strokeStyle = '#3a2413'; c.lineWidth = 0.22; c.beginPath(); c.moveTo(x, -hb); c.lineTo(x, hb); c.stroke();
+  c.restore();
+}
+function ladder(x, y, low) {
+  c.fillStyle = '#7d5a36'; c.fillRect(low > 0 ? x : x - 1.1, y - 0.45, 1.1, 0.9);
+  c.strokeStyle = '#3a2413'; c.lineWidth = 0.06; c.beginPath();
+  for (let i = 1; i < 4; i++) { const xx = (low > 0 ? x : x - 1.1) + i * 0.275; c.moveTo(xx, y - 0.45); c.lineTo(xx, y + 0.45); }
+  c.stroke();
+}
+function gun(x, side, rail, big = 1) {
+  c.save(); c.translate(x, side * rail); c.scale(big, side * big);
+  c.fillStyle = 'rgba(20, 10, 4, 0.25)'; c.fillRect(-0.5, -1.55, 1.1, 1.35);
+  c.fillStyle = '#7a2e22'; c.fillRect(-0.48, -1.6, 0.96, 1.25);
+  c.fillStyle = '#3c1711'; c.fillRect(-0.58, -1.45, 0.14, 0.34); c.fillRect(0.44, -1.45, 0.14, 0.34); c.fillRect(-0.58, -0.85, 0.14, 0.34); c.fillRect(0.44, -0.85, 0.14, 0.34);
+  c.fillStyle = '#1b1c20'; c.fillRect(-0.2, -1.75, 0.4, 2.15);
+  c.fillStyle = '#2f3138'; c.fillRect(-0.24, 0.22, 0.48, 0.16); c.fillRect(-0.24, -1.2, 0.48, 0.12);
+  c.beginPath(); c.arc(0, -1.78, 0.16, 0, TAU); c.fill();
+  c.restore();
+}
+function hatch(x0, x1, w, cover) {
+  c.fillStyle = 'rgba(20, 10, 4, 0.25)'; c.fillRect(x1 + 0.12, -w / 2 + 0.15, x0 - x1, w);
+  c.fillStyle = cover ?? '#3b2a1b'; c.fillRect(x1, -w / 2, x0 - x1, w);
+  c.strokeStyle = cover ? 'rgba(60, 50, 35, 0.6)' : '#9a744a'; c.lineWidth = cover ? 0.08 : 0.06; c.beginPath();
+  const n = cover ? 0.9 : 0.3;
+  for (let x = x1 + n; x < x0 - 0.01; x += n) { c.moveTo(x, -w / 2); c.lineTo(x, w / 2); }
+  if (!cover) for (let y = -w / 2 + n; y < w / 2 - 0.01; y += n) { c.moveTo(x1, y); c.lineTo(x0, y); }
+  c.stroke();
+  c.strokeStyle = '#4a2f1b'; c.lineWidth = 0.2; c.strokeRect(x1, -w / 2, x0 - x1, w);
+}
+function capstan(x, y, r = 0.75) {
+  c.fillStyle = 'rgba(20, 10, 4, 0.25)'; c.beginPath(); c.arc(x + 0.12, y + 0.15, r, 0, TAU); c.fill();
+  c.strokeStyle = '#5a3b20'; c.lineWidth = 0.14; c.beginPath();
+  for (let i = 0; i < 6; i++) { const a = (i * TAU) / 6; c.moveTo(x, y); c.lineTo(x + Math.cos(a) * r * 1.9, y + Math.sin(a) * r * 1.9); }
+  c.stroke();
+  c.fillStyle = '#6e4a29'; c.beginPath(); c.arc(x, y, r, 0, TAU); c.fill();
+  c.fillStyle = '#8f6639'; c.beginPath(); c.arc(x, y, r * 0.55, 0, TAU); c.fill();
+}
+function wheel(x) {
+  c.fillStyle = '#4a2f1b'; c.fillRect(x - 0.5, -0.22, 0.34, 0.44);
+  c.strokeStyle = '#3a2413'; c.lineWidth = 0.13; c.beginPath(); c.moveTo(x, -1.0); c.lineTo(x, 1.0); c.stroke();
+  c.strokeStyle = '#8f6639'; c.lineWidth = 0.1; c.beginPath(); c.moveTo(x, -0.72); c.lineTo(x, 0.72); c.stroke();
+  c.fillStyle = '#b98f5e'; for (const y of [-0.95, -0.48, 0, 0.48, 0.95]) c.fillRect(x - 0.09, y - 0.07, 0.18, 0.14);
+}
+function boat(x0, x1, y, b) {
+  const st = [[x0, 0], [x0 - (x0 - x1) * 0.2, b * 0.38], [x0 - (x0 - x1) * 0.5, b / 2], [x1 + 0.3, b * 0.42], [x1, b * 0.34]];
+  c.save(); c.translate(0, y);
+  shadow(hull(st, true), 0.2, 0.25);
+  c.fillStyle = '#e8dcc0'; c.fill(hull(st, true));
+  c.fillStyle = '#9a744a'; c.fill(hull(scaleSt(st, 0.9, 0.72, (x0 + x1) * 0.05), true));
+  c.strokeStyle = '#e8dcc0'; c.lineWidth = 0.16; c.beginPath();
+  for (let i = 1; i < 4; i++) { const x = x1 + ((x0 - x1) * i) / 4.4; c.moveTo(x, -b * 0.36); c.lineTo(x, b * 0.36); }
+  c.stroke();
+  c.strokeStyle = '#3a2413'; c.lineWidth = 0.08; c.stroke(hull(st, true));
+  c.restore();
+}
+function lantern(x, y) {
+  c.fillStyle = 'rgba(255, 214, 120, 0.25)'; c.beginPath(); c.arc(x, y, 0.8, 0, TAU); c.fill();
+  c.fillStyle = '#d1a340'; c.beginPath(); c.arc(x, y, 0.34, 0, TAU); c.fill();
+  c.fillStyle = '#fff1c2'; c.beginPath(); c.arc(x, y, 0.17, 0, TAU); c.fill();
+}
+function anchor(x, y, side) {
+  c.save(); c.translate(x, y); c.scale(1, side);
+  c.strokeStyle = '#1b1c20'; c.lineWidth = 0.16; c.lineCap = 'round'; c.beginPath();
+  c.moveTo(0.9, 0); c.lineTo(-0.9, 0); c.moveTo(0.7, -0.45); c.lineTo(0.7, 0.45);
+  c.moveTo(-0.55, -0.6); c.quadraticCurveTo(-1.15, 0, -0.55, 0.6); c.stroke();
+  c.restore();
+}
+function shrouds(x, st, n = 4) {
+  for (const side of [-1, 1]) {
+    c.strokeStyle = 'rgba(30, 20, 12, 0.5)'; c.lineWidth = 0.07; c.beginPath();
+    for (let k = 0; k < n; k++) { const xx = x - 0.5 - k * 0.62; c.moveTo(x, 0); c.lineTo(xx, side * (widthAt(st, xx) + 0.25)); }
+    c.stroke();
+    c.fillStyle = '#2a1a0e'; c.fillRect(x - 0.55 - n * 0.62, side * (widthAt(st, x - 1) + 0.12) - 0.14, n * 0.62 + 0.3, 0.28);
+  }
+}
+function spar(x0, y0, x1, y1, w = 0.5, colour = '#5a3b20') {
+  c.lineCap = 'round'; c.strokeStyle = '#2a1a0e'; c.lineWidth = w + 0.16; c.beginPath(); c.moveTo(x0, y0); c.lineTo(x1, y1); c.stroke();
+  c.strokeStyle = colour; c.lineWidth = w; c.beginPath(); c.moveTo(x0, y0); c.lineTo(x1, y1); c.stroke();
+}
+let SAIL = '#f4ecd8', SAIL_SHADE = '#d6c9a8', SAIL_LINE = 'rgba(120, 100, 70, 0.55)';
+function canvas(sail, shade, line) { SAIL = sail ?? '#f4ecd8'; SAIL_SHADE = shade ?? '#d6c9a8'; SAIL_LINE = line ?? 'rgba(120, 100, 70, 0.55)'; }
+function sailFill(path, x0, x1) {
+  const g = c.createLinearGradient(x0, 0, x1, 0);
+  g.addColorStop(0, SAIL_SHADE); g.addColorStop(1, SAIL);
+  c.fillStyle = g; c.fill(path); c.strokeStyle = SAIL_LINE; c.lineWidth = 0.12; c.stroke(path);
+}
+/** A square sail from above: a crescent bellying forward of its yard, with the seams of its cloths. */
+function crescent(half, belly) {
+  const p = new Path2D();
+  p.moveTo(0, -half); p.quadraticCurveTo(belly * 2, 0, 0, half); p.quadraticCurveTo(belly * 0.45, 0, 0, -half); p.closePath();
+  return p;
+}
+function squareMast(x, yard, set, tiers = 2, top = true) {
+  c.save(); c.translate(x, 0);
+  // What the sails shade.
+  if (BARE) set = 0.03;
+  if (!BARE) { c.save(); c.translate(-1.2, 1.5); c.fillStyle = 'rgba(15, 10, 5, 0.2)'; c.fill(crescent(yard * 0.94, set * 4)); c.restore(); }
+  for (let t = 0; t < tiers; t++) {
+    const half = yard * (0.94 - t * 0.27), belly = set * (4 - t * 0.7);
+    const p = crescent(half, belly);
+    sailFill(p, 0, belly * 1.1);
+    c.save(); c.clip(p); c.strokeStyle = 'rgba(120, 100, 70, 0.28)'; c.lineWidth = 0.06; c.beginPath();
+    for (let y = -half + 0.9; y < half; y += 0.9) { c.moveTo(-1, y); c.lineTo(belly * 2, y); }
+    c.stroke(); c.restore();
+    spar(0, -yard * (1 - t * 0.27), 0, yard * (1 - t * 0.27), 0.46 - t * 0.1);
+  }
+  if (top) { c.fillStyle = '#6e4a29'; c.strokeStyle = '#2a1a0e'; c.lineWidth = 0.1; c.beginPath(); c.rect(-0.9, -1.15, 1.6, 2.3); c.fill(); c.stroke(); }
+  c.fillStyle = '#2e1c0f'; c.beginPath(); c.arc(0, 0, 0.62, 0, TAU); c.fill();
+  c.fillStyle = '#7d5a36'; c.beginPath(); c.arc(0, 0, 0.36, 0, TAU); c.fill();
+  c.restore();
+}
+/** A sail set along the ship, seen edge on: a sliver between two points, bellied to one side. */
+const BARE = location.search.includes('bare');
+function sliver(ax, ay, bx, by, bulge) {
+  if (BARE) return;
+  const mx = (ax + bx) / 2, my = (ay + by) / 2, dx = bx - ax, dy = by - ay, d = Math.hypot(dx, dy) || 1;
+  const nx = -dy / d, ny = dx / d;
+  const p = new Path2D();
+  p.moveTo(ax, ay); p.quadraticCurveTo(mx + nx * bulge * 2, my + ny * bulge * 2, bx, by); p.quadraticCurveTo(mx + nx * bulge * 0.3, my + ny * bulge * 0.3, ax, ay); p.closePath();
+  c.save(); c.translate(-0.8, 1.0); c.fillStyle = 'rgba(15, 10, 5, 0.18)'; c.fill(p); c.restore();
+  const g = c.createLinearGradient(mx, my, mx + nx * bulge * 1.4, my + ny * bulge * 1.4);
+  g.addColorStop(0, SAIL_SHADE); g.addColorStop(1, SAIL);
+  c.fillStyle = g; c.fill(p); c.strokeStyle = SAIL_LINE; c.lineWidth = 0.1; c.stroke(p);
+}
+/** A gaff sail: a boom swung out from the mast, and the sail bellying off it. */
+function gaff(x, len, swing, bulge = 1.1) {
+  const bx = x - Math.cos(swing) * len, by = Math.sin(swing) * len;
+  sliver(x, 0, bx, by, -bulge);
+  spar(x, 0, bx, by, 0.36);
+}
+/** A lateen: one long yard slung across the mast at a slant, and its sail. */
+function lateen(x, len, slant, bulge = 1.3) {
+  const fx = x + Math.cos(slant) * len * 0.4, fy = -Math.sin(slant) * len * 0.4;
+  const ax = x - Math.cos(slant) * len * 0.6, ay = Math.sin(slant) * len * 0.6;
+  sliver(fx, fy, ax, ay, -bulge);
+  spar(fx, fy, ax, ay, 0.34);
+  c.fillStyle = '#2e1c0f'; c.beginPath(); c.arc(x, 0, 0.5, 0, TAU); c.fill();
+  c.fillStyle = '#7d5a36'; c.beginPath(); c.arc(x, 0, 0.28, 0, TAU); c.fill();
+}
+function mastHead(x, r = 0.55) {
+  c.fillStyle = '#2e1c0f'; c.beginPath(); c.arc(x, 0, r, 0, TAU); c.fill();
+  c.fillStyle = '#7d5a36'; c.beginPath(); c.arc(x, 0, r * 0.58, 0, TAU); c.fill();
+}
+function pennant(x, colour = '#2f6fd6', len = 6) {
+  if (BARE) return;
+  c.save(); c.translate(x, 0); c.rotate(Math.PI + 0.12);
+  c.strokeStyle = colour; c.lineWidth = 0.34; c.lineCap = 'round'; c.beginPath(); c.moveTo(0, 0);
+  for (let i = 1; i <= 7; i++) c.lineTo((i * len) / 7, Math.sin(i * 1.1) * 0.045 * i);
+  c.stroke(); c.restore();
+}
+function rudder(x) { spar(x, 0, x - 1.6, 0, 0.4, '#3a2413'); }
+
+// ---------- the drawings ----------
+
+/** Sloop, 20 m: black and slim, one tall mast, a great gaff mainsail and two headsails. */
+function sloop() {
+  const H = [[10, 0], [8, 1.35], [5.5, 2.4], [2, 2.98], [-2, 2.95], [-6, 2.5], [-9, 1.9], [-10, 1.6]];
+  const D = scaleSt(H, 0.93, 0.8, -0.1);
+  const hp = hull(H, true), dp = hull(D, true);
+  shadow(hp);
+  rudder(-10);
+  spar(8.2, 0, 17.5, 0, 0.42);
+  hullFill(hp, 3, '#17130f', '#2d2620');
+  stripe(scaleSt(H, 0.985, 0.92), true, '#e9dfc6', 0.22);
+  planks(dp, 9.4, -9.6, 2.5, '#d2b184');
+  anchor(7.4, -0.95, -1);
+  hatch(-0.6, -2.6, 1.5);
+  // A low cabin top with a skylight, and the tiller.
+  c.fillStyle = 'rgba(20,10,4,.25)'; c.fillRect(-6.55, -0.85, 2.6, 1.9);
+  c.fillStyle = '#8a5f37'; c.fillRect(-6.7, -1, 2.6, 1.9); c.strokeStyle = '#3a2413'; c.lineWidth = 0.12; c.strokeRect(-6.7, -1, 2.6, 1.9);
+  c.fillStyle = '#9fc4cf'; c.fillRect(-6.1, -0.45, 1.4, 0.36); c.fillRect(-6.1, 0.1, 1.4, 0.36);
+  spar(-9.4, 0, -7.3, 0.25, 0.2, '#b98f5e');
+  for (const x of [3, -3]) for (const s of [-1, 1]) gun(x, s, widthAt(D, x), 0.82);
+  shrouds(2.5, D, 3);
+  sliver(17.2, 0, 3.0, 0.2, 1.0);
+  sliver(12.4, 0, 2.9, 0.3, 0.8);
+  gaff(2.5, 13.4, 0.2, 1.4);
+  squareMast(2.5, 3.6, 0.55, 1, false);
+  pennant(2.5);
+}
+
+/** Brig, 28 m: a black hull with an ochre band, two square-rigged masts, a boat on skids amidships. */
+function brig() {
+  const H = [[14, 0], [12.7, 1.95], [10.5, 3.1], [7, 3.8], [2, 4], [-5, 3.95], [-10, 3.6], [-13, 3.0], [-14, 2.75]];
+  const D = scaleSt(H, 0.94, 0.8, -0.15);
+  const hp = hull(H, false), dp = hull(D, false);
+  shadow(hp);
+  rudder(-14);
+  spar(11.5, 0, 21.5, 0, 0.5);
+  hullFill(hp, 4, '#16120e', '#2a241e');
+  stripe(scaleSt(H, 0.99, 0.925), false, '#c9983a', 0.3);
+  planks(dp, 13.2, -13.5, 3.4, '#cfae80');
+  // Quarterdeck, a step up from the waist.
+  c.save(); c.beginPath(); c.rect(-14, -4, 8, 8); c.clip(); planks(dp, -6, -13.5, 3.4, '#d9ba8c'); c.restore();
+  step(dp, -6, 4, 1); ladder(-6, -2.1, 1); ladder(-6, 2.1, 1);
+  anchor(10.6, -1.6, -1); anchor(10.6, 1.6, 1);
+  hatch(11.1, 9.6, 1.5);
+  capstan(8.6, 0, 0.62);
+  boat(4.3, -0.6, 0, 1.9);
+  hatch(-1.3, -3.1, 2.2);
+  wheel(-8.4);
+  c.fillStyle = '#8a5f37'; c.fillRect(-7.5, -0.3, 0.55, 0.6);
+  // Skylight to the cabin.
+  c.fillStyle = '#8a5f37'; c.fillRect(-11.9, -0.9, 1.8, 1.8); c.fillStyle = '#9fc4cf'; c.fillRect(-11.6, -0.6, 1.2, 0.5); c.fillRect(-11.6, 0.1, 1.2, 0.5);
+  for (const x of [5.5, 1, -3.5, -8]) for (const s of [-1, 1]) gun(x, s, widthAt(D, x));
+  lantern(-13.6, 0);
+  shrouds(6.5, D); shrouds(-4.5, D);
+  sliver(21.2, 0, 7.0, 0.2, 1.1); sliver(16.5, 0, 6.9, 0.3, 0.9);
+  gaff(-4.5, 10.5, 0.16, 1.1);
+  squareMast(6.5, 6.8, 0.7);
+  squareMast(-4.5, 8, 0.7);
+  pennant(-4.5);
+}
+
+/** Fluyt, 32 m: a tarred pear of a hull swelling far out past a narrow deck, great covered hatches, almost no guns. */
+function fluyt() {
+  const H = [[16, 0], [15.1, 2.6], [12.5, 4.3], [8, 5], [2, 5], [-5, 4.7], [-10, 3.9], [-14, 2.6], [-16, 1.7]];
+  const D = [[14.4, 0], [13.4, 1.9], [11, 2.95], [7, 3.35], [1, 3.25], [-5, 2.75], [-10, 1.95], [-14, 1.3], [-15.5, 1.1]];
+  const hp = hull(H, false), dp = hull(D, false);
+  shadow(hp);
+  rudder(-16);
+  spar(13, 0, 23, 0, 0.5);
+  spar(19.5, -3.4, 19.5, 3.4, 0.3);
+  sliver(19.5, -3.2, 19.5, 3.2, -0.5);
+  hullFill(hp, 5, '#2c1c0f', '#5d4126');
+  // The strakes of her swelling sides, seen from above.
+  for (const t of [0.22, 0.44, 0.66]) { c.strokeStyle = 'rgba(20, 10, 4, 0.5)'; c.lineWidth = 0.09; c.stroke(hull(mixSt(H, D, t), false)); }
+  stripe(mixSt(H, D, 0.84), false, '#55704c', 0.42);
+  stripe(mixSt(H, D, 0.98), false, '#c9983a', 0.16);
+  planks(dp, 14.4, -15.5, 3.4, '#c4a06e');
+  // A short forecastle and a narrow poop.
+  c.save(); c.beginPath(); c.rect(11, -4, 4, 8); c.clip(); planks(dp, 14.4, 11, 3.4, '#d0ad7c'); c.restore(); step(dp, 11, 4, -1);
+  c.save(); c.beginPath(); c.rect(-16, -4, 5, 8); c.clip(); planks(dp, -11, -15.5, 3.4, '#d0ad7c'); c.restore(); step(dp, -11, 4, 1); ladder(-11, 0, 1);
+  // A windlass across the bow.
+  c.fillStyle = '#3a2413'; c.fillRect(12.3, -1.7, 0.3, 0.5); c.fillRect(12.3, 1.2, 0.3, 0.5); spar(12.45, -1.5, 12.45, 1.5, 0.5, '#7d5a36');
+  hatch(8.2, 3.4, 3.6, '#a99f84');
+  hatch(-1.6, -7.4, 3.3, '#a99f84');
+  capstan(-8.9, 0, 0.6);
+  // The helmsman's hutch.
+  c.fillStyle = '#8a5f37'; c.fillRect(-13.4, -0.7, 1.6, 1.4); c.strokeStyle = '#3a2413'; c.lineWidth = 0.1; c.strokeRect(-13.4, -0.7, 1.6, 1.4);
+  for (const s of [-1, 1]) { gun(5.8, s, widthAt(D, 5.8), 0.8); gun(-8.2, s, widthAt(D, -8.2), 0.8); }
+  lantern(-15.9, 0);
+  shrouds(10, D, 3); shrouds(1, D); shrouds(-10.5, D, 2);
+  squareMast(10, 5.6, 0.7);
+  squareMast(1, 7.2, 0.7);
+  lateen(-10.5, 9, 0.3);
+  pennant(1);
+}
+
+/** Galleon, 42 m: a beak at the bow, a low waist between a forecastle and a sterncastle that climbs in three steps, red and gold. */
+function galleon() {
+  const H = [[21, 0], [19.6, 2.8], [16, 4.9], [10, 5.9], [2, 6], [-6, 5.7], [-13, 4.9], [-18, 4.0], [-21, 3.4]];
+  const D = scaleSt(H, 0.95, 0.82, -0.2);
+  const hp = hull(H, false), dp = hull(D, false);
+  shadow(hp);
+  // Stern gallery, proud of the transom.
+  c.fillStyle = '#3a2413'; c.beginPath(); c.moveTo(-20.8, -3.3); c.quadraticCurveTo(-23.2, 0, -20.8, 3.3); c.closePath(); c.fill();
+  c.strokeStyle = '#d1a340'; c.lineWidth = 0.22; c.beginPath(); c.moveTo(-20.9, -3.2); c.quadraticCurveTo(-23.1, 0, -20.9, 3.2); c.stroke();
+  rudder(-22);
+  // The beakhead: a long grated prow under the bowsprit.
+  const beak = new Path2D(); beak.moveTo(18.6, -1.9); beak.lineTo(28.6, -0.35); beak.lineTo(28.6, 0.35); beak.lineTo(18.6, 1.9); beak.closePath();
+  shadow(beak, 1.2, 1.5);
+  c.fillStyle = '#6a2a20'; c.fill(beak); c.strokeStyle = '#d1a340'; c.lineWidth = 0.18; c.stroke(beak);
+  c.save(); c.clip(beak); c.strokeStyle = 'rgba(20,10,4,.55)'; c.lineWidth = 0.08; c.beginPath(); for (let x = 19; x < 29; x += 0.5) { c.moveTo(x, -2); c.lineTo(x, 2); } c.stroke(); c.restore();
+  spar(17, 0, 33.5, 0, 0.56);
+  spar(29.5, -4.2, 29.5, 4.2, 0.32);
+  sliver(29.5, -4, 29.5, 4, -0.6);
+  hullFill(hp, 6, '#22150c', '#4b3320');
+  stripe(scaleSt(H, 0.992, 0.955), false, '#9c2f24', 0.36);
+  stripe(scaleSt(H, 0.985, 0.895), false, '#d1a340', 0.18);
+  planks(dp, 19.8, -20.2, 5, '#c09a68');
+  // Forecastle.
+  const fc = hull(scaleSt(H, 0.94, 0.78, -0.2), false);
+  c.save(); c.beginPath(); c.rect(10.5, -6, 12, 12); c.clip(); planks(fc, 19.8, 10.5, 5, '#d3b182'); c.restore(); step(dp, 10.5, 6, -1); ladder(10.5, -2.6, -1); ladder(10.5, 2.6, -1);
+  // Half deck, quarterdeck and poop, each narrower and higher than the last.
+  const levels = [[-3.5, 0.8, '#cfab7b'], [-10.5, 0.72, '#dab98a'], [-16.5, 0.62, '#e4c598']];
+  for (const [x, fw, col] of levels) {
+    const lp = hull(scaleSt(H, 0.95, fw, -0.2), false);
+    c.save(); c.beginPath(); c.rect(-22, -6, 22 + x, 12); c.clip(); planks(lp, x, -20.2, 5, col); c.restore();
+    step(dp, x, 6, 1); ladder(x, x < -12 ? 0 : -2.2, 1); if (x > -12) ladder(x, 2.2, 1);
+    c.save(); c.beginPath(); c.rect(-22, -6, 22 + x, 12); c.clip(); c.strokeStyle = '#d1a340'; c.lineWidth = 0.12; c.stroke(lp); c.restore();
+  }
+  anchor(17, -2.6, -1); anchor(17, 2.6, 1);
+  hatch(16.6, 14.8, 1.8);
+  boat(9.4, 3.6, 0, 2.3);
+  hatch(-0.6, -2.8, 2.8);
+  capstan(-6.6, 0, 0.8);
+  wheel(-12.6);
+  for (const x of [14, 9.5, 5, 0.5, -4, -8.5, -13]) for (const s of [-1, 1]) gun(x, s, widthAt(D, x) * (x < -3.5 ? (x < -10.5 ? 0.9 : 0.98) : 1), 1.05);
+  lantern(-21.4, -1.9); lantern(-21.9, 0); lantern(-21.4, 1.9);
+  shrouds(12, D, 5); shrouds(1, D, 5); shrouds(-11, D, 3);
+  squareMast(12, 8.5, 0.7);
+  squareMast(1, 11.5, 0.7, 3);
+  lateen(-11, 12, 0.32, 1.5);
+  lateen(-18, 6.5, 0.3, 0.9);
+  pennant(1, '#2f6fd6', 8);
+}
+
+
+/**
+ * Hagboat, 40 m: a merchant frigate, drawn from the half-breadth plan of No. 12 on plate IX of
+ * Chapman's Architectura Navalis Mercatoria (1768). The hull stations were traced off the plate;
+ * the masts, capstans, hatches, waist, catheads and quarter galleries stand where the plan has them.
+ */
+function hagboat() {
+  const H = [[19.92, 0], [19.78, 0.69], [19.5, 1.53], [19.06, 2.42], [18.5, 3.08], [17.78, 3.69], [16.94, 4.14], [15.83, 4.53], [14.72, 4.77], [12.94, 5.06], [11.17, 5.2], [9.39, 5.32], [7.61, 5.45], [5.83, 5.54], [3.06, 5.56], [0, 5.48], [-3.06, 5.28], [-5.72, 4.99], [-8.39, 4.79], [-10.17, 4.63], [-11.94, 4.43], [-13.72, 4.2], [-15.5, 3.92], [-17.5, 3.7], [-18.61, 3.66], [-19.72, 3.5], [-20.17, 3.1], [-20.5, 2.08], [-20.67, 0.97], [-20.71, 0]];
+  const R = scaleSt(H, 0.985, 0.9, -0.1);   // the rail
+  const D = scaleSt(H, 0.965, 0.83, -0.15); // the deck inside it
+  const hp = hull(H, false, true), rp = hull(R, false, true), dp = hull(D, false, true);
+  shadow(hp, 2, 2.5);
+  rudder(-20.6);
+
+  // The head: rails sweeping in from either bow to the figurehead, with gratings between them.
+  const head = new Path2D();
+  head.moveTo(18.3, -2.9); head.quadraticCurveTo(21.2, -1.5, 23.6, -0.28); head.lineTo(23.6, 0.28); head.quadraticCurveTo(21.2, 1.5, 18.3, 2.9); head.closePath();
+  shadow(head, 1.4, 1.8);
+  c.fillStyle = '#3a2a1a'; c.fill(head);
+  c.save(); c.clip(head); c.strokeStyle = 'rgba(190, 150, 90, 0.55)'; c.lineWidth = 0.07; c.beginPath();
+  for (let x = 18.4; x < 23.6; x += 0.36) { c.moveTo(x, -3); c.lineTo(x, 3); }
+  for (const y of [-0.9, 0, 0.9]) { c.moveTo(18, y); c.lineTo(23.6, y * 0.2); }
+  c.stroke(); c.restore();
+  c.strokeStyle = '#c9983a'; c.lineWidth = 0.2; c.stroke(head);
+  for (const s of [-1, 1]) { c.strokeStyle = '#1c120a'; c.lineWidth = 0.14; c.beginPath(); c.moveTo(18.9, s * 1.9); c.quadraticCurveTo(21.4, s * 0.9, 23.5, s * 0.16); c.stroke(); }
+  // The figurehead, a gilded lion.
+  c.fillStyle = '#d1a340'; c.beginPath(); c.ellipse(24.1, 0, 0.85, 0.42, 0, 0, TAU); c.fill(); c.strokeStyle = '#6b4a14'; c.lineWidth = 0.08; c.stroke();
+  spar(16.5, 0, 31.5, 0, 0.58);
+  spar(27.4, -4.4, 27.4, 4.4, 0.32);
+
+  // Quarter galleries, swelling out from either quarter.
+  for (const s of [-1, 1]) {
+    const g = new Path2D();
+    g.moveTo(-16.4, s * 3.7); g.quadraticCurveTo(-17.4, s * 4.35, -18.8, s * 4.3); g.quadraticCurveTo(-20.1, s * 4.2, -20.25, s * 3.0); g.closePath();
+    c.fillStyle = '#2a2018'; c.fill(g); c.strokeStyle = '#c9983a'; c.lineWidth = 0.14; c.stroke(g);
+    c.fillStyle = '#9fc4cf'; for (const x of [-17.6, -18.5, -19.4]) c.fillRect(x - 0.3, s * 4.02 - 0.1, 0.55, 0.2);
+  }
+  // Channels: the planks standing out from her sides that spread the shrouds, with their deadeyes.
+  for (const [x, len] of [[15.9, 3.4], [-1.3, 3.8], [-11.5, 2.6]]) for (const s of [-1, 1]) {
+    const w0 = widthAt(H, x), w1 = widthAt(H, x - len);
+    c.fillStyle = '#1c120a'; c.beginPath(); c.moveTo(x + 0.3, s * (w0 - 0.2)); c.lineTo(x + 0.3, s * (w0 + 0.5)); c.lineTo(x - len, s * (w1 + 0.5)); c.lineTo(x - len, s * (w1 - 0.2)); c.closePath(); c.fill();
+    c.fillStyle = '#8a6a3c'; for (let k = 0.25; k < len; k += 0.62) { c.beginPath(); c.arc(x - k, s * (w0 + (w1 - w0) * (k / len) + 0.28), 0.13, 0, TAU); c.fill(); }
+  }
+
+  // Hull: tarred sides falling in to the rail, a black wale and an ochre band.
+  hullFill(hp, 5.6, '#1d140c', '#4a3320');
+  for (const t of [0.3, 0.6]) { c.strokeStyle = 'rgba(15, 8, 3, 0.55)'; c.lineWidth = 0.08; c.stroke(hull(mixSt(H, R, t), false, true)); }
+  stripe(mixSt(H, R, 0.45), false, '#c9983a', 0.34); 
+  c.strokeStyle = '#17100a'; c.lineWidth = 0.5; c.stroke(rp);
+  c.strokeStyle = '#6b4a2a'; c.lineWidth = 0.14; c.stroke(rp);
+
+  // Forecastle and quarterdeck at one level; the waist between them is open to the deck below.
+  planks(dp, 19.2, -20.2, 4.8, '#cdaa7a');
+  const waist = new Path2D(); waist.rect(-0.3, -3.25, 8.5, 6.5);
+  c.save(); c.clip(dp);
+  planks(waist, 8.2, -0.3, 3.25, '#94734a', 'rgba(50, 30, 12, 0.45)');
+  c.save(); c.clip(waist);
+  c.fillStyle = 'rgba(15, 8, 3, 0.4)'; c.fillRect(-0.3, -3.25, 8.5, 0.9); c.fillRect(7.1, -3.25, 1.1, 6.5);
+  c.fillStyle = 'rgba(15, 8, 3, 0.2)'; c.fillRect(-0.3, -2.35, 8.5, 0.6);
+  hatch(3.2, 0.6, 2.3);
+  gun(5.2, -1, 3.9, 0.95); gun(5.2, 1, 3.9, 0.95);
+  c.restore();
+  // Skid beams across the waist, with the boats and the spare spars on them.
+  for (const x of [0.9, 3.1, 5.3, 7.3]) spar(x, -3.25, x, 3.25, 0.28, '#7d5a36');
+  boat(7.9, 1.6, -1.25, 2.1);
+  boat(7.0, 2.4, 1.2, 1.6);
+  spar(7.9, 2.55, 0.2, 2.6, 0.2, '#9a744a');
+  c.strokeStyle = '#2a1a0e'; c.lineWidth = 0.16; c.stroke(waist);
+  c.restore();
+
+  // The poop: a low deck over the great cabin, with its skylight.
+  c.save(); c.beginPath(); c.rect(-22, -6, 8.7, 12); c.clip(); planks(hull(scaleSt(H, 0.965, 0.78, -0.15), false, true), -13.3, -20.2, 4.8, '#dcbd8e'); c.restore();
+  step(dp, -13.3, 6, 1); ladder(-13.3, -2.2, 1); ladder(-13.3, 2.2, 1);
+  c.fillStyle = '#8a5f37'; c.fillRect(-17.2, -1, 2.2, 2); c.strokeStyle = '#3a2413'; c.lineWidth = 0.1; c.strokeRect(-17.2, -1, 2.2, 2);
+  c.fillStyle = '#9fc4cf'; for (const y of [-0.75, 0.1]) for (const x of [-17.0, -16.0]) c.fillRect(x, y, 0.8, 0.65);
+
+  // Forecastle: catheads, bitts, the fore hatch, the galley chimney and the belfry at its after edge.
+  for (const s of [-1, 1]) {
+    spar(16.6, s * 1.7, 19.9, s * 4.5, 0.42, '#5a3b20');
+    c.fillStyle = '#1b1c20'; c.fillRect(19.6, s * 4.5 - 0.22, 0.6, 0.44);
+    anchor(17.9, s * 5.15, s);
+  }
+  c.fillStyle = '#3a2413'; c.fillRect(16.9, -1.0, 0.36, 0.5); c.fillRect(16.9, 0.5, 0.36, 0.5); spar(17.08, -1.2, 17.08, 1.2, 0.22, '#6e4a29');
+  hatch(14.4, 12.9, 1.5);
+  c.fillStyle = '#2b2622'; c.fillRect(11.5, -0.4, 0.8, 0.8); c.fillStyle = '#0d0b09'; c.fillRect(11.7, -0.2, 0.4, 0.4);
+  hatch(10.9, 9.5, 1.3);
+  c.fillStyle = '#6e4a29'; c.fillRect(8.35, -0.75, 0.4, 1.5); c.fillStyle = '#d1a340'; c.beginPath(); c.arc(8.55, 0, 0.26, 0, TAU); c.fill();
+  ladder(8.2, -4.0, -1); ladder(8.2, 4.0, -1);
+
+  // Quarterdeck: ladders down to the waist, the capstan between two gratings, a companion, the wheel before the mizzen.
+  ladder(-0.3, -4.0, 1); ladder(-0.3, 4.0, 1);
+  hatch(-3.3, -4.9, 1.5);
+  capstan(-5.9, 0, 0.85);
+  hatch(-6.9, -8.4, 1.5);
+  c.fillStyle = '#8a5f37'; c.fillRect(-10.1, -0.6, 1.3, 1.2); c.strokeStyle = '#3a2413'; c.lineWidth = 0.1; c.strokeRect(-10.1, -0.6, 1.3, 1.2);
+  c.fillStyle = '#3b2a1b'; c.fillRect(-9.9, -0.4, 0.9, 0.8);
+  wheel(-12.6);
+  c.fillStyle = '#8a5f37'; c.fillRect(-12.0, -0.25, 0.4, 0.5);
+  for (const x of [14.9, 11.6, -3.6, -7.6, -10.9]) for (const s of [-1, 1]) gun(x, s, widthAt(D, x), 0.9);
+  // Taffrail, lanterns and the ensign staff.
+  lantern(-20.5, -1.7); lantern(-20.9, 0); lantern(-20.5, 1.7);
+  spar(-20.3, 0, -22.2, 0, 0.14, '#b98f5e');
+
+  shrouds(15.7, H, 5); shrouds(-1.5, H, 6); shrouds(-11.6, H, 4);
+  sliver(27.4, -4.2, 27.4, 4.2, -0.6);
+  sliver(31.2, 0, 16.2, 0.25, 1.2); sliver(26.5, 0, 16.1, 0.35, 1.0);
+  gaff(-11.6, 9.5, 0.17, 1.1);
+  squareMast(15.7, 8.2, 0.7, 3);
+  squareMast(-1.5, 9.6, 0.7, 3);
+  squareMast(-11.6, 5.2, 0.6, 1, true);
+  pennant(-1.5, '#2f6fd6', 8);
+}
+
+
+/**
+ * Privateer brig, 30 m: drawn from No. 11 on plate XL of Chapman's Architectura Navalis Mercatoria (1768).
+ * A long, low, flush-decked hull, four times as long as she is broad, with a wide square stern,
+ * guns along an open deck and sweeps for a calm. The stations were read off the half-breadth plan
+ * by eye, since another ship's profile lies over it on the plate.
+ */
+function privateer() {
+  const H = [[15.03, 0], [14.69, 0.77], [14.26, 1.44], [13.69, 2.11], [13.11, 2.65], [12.34, 3.02], [11.5, 3.32], [9.92, 3.51], [8.33, 3.6], [6.74, 3.67], [5.15, 3.73], [1.98, 3.73], [-1.19, 3.71], [-4.37, 3.69], [-5.95, 3.67], [-7.54, 3.64], [-9.13, 3.58], [-10.72, 3.47], [-12.3, 3.36], [-14.2, 3.15], [-14.85, 2.95]];
+  const R = scaleSt(H, 0.99, 0.94, -0.05);
+  const D = scaleSt(H, 0.975, 0.86, -0.1);
+  const hp = hull(H, false), rp = hull(R, false), dp = hull(D, false);
+  shadow(hp, 1.8, 2.2);
+  rudder(-14.9);
+
+  // A light head: two rails drawn in to a scroll at the stem.
+  const head = new Path2D();
+  head.moveTo(13.6, -2.0); head.quadraticCurveTo(16.2, -1.0, 18.9, -0.2); head.lineTo(18.9, 0.2); head.quadraticCurveTo(16.2, 1.0, 13.6, 2.0); head.closePath();
+  shadow(head, 1.2, 1.5);
+  c.fillStyle = '#2b2018'; c.fill(head);
+  c.save(); c.clip(head); c.strokeStyle = 'rgba(190, 150, 90, 0.5)'; c.lineWidth = 0.06; c.beginPath();
+  for (let x = 14; x < 19; x += 0.34) { c.moveTo(x, -2); c.lineTo(x, 2); }
+  c.stroke(); c.restore();
+  c.strokeStyle = '#d9c9a0'; c.lineWidth = 0.14; c.stroke(head);
+  c.fillStyle = '#d1a340'; c.beginPath(); c.ellipse(19.2, 0, 0.5, 0.28, 0, 0, TAU); c.fill();
+  spar(11, 0, 25.5, 0, 0.5); spar(22, 0.32, 29, 0.32, 0.26, '#7d5a36');
+
+  // Channels and deadeyes abreast each mast.
+  for (const [x, len] of [[8.6, 3.0], [-3.3, 3.3]]) for (const s of [-1, 1]) {
+    const w0 = widthAt(H, x), w1 = widthAt(H, x - len);
+    c.fillStyle = '#15100b'; c.beginPath(); c.moveTo(x + 0.3, s * (w0 - 0.2)); c.lineTo(x + 0.3, s * (w0 + 0.42)); c.lineTo(x - len, s * (w1 + 0.42)); c.lineTo(x - len, s * (w1 - 0.2)); c.closePath(); c.fill();
+    c.fillStyle = '#8a6a3c'; for (let k = 0.25; k < len; k += 0.6) { c.beginPath(); c.arc(x - k, s * (w0 + (w1 - w0) * (k / len) + 0.24), 0.11, 0, TAU); c.fill(); }
+  }
+  // Quarter badges: a window either side of the cabin.
+  for (const s of [-1, 1]) { c.fillStyle = '#15100b'; c.fillRect(-14.3, s * 3.2 - (s > 0 ? 0 : 0.3), 1.7, 0.3); c.fillStyle = '#9fc4cf'; c.fillRect(-14.0, s * 3.33 - 0.07, 1.1, 0.14); }
+
+  // Black topsides with a pale moulding; bulwarks painted red on the inside.
+  hullFill(hp, 3.8, '#100d0a', '#2a231c');
+  stripe(mixSt(H, R, 0.5), false, '#d9c9a0', 0.12);
+  c.strokeStyle = '#0d0a07'; c.lineWidth = 0.42; c.stroke(rp);
+  planks(dp, 14.6, -14.7, 3.3, '#d0ae7e');
+  c.save(); c.clip(dp); c.strokeStyle = '#8f2a20'; c.lineWidth = 0.5; c.stroke(dp); c.restore();
+  c.strokeStyle = '#2a1a0e'; c.lineWidth = 0.12; c.stroke(dp);
+  // Gunports cut through the bulwark, and sweep ports between them.
+  for (let x = -12.6; x <= 4.3; x += 2.1) for (const s of [-1, 1]) {
+    c.fillStyle = '#d0ae7e'; c.fillRect(x - 0.5, s * widthAt(R, x) - 0.5, 1.0, 1.0 * 0.0 + (s > 0 ? 0.0 : 0.0));
+    c.fillStyle = '#0d0a07'; c.fillRect(x + 0.85, s * widthAt(R, x + 1.05) - 0.12, 0.34, 0.24);
+  }
+
+  // A small platform right forward, with the catheads and a chase gun.
+  c.save(); c.beginPath(); c.rect(11.9, -4, 4, 8); c.clip(); planks(dp, 14.6, 11.9, 3.3, '#dcbd8e'); c.restore(); step(dp, 11.9, 4, -1);
+  for (const s of [-1, 1]) { spar(11.6, s * 1.3, 13.9, s * 3.5, 0.34, '#5a3b20'); c.fillStyle = '#1b1c20'; c.fillRect(13.7, s * 3.5 - 0.18, 0.46, 0.36); anchor(12.2, s * 4.0, s); }
+  c.save(); c.translate(13.3, 0); c.rotate(-Math.PI / 2); gun(0, 1, 0, 0.85); c.restore();
+  // Bitts and a windlass, the fore hatch and the galley chimney.
+  c.fillStyle = '#3a2413'; c.fillRect(10.9, -1.5, 0.3, 0.46); c.fillRect(10.9, 1.04, 0.3, 0.46); spar(11.05, -1.3, 11.05, 1.3, 0.44, '#7d5a36');
+  c.fillStyle = '#2b2622'; c.fillRect(9.6, -0.35, 0.7, 0.7); c.fillStyle = '#0d0b09'; c.fillRect(9.78, -0.17, 0.34, 0.34);
+  hatch(7.4, 6.2, 1.4);
+  // Amidships: the boat on her chocks with the sweeps lashed beside her, then the main hatch and the pumps.
+  for (const x of [1.6, 3.4, 5.2]) spar(x, -1.5, x, 1.5, 0.2, '#7d5a36');
+  boat(5.8, 0.9, -0.35, 1.7);
+  for (const y of [0.95, 1.2, 1.45]) spar(5.9, y, 0.2, y, 0.11, '#b98f5e');
+  hatch(-0.2, -1.9, 1.8);
+  for (const s of [-1, 1]) { c.fillStyle = '#3a2413'; c.beginPath(); c.arc(-4.4, s * 0.55, 0.24, 0, TAU); c.fill(); c.fillStyle = '#8a6a3c'; c.beginPath(); c.arc(-4.4, s * 0.55, 0.12, 0, TAU); c.fill(); }
+  capstan(-6.2, 0, 0.68);
+  // Aft: the companion down to the cabin, its skylight, the binnacle and the wheel.
+  c.fillStyle = 'rgba(20,10,4,.25)'; c.fillRect(-8.95, -0.6, 1.5, 1.4);
+  c.fillStyle = '#8a5f37'; c.fillRect(-9.1, -0.7, 1.5, 1.4); c.strokeStyle = '#3a2413'; c.lineWidth = 0.1; c.strokeRect(-9.1, -0.7, 1.5, 1.4); c.fillStyle = '#3b2a1b'; c.fillRect(-8.9, -0.5, 0.75, 1.0);
+  c.fillStyle = '#8a5f37'; c.fillRect(-10.3, -0.22, 0.44, 0.44);
+  wheel(-11.2);
+  c.fillStyle = '#8a5f37'; c.fillRect(-13.6, -0.8, 1.5, 1.6); c.strokeStyle = '#3a2413'; c.strokeRect(-13.6, -0.8, 1.5, 1.6); c.fillStyle = '#9fc4cf'; c.fillRect(-13.4, -0.6, 1.1, 0.5); c.fillRect(-13.4, 0.1, 1.1, 0.5);
+  for (let x = -12.6; x <= 4.3; x += 2.1) for (const s of [-1, 1]) gun(x, s, widthAt(D, x) + 0.18, 0.74);
+  lantern(-14.8, 0);
+  spar(-14.7, 0.9, -16.4, 0.9, 0.12, '#b98f5e');
+
+  shrouds(8.4, H, 4); shrouds(-3.5, H, 5);
+  sliver(28.6, 0.3, 8.9, 0.25, 1.1); sliver(24.5, 0, 8.8, 0.35, 0.9); sliver(19.5, 0, 8.7, 0.4, 0.7);
+  gaff(-3.5, 11.6, 0.17, 1.2);
+  squareMast(8.4, 7.2, 0.7, 3);
+  squareMast(-3.5, 8.2, 0.7, 3);
+  pennant(-3.5, '#2f6fd6', 7);
+}
+
+
+// ---------- fantasy designs: three tries at a hull whose sides have a character of their own ----------
+
+/** A hull from stations joined by straight lines, for outlines with corners in them. */
+function poly(st) {
+  const p = new Path2D();
+  p.moveTo(st[0][0], st[0][1]);
+  for (const [x, w] of st) p.lineTo(x, w);
+  for (const [x, w] of st.slice().reverse()) p.lineTo(x, -w);
+  p.closePath();
+  return p;
+}
+function glow(x, y, rgb, r = 0.9) {
+  c.fillStyle = `rgba(${rgb}, 0.28)`; c.beginPath(); c.arc(x, y, r, 0, TAU); c.fill();
+  c.fillStyle = `rgba(${rgb}, 0.9)`; c.beginPath(); c.arc(x, y, r * 0.3, 0, TAU); c.fill();
+}
+
+/** Reaver: a corsair with a round gun bastion swelling from her side at every gun, an iron ram, and a stern that ends in two horns. */
+function reaver() {
+  const B = [[15, 0], [14.4, 1.0], [13.4, 2.0], [12, 2.8], [10, 3.3], [6, 3.6], [0, 3.7], [-6, 3.6], [-10, 3.4], [-13, 3.1], [-14.6, 2.8]];
+  const SP = [9, 4.5, 0, -4.5, -9], r = 1.3;
+  const w = (x) => widthAt(B, x) + Math.max(0, ...SP.map((xi) => (Math.abs(x - xi) < r ? Math.sqrt(r * r - (x - xi) ** 2) * 0.9 : 0)));
+  const H = []; for (let x = 15; x > -14.6; x -= 0.1) H.push([x, w(x)]); H.push([-14.6, 2.8]);
+  const hp = poly(H), dp = hull(scaleSt(B, 0.97, 0.84, -0.1), false);
+  shadow(hp, 1.8, 2.2);
+  rudder(-14.8);
+  // Stern horns.
+  for (const s of [-1, 1]) {
+    const h = new Path2D(); h.moveTo(-13.2, s * 3.05); h.quadraticCurveTo(-16.2, s * 3.3, -19.2, s * 5.0); h.quadraticCurveTo(-17, s * 2.4, -14.6, s * 1.5); h.closePath();
+    shadow(h, 1, 1.2); c.fillStyle = '#2a2628'; c.fill(h); c.strokeStyle = '#a3261d'; c.lineWidth = 0.16; c.stroke(h);
+  }
+  // The ram: a barbed iron beak.
+  const ram = new Path2D(); ram.moveTo(13.4, -1.2); ram.lineTo(16.8, -0.75); ram.lineTo(16.2, -1.75); ram.lineTo(22, 0); ram.lineTo(16.2, 1.75); ram.lineTo(16.8, 0.75); ram.lineTo(13.4, 1.2); ram.closePath();
+  shadow(ram, 1.2, 1.5); c.fillStyle = '#4b4f57'; c.fill(ram); c.strokeStyle = '#1b1c20'; c.lineWidth = 0.16; c.stroke(ram);
+  c.strokeStyle = '#8b919c'; c.lineWidth = 0.12; c.beginPath(); c.moveTo(14, 0); c.lineTo(21.5, 0); c.stroke();
+  hullFill(hp, 5, '#141112', '#3a3134');
+  // Iron bands round each bastion, and a crimson strake along her side.
+  c.save(); c.clip(hp); c.strokeStyle = '#a3261d'; c.lineWidth = 0.7; c.stroke(hp); c.restore();
+  for (const xi of SP) for (const s of [-1, 1]) {
+    const y = s * (widthAt(B, xi) + 0.1);
+    c.fillStyle = '#b2905f'; c.beginPath(); c.arc(xi, y, r * 0.78, 0, TAU); c.fill();
+    c.strokeStyle = '#c9983a'; c.lineWidth = 0.14; c.stroke();
+    c.strokeStyle = 'rgba(60,35,10,.4)'; c.lineWidth = 0.05; c.beginPath(); for (let k = -0.8; k <= 0.8; k += 0.32) { c.moveTo(xi - 0.9, y + k); c.lineTo(xi + 0.9, y + k); } c.stroke();
+  }
+  planks(dp, 14.6, -14.6, 3.3, '#a98660');
+  c.fillStyle = '#c9983a'; for (let x = -13.5; x < 13; x += 0.9) for (const s of [-1, 1]) { c.beginPath(); c.arc(x, s * (widthAt(B, x) * 0.84 + 0.05), 0.09, 0, TAU); c.fill(); }
+  // A raised stern deck, a brazier fore and aft, and the wheel.
+  c.save(); c.beginPath(); c.rect(-15, -4, 4, 8); c.clip(); planks(dp, -11, -14.6, 3.3, '#bb986c'); c.restore(); step(dp, -11, 4, 1); ladder(-11, 0, 1);
+  hatch(11.6, 10.2, 1.4); capstan(2.3, 0, 0.7); hatch(-0.8, -2.6, 2.0); wheel(-9.6);
+  for (const x of [12.6, -13.4]) { c.fillStyle = '#2b2622'; c.beginPath(); c.arc(x, 0, 0.5, 0, TAU); c.fill(); glow(x, 0, '255, 150, 60', 1.0); }
+  for (const xi of SP) for (const s of [-1, 1]) gun(xi, s, widthAt(B, xi) + 0.75, 1.0);
+  shrouds(7, B, 4); shrouds(-4.5, B, 4);
+  canvas('#b8372c', '#6b1b17', 'rgba(40, 10, 8, 0.7)');
+  sliver(21, 0, 7.4, 0.3, 0.9);
+  squareMast(7, 6.6, 0.75, 2); squareMast(-4.5, 7.6, 0.75, 2);
+  canvas();
+  pennant(-4.5, '#15100b', 8);
+}
+
+/** A hull with its own stations on each side, so that port and starboard need not match. R is starboard, L is port. */
+function hullAsym(R, L) {
+  const p = new Path2D(), n = R.length, tip = R[0];
+  p.moveTo(tip[0], tip[1]);
+  spline(p, R, tip, R[n - 1]);
+  const m = L.slice().reverse().map(([x, w]) => [x, -w]);
+  p.lineTo(m[0][0], m[0][1]);
+  spline(p, m, m[0], tip);
+  p.closePath();
+  return p;
+}
+
+/**
+ * Baghlah, 30 m: an Arab deep-sea dhow. An interpretation after Rafael Monleón's pen sketch "Casco de Bagala" (1863,
+ * Biblioteca Nacional de España): a wedge bow, a broad square stern with a raised poop, two hatches in an open waist,
+ * and two lateen masts with the great yard on the main. His note gives length 65, beam 18 (about 3.6 to 1).
+ * The variants are invented, not from the sketch. Each has a hull a little crooked, built differently to port and to
+ * starboard, and a deck of its own: 0 a trader, 1 laden with cargo, 2 armed.
+ */
+function baghlah(set = true, variant = 0) {
+  // Noise of its own, so a variant comes out the same each time and the page's seed is left alone.
+  let sd = 1000 + variant * 77;
+  const r = () => ((sd = (sd * 16807) % 2147483647) / 2147483647) - 0.5;
+  const P = [
+    { hull: ['#4a2a14', '#7a4a26'], rail: '#c9983a', deck: '#b08a5c', poop: '#c29b6a', sail: ['#e6d5ae', '#bea878'], flag: '#2f6fd6', yards: [27, 14] },
+    { hull: ['#1f3a2c', '#3f6a4e'], rail: '#e1cd98', deck: '#a8865a', poop: '#b9956a', sail: ['#e9dfc2', '#c4b58e'], flag: '#2f6fd6', yards: [29, 12] },
+    { hull: ['#4a1812', '#8a2e22'], rail: '#efe6cf', deck: '#b08a5c', poop: '#c29b6a', sail: ['#d4ad80', '#a98456'], flag: '#a3261d', yards: [25, 15] },
+  ][variant];
+  const B = [[15, 0], [14.2, 0.5], [12.2, 1.3], [9, 2.4], [5, 3.4], [0, 3.95], [-5, 4.1], [-9, 4.0], [-12, 3.8], [-14.2, 3.5], [-15, 3.3]];
+  const side = () => B.map(([x, w], i) => (i ? [x, w + r() * 0.5] : [x, w]));
+  const R = side(), L = side();
+  const wS = (s, x) => widthAt(s > 0 ? R : L, x) * 0.86;
+  const hp = hullAsym(R, L), dp = hullAsym(scaleSt(R, 0.95, 0.86, -0.1), scaleSt(L, 0.95, 0.86, -0.1));
+  shadow(hp, 1.8, 2.2);
+  // The rudder hangs from the transom, with its tiller laid forward over the poop.
+  spar(-16.6, 0, -18.6, 0, 0.8, '#3a2413');
+  // The stern overhangs in an arch, and a gallery juts from each quarter, the two not alike.
+  const tr = new Path2D(); tr.moveTo(-14.6, -3.4); tr.quadraticCurveTo(-17.4, -3.2, -17.4, 0); tr.quadraticCurveTo(-17.4, 3.2, -14.6, 3.4); tr.closePath();
+  shadow(tr, 1, 1.2); c.fillStyle = '#5a3319'; c.fill(tr); c.strokeStyle = '#1c120a'; c.lineWidth = 0.22; c.stroke(tr);
+  for (const s of [-1, 1]) {
+    const g = new Path2D(); g.ellipse(-13.4, s * 4.2, 1.5 + s * 0.25 * (variant - 1), 0.85, 0, 0, TAU);
+    shadow(g, 0.6, 0.8); c.fillStyle = '#6b3f22'; c.fill(g); c.strokeStyle = '#1c120a'; c.lineWidth = 0.2; c.stroke(g);
+  }
+  // A skiff lashed alongside to starboard, under the rail.
+  if (variant === 1) boat(-1.5, -7, 5.0, 1.7);
+  hullFill(hp, 4.2, P.hull[0], P.hull[1]);
+  // The strake along the rail, worn through in places.
+  c.save(); c.clip(hp); c.strokeStyle = P.rail; c.lineWidth = 0.7;
+  c.setLineDash(Array.from({ length: 24 }, (_, i) => (i % 2 ? 0.25 + (r() + 0.5) * 0.5 : 2 + (r() + 0.5) * 5)));
+  c.stroke(hp); c.setLineDash([]); c.restore();
+  planks(dp, 14.2, -14.6, 4.0, P.deck);
+  // The raised poop, and the foredeck.
+  c.save(); c.beginPath(); c.rect(-16, -5, 7, 10); c.clip(); planks(dp, -9, -14.6, 4.0, P.poop); c.restore(); step(dp, -9, 4.2, 1); ladder(-9, 2.4, 1);
+  c.save(); c.beginPath(); c.rect(7, -5, 9, 10); c.clip(); planks(dp, 14.2, 7, 4.0, '#bb946a'); c.restore(); step(dp, 7, 4.2, -1);
+  // Carved zigzag along the poop rails, as drawn on the sketch.
+  c.fillStyle = '#e1cd98';
+  for (const s of [-1, 1]) for (let x = -14; x < -9.5; x += 0.9) {
+    const w = wS(s, x); c.beginPath(); c.moveTo(x, s * (w - 0.1)); c.lineTo(x + 0.45, s * (w - 0.55)); c.lineTo(x + 0.9, s * (w - 0.1)); c.closePath(); c.fill();
+  }
+  hatch(-1, -5, 2.7, variant === 1 ? '#6b5a3c' : undefined); hatch(5.3, 2.6, 2.2, variant === 1 ? '#6b5a3c' : undefined); capstan(9.4, 0, 0.6);
+  // What lies on the deck.
+  const jar = (x, y) => { c.fillStyle = 'rgba(20,10,4,.25)'; c.beginPath(); c.arc(x + 0.12, y + 0.15, 0.45, 0, TAU); c.fill(); c.fillStyle = '#a8643a'; c.beginPath(); c.arc(x, y, 0.45, 0, TAU); c.fill(); c.fillStyle = '#5a3319'; c.beginPath(); c.arc(x, y, 0.26, 0, TAU); c.fill(); };
+  const coil = (x, y) => { c.strokeStyle = '#d2bd86'; c.lineWidth = 0.13; for (const k of [0.55, 0.38, 0.2]) { c.beginPath(); c.arc(x, y, k, 0, TAU); c.stroke(); } };
+  const bale = (x, y, w, h) => {
+    c.fillStyle = 'rgba(20,10,4,.28)'; c.beginPath(); c.roundRect(x + 0.14, y + 0.17, w, h, 0.3); c.fill();
+    c.fillStyle = r() > 0 ? '#cdb78a' : '#a89065'; c.beginPath(); c.roundRect(x, y, w, h, 0.3); c.fill();
+    c.strokeStyle = '#4a3320'; c.lineWidth = 0.09; c.stroke();
+    c.beginPath(); c.moveTo(x + w / 2, y); c.lineTo(x + w / 2, y + h); c.stroke();
+  };
+  if (variant === 0) {
+    jar(-8.2, -2.6); jar(-7.5, -3.1); jar(-8.3, -3.4); coil(-7.5, 2.7);
+    boat(-10, -14, -1.9, 1.8);
+    c.fillStyle = '#2b2622'; c.fillRect(10.6, 1.2, 0.9, 0.9); glow(11.05, 1.65, '255, 150, 60', 0.7);
+  } else if (variant === 1) {
+    for (const s of [-1, 1]) for (let x = -8.2; x < 6.5; x += 1.5) {
+      if (x > -5.6 && x < -0.4) { if (r() > -0.2) continue; }
+      if (x > 2.2 && x < 5.4) continue;
+      const w = 1.1 + (r() + 0.5) * 0.5, y0 = 1.6 + (r() + 0.5) * 0.4, y1 = wS(s, x) - 0.5;
+      if (y1 - y0 < 0.7) continue;
+      bale(x, s > 0 ? y0 : -y1, 1.2 + (r() + 0.5) * 0.3, Math.min(w + 0.6, y1 - y0));
+    }
+    coil(-12, 1.8); jar(-12.5, -2.0); jar(-11.7, -2.4);
+  } else {
+    c.save(); c.clip(dp);
+    for (let k = 0; k < 9; k++) { c.fillStyle = k % 2 ? 'rgba(239,230,207,.92)' : 'rgba(163,38,29,.92)'; c.fillRect(-14.2, -3.6 + k * 0.8, 2.6, 0.8); }
+    c.restore(); c.strokeStyle = 'rgba(40,10,8,.5)'; c.lineWidth = 0.1; c.strokeRect(-14.2, -3.6, 2.6, 7.2);
+    for (const s of [-1, 1]) { const y = s * (wS(s, -12.5) - 0.2); c.fillStyle = '#1b1c20'; c.beginPath(); c.arc(-9.8, y, 0.24, 0, TAU); c.fill(); c.fillRect(-9.8, y - 0.07, 0.8, 0.14); }
+    jar(11.2, 1.4); jar(11.8, 2.0);
+  }
+  const guns = [[9, 5, -2.5], [9], [10.5, 7.8, 4.8, -2.5]][variant];
+  for (const x of guns) for (const s of [-1, 1]) gun(x, s, wS(s, x) - 0.1, 0.8);
+  spar(13, 0, 19.5, 0, 0.4);
+  spar(-16.4, 0, -12.6, 0.6, 0.2, '#5a3b20');
+  // The yards are slung long across each mast; set or furled they lie along the ship.
+  const yard = (x, len, slant, bulge) => {
+    if (set) return lateen(x, len, slant, bulge);
+    const fx = x + Math.cos(slant) * len * 0.4, fy = -Math.sin(slant) * len * 0.4, ax = x - Math.cos(slant) * len * 0.6, ay = Math.sin(slant) * len * 0.6;
+    spar(fx, fy, ax, ay, 0.95, '#d9c9a0'); spar(fx, fy, ax, ay, 0.34); mastHead(x, 0.5);
+  };
+  canvas(P.sail[0], P.sail[1], 'rgba(110, 85, 50, 0.55)');
+  if (set) sliver(19.5, 0, 9, 0.2, 0.9);
+  yard(0.5, P.yards[0], 0.14, 1.7);
+  yard(-8, P.yards[1], -0.14, 1.1);
+  canvas();
+  pennant(0.5, P.flag, 7);
+}
+
+/** Leviathan: a hull like a sea beast's body, bone ribs arching out of her sides, tusks at the bow and a fluked tail astern. */
+function leviathan() {
+  const H = [[15, 0], [14.6, 1.2], [13.5, 2.6], [11.5, 3.7], [8.5, 4.2], [5, 4.0], [1, 3.4], [-3, 2.9], [-7, 2.4], [-10.5, 1.9], [-12.5, 1.6]];
+  const D = scaleSt(H, 0.96, 0.78, -0.2);
+  const hp = hull(H, false), dp = hull(D, false);
+  // The tail.
+  const tail = new Path2D();
+  tail.moveTo(-12, 1.6); tail.quadraticCurveTo(-15, 1.5, -19.6, 4.9); tail.quadraticCurveTo(-17.6, 1.6, -16, 0); tail.quadraticCurveTo(-17.6, -1.6, -19.6, -4.9); tail.quadraticCurveTo(-15, -1.5, -12, -1.6); tail.closePath();
+  shadow(hp, 1.8, 2.2); shadow(tail, 1.8, 2.2);
+  const g = c.createLinearGradient(-12, 0, -19, 0); g.addColorStop(0, '#1d4744'); g.addColorStop(1, '#3f7a70');
+  c.fillStyle = g; c.fill(tail); c.strokeStyle = '#0b1f1e'; c.lineWidth = 0.22; c.stroke(tail);
+  c.strokeStyle = 'rgba(190, 230, 210, 0.35)'; c.lineWidth = 0.08; c.beginPath(); for (const s of [-1, 1]) for (const k of [0.3, 0.55, 0.8]) { c.moveTo(-13.5, s * 0.6); c.quadraticCurveTo(-16, s * (0.6 + k * 1.4), -19 + (1 - k) * 2.2, s * (4.6 * k + 0.3)); } c.stroke();
+  // Tusks at the bow.
+  for (const s of [-1, 1]) {
+    const t = new Path2D(); t.moveTo(12.6, s * 2.4); t.quadraticCurveTo(17.5, s * 3.6, 20.5, s * 0.5); t.quadraticCurveTo(17, s * 2.2, 13.4, s * 1.5); t.closePath();
+    shadow(t, 1, 1.2); c.fillStyle = '#e9dfc4'; c.fill(t); c.strokeStyle = '#6d6148'; c.lineWidth = 0.1; c.stroke(t);
+  }
+  hullFill(hp, 4.4, '#0d2625', '#2c5f59');
+  // Scales along her sides.
+  c.save(); c.setLineDash([0.5, 0.28]); for (const t of [0.25, 0.5, 0.75]) { c.strokeStyle = 'rgba(150, 215, 195, 0.45)'; c.lineWidth = 0.16; c.stroke(hull(mixSt(H, D, t), false)); } c.restore();
+  planks(dp, 14.2, -12.3, 3.5, '#8f7f66', 'rgba(40, 35, 25, 0.45)');
+  // A skull over the stem.
+  c.fillStyle = '#e9dfc4'; c.beginPath(); c.ellipse(13.3, 0, 1.5, 1.25, 0, 0, TAU); c.fill(); c.strokeStyle = '#6d6148'; c.lineWidth = 0.1; c.stroke();
+  c.fillStyle = '#12302f'; for (const s of [-1, 1]) { c.beginPath(); c.ellipse(13.7, s * 0.5, 0.36, 0.28, 0, 0, TAU); c.fill(); }
+  // Her spine down the deck.
+  for (let x = 11; x > -11.5; x -= 1.25) { c.fillStyle = '#d9cfb2'; c.beginPath(); c.ellipse(x, 0, 0.42, 0.3 + 0.12 * (x + 12) / 23, 0, 0, TAU); c.fill(); c.strokeStyle = '#6d6148'; c.lineWidth = 0.06; c.stroke(); }
+  hatch(8.6, 7.0, 1.8); hatch(0.6, -1.2, 1.8); capstan(3.6, 0, 0.7); wheel(-9);
+  for (const x of [5.5, 1.5, -2.5, -6.5]) for (const s of [-1, 1]) gun(x, s, widthAt(D, x), 0.9);
+  // Ribs arching out over her sides.
+  for (const xi of [10.5, 8, 5.5, 3, 0.5, -2, -4.5, -7, -9.5]) for (const s of [-1, 1]) {
+    const w = widthAt(H, xi), k = 0.75 + 0.25 * (xi + 10) / 20;
+    const t = new Path2D(); t.moveTo(xi + 0.32, s * (w - 0.7)); t.quadraticCurveTo(xi + 0.5, s * (w + 1.5 * k), xi - 2.2 * k, s * (w + 1.9 * k)); t.quadraticCurveTo(xi - 0.5, s * (w + 1.0 * k), xi - 0.32, s * (w - 0.7)); t.closePath();
+    c.save(); c.translate(0.5, 0.6); c.fillStyle = 'rgba(0, 15, 20, 0.3)'; c.fill(t); c.restore();
+    c.fillStyle = '#e9dfc4'; c.fill(t); c.strokeStyle = '#6d6148'; c.lineWidth = 0.08; c.stroke(t);
+  }
+  glow(-12.2, 0, '120, 255, 190', 1.0); glow(11.8, -1.6, '120, 255, 190', 0.6); glow(11.8, 1.6, '120, 255, 190', 0.6);
+  canvas('#c9e6d0', '#6aa893', 'rgba(20, 60, 50, 0.6)');
+  lateen(6.5, 13, 0.34, 1.6); lateen(-3.5, 11, 0.3, 1.4);
+  canvas();
+  pennant(-3.5, '#7de0b4', 7);
+}
+
+/** Swanwing: a pale hull pinched at the waist, feathers fanning from her quarters like a folded wing, a curled prow and stern scrolls. */
+function swanwing() {
+  const H = [[16, 0], [15, 0.5], [13, 1.3], [10, 2.4], [6.5, 3.3], [3, 3.5], [-0.5, 3.0], [-4, 2.6], [-7.5, 2.9], [-10.5, 3.4], [-12.5, 3.2], [-14, 2.2], [-14.8, 0]];
+  const D = scaleSt(H, 0.95, 0.8, -0.2);
+  const hp = hull(H, true, true), dp = hull(D, true, true);
+  shadow(hp, 1.8, 2.2);
+  // Feathers, longest first, sweeping aft and out from her quarters.
+  const feathers = [[-3.5, 5.6, 0.30], [-6, 5.2, 0.36], [-8.5, 4.6, 0.42], [-10.8, 3.9, 0.50], [-12.6, 3.0, 0.62]];
+  for (const s of [-1, 1]) for (const [x, len, ang] of feathers) {
+    const y = widthAt(H, x) - 0.5, tx = x - Math.cos(ang) * len, ty = y + Math.sin(ang) * len;
+    const f = new Path2D(); f.moveTo(x, s * y); f.quadraticCurveTo(x - len * 0.35, s * (y + len * 0.55), tx, s * ty); f.quadraticCurveTo(x - len * 0.6, s * (y + len * 0.05), x - 1.2, s * (y - 0.2)); f.closePath();
+    c.save(); c.translate(1.2, 1.5); c.fillStyle = 'rgba(0, 20, 35, 0.22)'; c.fill(f); c.restore();
+    const g = c.createLinearGradient(x, s * y, tx, s * ty); g.addColorStop(0, '#f4efe0'); g.addColorStop(1, '#8fb4d6');
+    c.fillStyle = g; c.fill(f); c.strokeStyle = '#c9a44a'; c.lineWidth = 0.09; c.stroke(f);
+    c.strokeStyle = 'rgba(90, 120, 150, 0.6)'; c.lineWidth = 0.06; c.beginPath(); c.moveTo(x - 0.5, s * y); c.quadraticCurveTo(x - len * 0.45, s * (y + len * 0.3), tx, s * ty); c.stroke();
+  }
+  // The prow: a long neck ending in a curl.
+  c.lineCap = 'round';
+  for (const [col, wd] of [['#8a7a52', 0.62], ['#f4efe0', 0.44]]) { c.strokeStyle = col; c.lineWidth = wd; c.beginPath(); c.moveTo(14.5, 0); c.quadraticCurveTo(18.5, -0.2, 21.6, 0.2); c.arc(21.6, 1.1, 0.9, -Math.PI / 2, Math.PI * 0.95); c.stroke(); }
+  glow(21.6, 1.1, '190, 225, 255', 0.8);
+  hullFill(hp, 3.6, '#b9b29c', '#f6f1e3');
+  c.strokeStyle = '#8a7a52'; c.lineWidth = 0.2; c.stroke(hp);
+  stripe(mixSt(H, D, 0.45), true, '#7fa6c9', 0.26);
+  stripe(mixSt(H, D, 0.8), true, '#c9a44a', 0.1);
+  planks(dp, 15, -14.2, 3, '#e6d6b0', 'rgba(150, 125, 80, 0.3)');
+  // Scrolls on her stern quarters.
+  for (const s of [-1, 1]) { c.strokeStyle = '#c9a44a'; c.lineWidth = 0.22; c.beginPath(); for (let a = 0; a < 9; a += 0.2) { const rr = 0.12 + a * 0.1; const px = -14.6 + Math.cos(a) * rr, py = s * (1.9 + Math.sin(a) * rr); a === 0 ? c.moveTo(px, py) : c.lineTo(px, py); } c.stroke(); }
+  // An inlaid dial amidships, a vine down the deck, and little else.
+  c.strokeStyle = '#c9a44a'; c.lineWidth = 0.07; c.beginPath(); c.moveTo(12, 0); for (let x = 12; x > -12; x -= 0.3) c.lineTo(x, Math.sin(x * 1.3) * 0.35); c.stroke();
+  for (const [rr, col] of [[1.5, '#7fa6c9'], [1.15, '#f4efe0'], [0.8, '#c9a44a'], [0.45, '#7fa6c9']]) { c.fillStyle = col; c.beginPath(); c.arc(2.5, 0, rr, 0, TAU); c.fill(); }
+  hatch(9.6, 8.4, 1.2); wheel(-9.4);
+  // Ballistae in place of guns.
+  for (const x of [5.5, -1.5, -6.5]) for (const s of [-1, 1]) {
+    c.save(); c.translate(x, s * (widthAt(D, x) - 0.5)); c.scale(1, s);
+    c.strokeStyle = '#6e4a29'; c.lineWidth = 0.2; c.beginPath(); c.moveTo(0, -0.9); c.lineTo(0, 0.6); c.stroke();
+    c.strokeStyle = '#8a7a52'; c.lineWidth = 0.14; c.beginPath(); c.moveTo(-0.95, -0.1); c.quadraticCurveTo(0, 0.75, 0.95, -0.1); c.stroke();
+    c.strokeStyle = 'rgba(60,50,30,.7)'; c.lineWidth = 0.04; c.beginPath(); c.moveTo(-0.95, -0.1); c.lineTo(0, -0.5); c.lineTo(0.95, -0.1); c.stroke();
+    c.restore();
+  }
+  glow(-14.4, 0, '190, 225, 255', 0.8);
+  canvas('#f3f8fc', '#a9c8e0', 'rgba(110, 140, 170, 0.6)');
+  sliver(20, 0, 7.5, 0.3, 0.9);
+  lateen(7, 12, 0.32, 1.5); lateen(-3, 10, 0.3, 1.3);
+  canvas();
+  pennant(-3, '#7fa6c9', 8);
+}
+
+// ---------- line art: a ship drawn in ink on paper, with no shading ----------
+
+const INK = '#2b1d12', PAPER = '#efe6cf', PAPER_DARK = '#dccfae';
+function inkLine(path, w) { c.strokeStyle = INK; c.lineWidth = w; c.stroke(path); }
+function inkGun(x, side, rail) {
+  c.save(); c.translate(x, side * rail); c.scale(1, side);
+  c.fillStyle = PAPER; c.strokeStyle = INK; c.lineWidth = 0.08; c.beginPath(); c.rect(-0.45, -1.5, 0.9, 1.15); c.fill(); c.stroke();
+  c.lineCap = 'butt'; c.lineWidth = 0.34; c.beginPath(); c.moveTo(0, -1.7); c.lineTo(0, 0.45); c.stroke(); c.lineCap = 'round';
+  c.restore();
+}
+function inkMast(x, r = 0.5) {
+  c.fillStyle = PAPER; c.strokeStyle = INK; c.lineWidth = 0.14; c.beginPath(); c.arc(x, 0, r, 0, TAU); c.fill(); c.stroke();
+  c.fillStyle = INK; c.beginPath(); c.arc(x, 0, r * 0.3, 0, TAU); c.fill();
+}
+function inkSquare(x, yard, set, tiers = 2) {
+  c.save(); c.translate(x, 0);
+  for (let t = 0; t < tiers; t++) {
+    const half = yard * (0.94 - t * 0.27), belly = (set ? 0.7 : 0.04) * (4 - t * 0.7);
+    const p = crescent(half, belly);
+    c.fillStyle = 'rgba(239, 230, 207, 0.9)'; c.fill(p); inkLine(p, 0.1);
+    if (set) { c.save(); c.clip(p); c.strokeStyle = INK; c.lineWidth = 0.04; c.beginPath(); for (let y = -half + 0.9; y < half; y += 0.9) { c.moveTo(-1, y); c.lineTo(belly * 2, y); } c.stroke(); c.restore(); }
+    c.strokeStyle = INK; c.lineWidth = 0.36 - t * 0.08; c.beginPath(); c.moveTo(0, -yard * (1 - t * 0.27)); c.lineTo(0, yard * (1 - t * 0.27)); c.stroke();
+  }
+  c.restore();
+  inkMast(x);
+}
+function inkLateen(x, len, slant, set) {
+  const fx = x + Math.cos(slant) * len * 0.4, fy = -Math.sin(slant) * len * 0.4;
+  const ax = x - Math.cos(slant) * len * 0.6, ay = Math.sin(slant) * len * 0.6;
+  if (set) {
+    const mx = (fx + ax) / 2, my = (fy + ay) / 2, d = Math.hypot(ax - fx, ay - fy), nx = (ay - fy) / d, ny = -(ax - fx) / d;
+    const p = new Path2D(); p.moveTo(fx, fy); p.quadraticCurveTo(mx + nx * 2.8, my + ny * 2.8, ax, ay); p.quadraticCurveTo(mx + nx * 0.4, my + ny * 0.4, fx, fy); p.closePath();
+    c.fillStyle = 'rgba(239, 230, 207, 0.9)'; c.fill(p); inkLine(p, 0.1);
+  }
+  c.strokeStyle = INK; c.lineWidth = 0.28; c.beginPath(); c.moveTo(fx, fy); c.lineTo(ax, ay); c.stroke();
+  inkMast(x, 0.42);
+}
+
+/**
+ * Nautilus, 32 m: a cargo carrier, and an invention. She is a fluyt in what she is for, and takes from the
+ * animal how it holds things: a row of chambers, each bigger than the one before it, with the largest aft
+ * where the crew live under a hood. Each chamber swells her side, so her outline is a pear in five lobes.
+ * Her deck, and where the masts, hatches, windlass and capstan stand along it, follow the deck plan of a
+ * fluyt of 200 last in the MAS, Antwerp (docs/research/ship-art/nautilus/SOURCES.md).
+ */
+function nautilus(set = !BARE) {
+  // The pear she would be without her chambers, bow first.
+  const E = [[16, 0], [15.6, 0.55], [15, 1.05], [14, 1.6], [13, 2.0], [11.3, 2.5], [9.6, 2.95], [7.5, 3.4], [5.4, 3.85], [2.8, 4.35], [0.2, 4.8], [-3, 5.25], [-6.2, 5.55], [-9, 5.6], [-11.5, 5.4], [-13.2, 4.9], [-14.4, 4.1], [-15.3, 3.0], [-15.8, 1.7], [-16, 0]];
+  // Where the walls between her chambers stand.
+  const CH = [13, 9.6, 5.4, 0.2, -6.2, -14];
+  const wall = (i) => widthAt(E, CH[i]) - (i === 0 || i === CH.length - 1 ? 0 : 0.3 + 0.06 * i);
+  const w = (x) => {
+    for (let i = 0; i < CH.length - 1; i++) if (x <= CH[i] && x >= CH[i + 1]) {
+      const t = (CH[i] - x) / (CH[i] - CH[i + 1]);
+      return wall(i) + (wall(i + 1) - wall(i)) * t + (0.25 + 0.09 * i) * Math.sin(Math.PI * t) ** 0.8;
+    }
+    return widthAt(E, x);
+  };
+  const H = []; for (let i = 0; i <= 320; i++) { const x = 16 - i * 0.1; H.push([x, w(x)]); }
+  const D = scaleSt(E, 0.94, 0.6, -0.3);
+  const dw = (x) => widthAt(D, x);
+  const hp = poly(H), dp = hull(D, true, true);
+  shadow(hp, 1.8, 2.2);
+
+  // The one spiral on her: a scroll that ends the sternpost.
+  c.strokeStyle = INK; c.lineWidth = 0.22; c.beginPath();
+  for (let a = 0; a <= 9.6; a += 0.15) { const r = Math.exp(-0.22 * a); const px = -17 + Math.cos(a) * r, py = Math.sin(a) * r; a === 0 ? c.moveTo(px, py) : c.lineTo(px, py); }
+  c.stroke();
+  // Bowsprit.
+  c.strokeStyle = INK; c.lineWidth = 0.4; c.beginPath(); c.moveTo(13.5, 0); c.lineTo(22.5, 0); c.stroke();
+
+  c.fillStyle = PAPER_DARK; c.fill(hp);
+  // Her swelling sides: two strakes, and the bands a shell has, fanning from each wall.
+  for (const f of [0.87, 0.74]) inkLine(poly(H.map(([x, y]) => [x * (0.94 + 0.06 * f) - 0.3 * (1 - f), y * f])), 0.06);
+  c.strokeStyle = INK; c.lineWidth = 0.05; c.beginPath();
+  for (let i = 0; i < CH.length - 1; i++) {
+    const len = CH[i] - CH[i + 1], n = Math.round(len / 0.9);
+    for (let j = 1; j < n; j++) for (const s of [-1, 1]) {
+      const x = CH[i] - (j / n) * len, o = w(x), d = o - (o - dw(x)) * 0.36;
+      c.moveTo(x, s * o); c.quadraticCurveTo(x + 0.45, s * (o + d) / 2, x + 0.3, s * d);
+    }
+  }
+  c.stroke();
+  // The walls between chambers, bowed toward the bow as they are in a shell.
+  for (let i = 1; i < CH.length - 1; i++) for (const s of [-1, 1]) {
+    const x = CH[i], p = new Path2D(); p.moveTo(x, s * w(x)); p.quadraticCurveTo(x + 1.1, s * (w(x) + dw(x)) / 2, x + 0.4, s * dw(x + 0.4));
+    inkLine(p, 0.16);
+  }
+  inkLine(hp, 0.3);
+
+  // The deck, narrow as a fluyt's, with a beam showing over each wall.
+  c.fillStyle = PAPER; c.fill(dp);
+  c.save(); c.clip(dp); c.strokeStyle = INK; c.lineWidth = 0.035; c.beginPath();
+  for (let y = -3.6; y < 3.6; y += 0.36) { c.moveTo(-16, y); c.lineTo(15, y); }
+  c.stroke();
+  c.lineWidth = 0.1; c.beginPath(); for (let i = 1; i < CH.length - 1; i++) { c.moveTo(CH[i] + 0.4, -4); c.lineTo(CH[i] + 0.4, 4); } c.stroke();
+  // The hood over the helm, banded like the animal's.
+  const hood = new Path2D(); hood.moveTo(-12.4, -6); hood.quadraticCurveTo(-15.4, 0, -12.4, 6); hood.lineTo(-17, 6); hood.lineTo(-17, -6); hood.closePath();
+  c.fillStyle = PAPER_DARK; c.fill(hood);
+  c.save(); c.clip(hood); c.lineWidth = 0.07; c.beginPath(); for (let a = -1.3; a <= 1.31; a += 0.2) { c.moveTo(-15.6, 0); c.lineTo(-15.6 + Math.cos(a) * 5, Math.sin(a) * 5); } c.stroke(); c.restore();
+  inkLine(hood, 0.16);
+  c.restore();
+  inkLine(dp, 0.2);
+
+  // One hatch to each chamber of the hold, growing as the chambers do.
+  for (const [x0, x1, wd] of [[8.6, 6.6, 1.8], [4.2, 1.5, 2.4], [-1.2, -5.0, 3.0]]) {
+    const p = new Path2D(); p.roundRect(x1, -wd / 2, x0 - x1, wd, 0.5);
+    c.fillStyle = PAPER_DARK; c.fill(p);
+    c.save(); c.clip(p); c.strokeStyle = INK; c.lineWidth = 0.06; c.beginPath();
+    for (let k = -1.2; k <= 1.21; k += 0.3) { c.moveTo(x1, 0); c.quadraticCurveTo((x0 + x1) / 2, k * wd * 0.6, x0, k * wd); }
+    c.stroke(); c.restore();
+    inkLine(p, 0.16);
+  }
+  // Windlass forward, capstan aft, and the wheel under the edge of the hood.
+  c.strokeStyle = INK; c.lineWidth = 0.4; c.beginPath(); c.moveTo(11.6, -1.2); c.lineTo(11.6, 1.2); c.stroke();
+  c.fillStyle = PAPER; c.lineWidth = 0.1; c.beginPath(); c.arc(-7.6, 0, 0.6, 0, TAU); c.fill(); c.stroke();
+  c.beginPath(); for (let i = 0; i < 6; i++) { const a = (i * TAU) / 6; c.moveTo(-7.6 + Math.cos(a) * 0.6, Math.sin(a) * 0.6); c.lineTo(-7.6 + Math.cos(a) * 1.15, Math.sin(a) * 1.15); } c.stroke();
+  c.lineWidth = 0.14; c.beginPath(); c.moveTo(-12, -0.9); c.lineTo(-12, 0.9); c.stroke();
+  c.lineWidth = 0.07; c.beginPath(); for (const y of [-0.9, -0.45, 0, 0.45, 0.9]) { c.moveTo(-12.2, y); c.lineTo(-11.8, y); } c.stroke();
+  for (const s of [-1, 1]) inkGun(-7.6, s, dw(-7.6));
+
+  // Her masts stand on the walls, where she is strongest.
+  inkSquare(10, 5.4, set); inkSquare(0.6, 7.2, set); inkLateen(-10, 9, 0.3, set);
+}
+
+/** Today's ship, as src/render/draw/ship.ts draws her, for comparison. */
+function today(L, B, masts) {
+  const pal = { hull: '#5b3a21', deck: '#b98f5e', sail: '#f4ecd8', pennant: '#2f6fd6' };
+  const hp = (L, B) => { const hl = L / 2, hb = B / 2; c.beginPath(); c.moveTo(hl, 0); c.bezierCurveTo(hl * 0.7, hb * 0.75, hl * 0.35, hb, 0, hb); c.lineTo(-hl * 0.75, hb * 0.9); c.quadraticCurveTo(-hl, hb * 0.8, -hl, 0); c.quadraticCurveTo(-hl, -hb * 0.8, -hl * 0.75, -hb * 0.9); c.lineTo(0, -hb); c.bezierCurveTo(hl * 0.35, -hb, hl * 0.7, -hb * 0.75, hl, 0); c.closePath(); };
+  c.save(); c.translate(1.6, 2); hp(L, B); c.fillStyle = 'rgba(0, 20, 35, 0.25)'; c.fill(); c.restore();
+  c.lineCap = 'round'; c.lineJoin = 'round';
+  c.strokeStyle = '#2e1c0f'; c.lineWidth = 0.7; c.beginPath(); c.moveTo(-L / 2, 0); c.lineTo(-L / 2 - 2.6, 0); c.stroke();
+  c.strokeStyle = '#3a2616'; c.lineWidth = 0.6; c.beginPath(); c.moveTo(L / 2 - 1, 0); c.lineTo(L / 2 + L * 0.18, 0); c.stroke();
+  hp(L, B); c.fillStyle = pal.hull; c.fill(); c.strokeStyle = '#2e1c0f'; c.lineWidth = 0.5; c.stroke();
+  hp(L * 0.9, B * 0.74); c.fillStyle = pal.deck; c.fill();
+  c.strokeStyle = 'rgba(70, 45, 20, 0.35)'; c.lineWidth = 0.2; c.beginPath(); for (const y of [-B * 0.18, 0, B * 0.18]) { c.moveTo(-L * 0.4, y); c.lineTo(L * 0.36, y); } c.stroke();
+  const hx = -L * 0.3; c.strokeStyle = '#3a2616'; c.lineWidth = 0.18; c.beginPath(); c.arc(hx, 0, 0.7, 0, TAU);
+  for (let i = 0; i < 4; i++) { const a = (i * Math.PI) / 4; c.moveTo(hx - Math.cos(a) * 0.95, -Math.sin(a) * 0.95); c.lineTo(hx + Math.cos(a) * 0.95, Math.sin(a) * 0.95); } c.stroke();
+  for (const m of masts) {
+    c.save(); c.translate(m.x, 0);
+    const half = m.yard * 0.94, belly = 0.7 * 4;
+    c.beginPath(); c.moveTo(0, -half); c.quadraticCurveTo(belly * 2, 0, 0, half); c.quadraticCurveTo(belly * 0.5, 0, 0, -half); c.closePath();
+    c.fillStyle = pal.sail; c.fill(); c.strokeStyle = 'rgba(120, 100, 70, 0.7)'; c.lineWidth = 0.2; c.stroke();
+    c.strokeStyle = '#3a2616'; c.lineWidth = 0.6; c.beginPath(); c.moveTo(0, -m.yard); c.lineTo(0, m.yard); c.stroke(); c.restore();
+    c.fillStyle = '#2e1c0f'; c.beginPath(); c.arc(m.x, 0, 0.75, 0, TAU); c.fill();
+  }
+  pennant(masts.reduce((a, b) => (b.yard > a.yard ? b : a)).x);
+}
+
+// ---------- the sheet ----------
+const SHIPS = [
+  ['Today: brig', () => today(28, 8, [{ x: 6.5, yard: 6.8 }, { x: -4.5, yard: 8 }])],
+  ['Sloop', sloop],
+  ['Brig', brig],
+  ['Fluyt', fluyt],
+  ['Galleon', galleon],
+  ['Baghlah', baghlah],
+];
+
+if (location.search.includes('baghlah')) {
+  // The baghlah furled and under sail at the deck zoom, and at the sailing zoom beside the brig and the fluyt.
+  c.scale(DPR, DPR); c.fillStyle = '#1c5878'; c.fillRect(0, 0, W, H);
+  const place = (x, y, zoom, draw) => { c.save(); c.translate(x, y); c.scale(zoom, zoom); c.rotate(-Math.PI / 2); c.lineCap = 'round'; c.lineJoin = 'round'; draw(); c.restore(); };
+  // Three variants furled, so the deck shows, and the same three under sail at the sailing zoom beside the brig and the fluyt.
+  [['Trader', 0, 200], ['Laden', 1, 560], ['Armed', 2, 920]].forEach(([name, v, x], i) => {
+    seed = 61 + i; place(x, 500, 14, () => baghlah(false, v));
+    c.fillStyle = 'rgba(255,255,255,.85)'; c.font = '600 15px system-ui'; c.textAlign = 'center'; c.fillText('Baghlah, ' + name.toLowerCase() + ', furled', x, 846);
+  });
+  [['Trader', () => baghlah(true, 0)], ['Laden', () => baghlah(true, 1)], ['Armed', () => baghlah(true, 2)], ['Brig', brig], ['Fluyt', fluyt]].forEach(([name, draw], i) => {
+    seed = 71 + i; place(1130 + (i % 2) * 140 + (i > 1 ? 0 : 0), 130 + Math.floor(i / 2) * 150, 2.6, draw);
+    c.fillStyle = 'rgba(255,255,255,.7)'; c.font = '13px system-ui'; c.textAlign = 'center'; c.fillText(name, 1130 + (i % 2) * 140, 190 + Math.floor(i / 2) * 150);
+  });
+  c.font = '13px system-ui'; c.fillStyle = 'rgba(255,255,255,.6)'; c.fillText('Sailing zoom', 1200, 450);
+} else if (location.search.includes('nautilus')) {
+  // The Nautilus in line art, furled and under sail, beside the fluyt she shares a job with.
+  c.scale(DPR, DPR); c.fillStyle = '#1c5878'; c.fillRect(0, 0, W, H);
+  const three = [['Nautilus, furled', () => nautilus(false)], ['Nautilus, under sail', () => nautilus(true)], ['First pass: fluyt', fluyt]];
+  const xs = [200, 560, 920];
+  const place = (x, y, zoom, draw) => { c.save(); c.translate(x, y); c.scale(zoom, zoom); c.rotate(-Math.PI / 2); c.lineCap = 'round'; c.lineJoin = 'round'; draw(); c.restore(); };
+  three.forEach(([name, draw], i) => {
+    seed = 41 + i;
+    place(xs[i], 500, 17, draw);
+    c.fillStyle = 'rgba(255,255,255,.85)'; c.font = '600 15px system-ui'; c.textAlign = 'center'; c.fillText(name, xs[i], 846);
+  });
+  [['Nautilus', () => nautilus(true)], ['Fluyt', fluyt], ['Brig', brig], ['Reaver', reaver]].forEach(([name, draw], i) => {
+    seed = 51 + i;
+    place(1200 + (i % 2) * 180, 220 + Math.floor(i / 2) * 330, 2.6, draw);
+    c.fillStyle = 'rgba(255,255,255,.7)'; c.font = '13px system-ui'; c.textAlign = 'center'; c.fillText(name, 1200 + (i % 2) * 180, 330 + Math.floor(i / 2) * 330);
+  });
+  c.font = '13px system-ui'; c.fillStyle = 'rgba(255,255,255,.6)'; c.fillText('Sailing zoom', 1290, 846);
+} else if (location.search.includes('fantasy')) {
+  c.scale(DPR, DPR); c.fillStyle = '#1c5878'; c.fillRect(0, 0, W, H);
+  const four = [['Historical: privateer brig', privateer], ['Reaver', reaver], ['Leviathan', leviathan], ['Swanwing', swanwing]];
+  const xs = [170, 500, 830, 1160];
+  four.forEach(([name, draw], i) => {
+    seed = 31 + i;
+    c.save(); c.translate(xs[i], 490); c.scale(15, 15); c.rotate(-Math.PI / 2); c.lineCap = 'round'; c.lineJoin = 'round'; draw(); c.restore();
+    c.save(); c.translate(1410, 130 + i * 185); c.scale(2.6, 2.6); c.rotate(-Math.PI / 2); c.lineCap = 'round'; c.lineJoin = 'round'; draw(); c.restore();
+    c.fillStyle = 'rgba(255,255,255,.85)'; c.font = '600 15px system-ui'; c.textAlign = 'center'; c.fillText(name, xs[i], 846);
+  });
+  c.font = '13px system-ui'; c.fillStyle = 'rgba(255,255,255,.6)'; c.fillText('Sailing zoom', 1410, 846);
+} else if (location.search.includes('brig')) {
+  c.scale(DPR, DPR); c.fillStyle = '#1c5878'; c.fillRect(0, 0, W, H);
+  const three = [["Today: brig", SHIPS[0][1]], ['First pass: brig', brig], ['From Chapman plate XL No. 11: privateer brig', privateer]];
+  const xs = [200, 600, 1040];
+  three.forEach(([name, draw], i) => {
+    seed = 21 + i;
+    c.save(); c.translate(xs[i], 520); c.scale(17, 17); c.rotate(-Math.PI / 2); c.lineCap = 'round'; c.lineJoin = 'round'; draw(); c.restore();
+    c.save(); c.translate(1350 + (i - 1) * 60, 700); c.scale(2.6, 2.6); c.rotate(-Math.PI / 2); c.lineCap = 'round'; c.lineJoin = 'round'; draw(); c.restore();
+    c.fillStyle = 'rgba(255,255,255,.85)'; c.font = '600 15px system-ui'; c.textAlign = 'center'; c.fillText(name, xs[i], 846);
+  });
+  c.font = '13px system-ui'; c.fillStyle = 'rgba(255,255,255,.6)'; c.fillText('Sailing zoom', 1350, 790);
+} else if (location.search.includes('plan')) {
+  c.scale(DPR, DPR); c.fillStyle = '#1c5878'; c.fillRect(0, 0, W, H);
+  const three = [["Today: brig", SHIPS[0][1]], ['First pass: galleon', galleon], ['From Chapman plate IX: hagboat', hagboat]];
+  const xs = [190, 610, 1060];
+  three.forEach(([name, draw], i) => {
+    seed = 11 + i;
+    c.save(); c.translate(xs[i], 478); c.scale(14, 14); c.rotate(-Math.PI / 2); c.lineCap = 'round'; c.lineJoin = 'round'; draw(); c.restore();
+    c.save(); c.translate(1340 + (i - 1) * 75, 700); c.scale(2.6, 2.6); c.rotate(-Math.PI / 2); c.lineCap = 'round'; c.lineJoin = 'round'; draw(); c.restore();
+    c.fillStyle = 'rgba(255,255,255,.85)'; c.font = '600 15px system-ui'; c.textAlign = 'center'; c.fillText(name, xs[i], 846);
+  });
+  c.font = '13px system-ui'; c.fillStyle = 'rgba(255,255,255,.6)'; c.fillText('Sailing zoom', 1340, 800);
+} else {
+c.scale(DPR, DPR);
+c.fillStyle = '#1c5878'; c.fillRect(0, 0, W, H);
+function row(zoom, cy, xs) {
+  SHIPS.forEach(([name, draw], i) => {
+    seed = 7 + i;
+    c.save(); c.translate(xs[i], cy); c.scale(zoom, zoom); c.rotate(-Math.PI / 2); c.lineCap = 'round'; c.lineJoin = 'round';
+    draw();
+    c.restore();
+  });
+}
+const big = [130, 370, 620, 880, 1130, 1380];
+row(9, 330, big);
+c.fillStyle = 'rgba(255,255,255,.85)'; c.font = '600 15px system-ui'; c.textAlign = 'center';
+SHIPS.forEach(([name], i) => c.fillText(name, big[i], 640));
+c.font = '13px system-ui'; c.fillStyle = 'rgba(255,255,255,.6)'; c.textAlign = 'left';
+c.fillText('On deck (zoom 9)', 20, 28);
+c.fillText('Sailing (zoom 2.6)', 20, 690);
+row(2.6, 770, big);
+}
+</script>
