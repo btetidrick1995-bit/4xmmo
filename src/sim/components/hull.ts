@@ -4,6 +4,7 @@ import type { Game, Player, World } from '../game.ts';
 import { directionAwayFromNearestLand, distanceToNearestShoreline } from '../islands.ts';
 import { directionAwayFromNearestObstacle, distanceToNearestObstacle } from './footprint.ts';
 import { createStorage } from '../items.ts';
+import { clamp } from '../math.ts';
 import { def, kindDef } from '../kinds.ts';
 import type { KindId } from '../kinds.ts';
 import { loaded } from './guns.ts';
@@ -118,6 +119,48 @@ export function pointInHull(s: Ship, x: number, y: number, grow = 0.5): boolean 
     if (ex * ex + ey * ey < reachOfThis * reachOfThis) return true;
   }
   return false;
+}
+
+/**
+ * Where a straight run from one point to another first meets a ship's hull, with every circle
+ * of it `grow` metres bigger: the place, or nothing if the run misses her. For what moves a
+ * few metres in a step: asking only where it ends could miss a part of her that it crossed.
+ */
+export function hullMetBetween(s: Ship, x0: number, y0: number, x1: number, y1: number, grow = 0.5): { x: number; y: number } | null {
+  const { circles, reach } = hullShape(def(s, 'hull'));
+  const ax = x0 - s.pos.x;
+  const ay = y0 - s.pos.y;
+  const dx = x1 - x0;
+  const dy = y1 - y0;
+  const a = dx * dx + dy * dy;
+  // The nearest the run comes to her middle: if that is beyond her reach, it misses her.
+  const along = a > 0 ? clamp(-(ax * dx + ay * dy) / a, 0, 1) : 0;
+  const nx = ax + dx * along;
+  const ny = ay + dy * along;
+  const near = reach + grow;
+  if (nx * nx + ny * ny >= near * near) return null;
+
+  // In her own frame, a run meets each circle where a quadratic in how far along it is has its first root.
+  const fx = Math.cos(s.heading);
+  const fy = Math.sin(s.heading);
+  const px = ax * fx + ay * fy;
+  const py = -ax * fy + ay * fx;
+  const vx = dx * fx + dy * fy;
+  const vy = -dx * fy + dy * fx;
+  let first = Infinity;
+  for (const [cx, cy, r] of circles) {
+    const ex = px - cx;
+    const ey = py - cy;
+    const c = ex * ex + ey * ey - (r + grow) * (r + grow);
+    if (c < 0) return { x: x0, y: y0 };
+    if (a === 0) continue;
+    const b = ex * vx + ey * vy;
+    const disc = b * b - a * c;
+    if (disc < 0) continue;
+    const t = (-b - Math.sqrt(disc)) / a;
+    if (t >= 0 && t <= 1 && t < first) first = t;
+  }
+  return first <= 1 ? { x: x0 + dx * first, y: y0 + dy * first } : null;
 }
 
 /**

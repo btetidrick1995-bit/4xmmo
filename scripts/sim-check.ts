@@ -30,7 +30,7 @@ import { pierClosest } from '../src/sim/islands.ts';
 import { between, decode, encode } from '../src/net/wire.ts';
 import { BUILD_REACH, WORK_TIME, cancelJob, checkPlacement, demolishBlock, jobProgress, markDemolish, markUpgrade, placeGhost as place, upgradeBlock } from '../src/sim/components/building.ts';
 import { GUN_RANGE, orderFire } from '../src/sim/components/guns.ts';
-import { collideShip, hullShape, pointInHull, SINK_TIME } from '../src/sim/components/hull.ts';
+import { collideShip, hullMetBetween, hullShape, pointInHull, SINK_TIME } from '../src/sim/components/hull.ts';
 import type { Ship } from '../src/sim/components/hull.ts';
 import { drive, speed } from '../src/sim/components/motion.ts';
 import { ARRIVE } from '../src/sim/orders/move.ts';
@@ -231,6 +231,14 @@ function gunnery(dist: number, side: 0 | 1) {
   check('a point just inside her beam is in her hull', pointInHull(brig, beam / 2 - 0.5, 0), '');
   check('a point well off her beam is not', !pointInHull(brig, beam / 2 + 2, 0), '');
   check('a point well off her bow is not', !pointInHull(brig, 0, -(length / 2 + 2)), '');
+  // A run across a hull is caught where it enters, even if no step of it ends inside her.
+  const across = hullMetBetween(brig, -40, 0, 40, 0);
+  check('a run right across a hull meets it where it comes in', !!across && across.x < 0 && Math.abs(across.x) < beam / 2 + 1 && !pointInHull(brig, -40, 0) && !pointInHull(brig, 40, 0), across ? `met at ${across.x.toFixed(1)}, ${across.y.toFixed(1)}` : 'missed');
+  check('a run that passes beside her misses', hullMetBetween(brig, beam / 2 + 3, -40, beam / 2 + 3, 40) === null, '');
+  check('a run that stops short of her misses', hullMetBetween(brig, -40, 0, -beam / 2 - 3, 0) === null, '');
+  const inside = hullMetBetween(brig, 0, 0, 30, 0);
+  check('a run that starts inside her meets her where it starts', !!inside && inside.x === 0 && inside.y === 0, '');
+  check('a run along her length meets her at her bow', (() => { const m = hullMetBetween(brig, 0, -60, 0, 60); return !!m && Math.abs(m.y + length / 2) < 2.5; })(), '');
   const bastioned = { length: 30, beam: 7, circles: [[0, 0, 3.5], [4.5, 4.4, 1.3]] as [number, number, number][] };
   check('a circle that sticks out sets her reach', Math.abs(hullShape(bastioned).reach - (Math.hypot(4.5, 4.4) + 1.3)) < 1e-9, `${hullShape(bastioned).reach.toFixed(2)} m`);
 }
