@@ -17,23 +17,7 @@ The rules in `src/sim` cannot grow to that as they are. Each kind of thing has i
 
 ## Terms
 
-These words are used with their usual meaning, and each has exactly one meaning in this codebase. Where a word is already in use for something else, the other use is renamed. Consistency comes before the size of the rename.
-
-| Term | Meaning | In code |
-|---|---|---|
-| **Entity** | One thing in the world: this brig, that crab. An id, a kind, and its components. | `Entity`, `game.entities`, `src/sim/entities.ts` |
-| **Component** | One aspect of an entity: a hull, health, storage, guns. A kind holds the component's definition; an entity holds its state. Both go by the same name. | `src/sim/components/health.ts` exports `HealthDef` and `Health` |
-| **System** | A function that runs one rule over every entity with certain components, once a tick. | functions named `step…`, listed in `stepGame` |
-| **Kind** | A sort of entity: a brig, a crab, a sawmill. Data, written once, never changed while the game runs. | `KindDef`, `KindId`, `KINDS`, `src/sim/kinds/` |
-| **Tick** | One advance of the world by the server. | `stepGame` |
-| **Intent** | What an entity is trying to do this tick: where to steer, what to shoot at. | `entity.intent` |
-| **Order** | What a player has told a unit to do. Queued on the unit. | `Order`, `src/sim/orders/` |
-| **Command** | What a client sends the server. Some commands give orders. | `Command`, `applyCommand` |
-| **Storage** | Goods held by an entity: a hold, a pack, a storehouse. | `entity.storage`, `Storage` |
-| **Store** | Where the server saves what must outlive a restart. | `server/store.ts` |
-| **World** | What a client may be shown: the entities, the players, the harbours. | `World` |
-| **Game** | The world, and what only the server needs to run it. | `Game extends World` |
-| **Change** | One numbered item in this plan. "Step" is kept for functions. | |
+The terms themselves are now kept in `CLAUDE.md`, under "Terms". In this plan a **change** is one numbered item; "step" is kept for functions.
 
 Renames these terms require:
 
