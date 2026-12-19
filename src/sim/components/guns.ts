@@ -3,7 +3,7 @@ import { def } from '../kinds.ts';
 import type { KindId } from '../kinds.ts';
 import { clamp, wrapAngle } from '../math.ts';
 import { GUNS } from '../kinds/guns.ts';
-import type { GunId } from '../kinds/guns.ts';
+import type { GunId, GunSize } from '../kinds/guns.ts';
 import { fireCannonball } from './cannonball.ts';
 import { ships } from './hull.ts';
 import type { Ship } from './hull.ts';
@@ -22,6 +22,8 @@ export interface Mount {
   face: number;
   /** How far it can swing either side of that, in radians. */
   arc: number;
+  /** The biggest gun there is room for here. A smaller one goes here too. */
+  takes: GunSize;
   /** The gun she carries here as standard. Which gun stands here now is the ship's own: see `Gun`. */
   standard: GunId;
 }
@@ -75,6 +77,15 @@ export function makeReady(guns: Guns): void {
     g.reload = 0;
     g.fireIn = -1;
   }
+}
+
+/** Why a gun cannot be stood on one of her mounts, or '' if it can. */
+export function fitBlock(ship: Ship, i: number, gun: GunId): string {
+  const m = def(ship, 'guns').mounts[i];
+  if (!m) return 'She has no such mount';
+  if (ship.guns.mounts[i].gun === gun) return 'That gun is there already';
+  if (GUNS[gun].size > m.takes) return 'Too big for this mount';
+  return '';
 }
 
 /**

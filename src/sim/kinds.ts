@@ -147,6 +147,8 @@ export function checkKinds(): string[] {
       if (!kind.guns.mounts.length) say('guns need at least one mount');
       for (const m of kind.guns.mounts) {
         if (!(m.standard in GUNS)) say(`a mount names a gun that does not exist: ${m.standard}`);
+        else if (GUNS[m.standard].size > m.takes) say(`a mount has no room for the gun it carries as standard: ${m.standard}`);
+        if (![1, 2, 3].includes(m.takes)) say('every mount takes a gun of size 1, 2 or 3');
         if (![m.x, m.y, m.face].every(Number.isFinite) || !(m.arc > 0 && m.arc <= Math.PI)) say('every mount needs a place, a way it faces, and an arc of more than 0 and at most half a turn');
       }
     }
@@ -177,6 +179,8 @@ export function checkKinds(): string[] {
     }
   }
   for (const [id, gun] of Object.entries(GUNS)) {
+    if (!gun.name) wrong.push(`gun ${id}: it needs a name`);
+    if (![1, 2, 3].includes(gun.size)) wrong.push(`gun ${id}: its size must be 1, 2 or 3`);
     if (!(gun.reload > 0 && gun.speed > 0 && gun.range > 0 && gun.spread >= 0)) wrong.push(`gun ${id}: reload, speed and range must be more than 0, and spread 0 or more`);
     if (!(KINDS as Record<string, KindDef>)[gun.shot]?.cannonball) wrong.push(`gun ${id}: it fires a kind that is not a cannonball: ${gun.shot}`);
   }

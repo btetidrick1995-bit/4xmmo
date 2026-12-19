@@ -29,7 +29,7 @@ import type { Game, PlayerInput } from '../src/sim/game.ts';
 import { pierClosest } from '../src/sim/islands.ts';
 import { between, decode, encode } from '../src/net/wire.ts';
 import { BUILD_REACH, WORK_TIME, cancelJob, checkPlacement, demolishBlock, jobProgress, markDemolish, markUpgrade, placeGhost as place, upgradeBlock } from '../src/sim/components/building.ts';
-import { canFire, fit, gunReach, orderFire, sideLoaded } from '../src/sim/components/guns.ts';
+import { canFire, fit, fitBlock, gunReach, orderFire, sideLoaded } from '../src/sim/components/guns.ts';
 import { collideShip, hullMetBetween, hullShape, pointInHull, separateShips, SINK_TIME } from '../src/sim/components/hull.ts';
 import type { Ship } from '../src/sim/components/hull.ts';
 import { drive, speed } from '../src/sim/components/motion.ts';
@@ -403,6 +403,11 @@ check('out of range falls short', far.hulk.health.hp === def(far.hulk, 'health')
   for (let i = 0; i < 1 / STEP; i++) tick(g, { turn: 0 }, STEP);
   const [light, , plain] = refit.guns.mounts;
   check('a gun fitted in place of another starts unloaded', unloaded === 4, `${unloaded.toFixed(1)} s to load when fitted`);
+  // A gun goes only where there is room for it: a brig's mounts take a cannon or smaller.
+  const small = shipAt(soloGame(1, SPAWN), SPAWN.x, SPAWN.y, 'sloop', 0);
+  const big = shipAt(soloGame(1, SPAWN), SPAWN.x, SPAWN.y, 'galleon', 0);
+  const blocks = [fitBlock(fresh, 0, 'light-cannon'), fitBlock(fresh, 0, 'heavy-cannon'), fitBlock(fresh, 0, 'cannon'), fitBlock(fresh, 8, 'light-cannon'), fitBlock(small, 0, 'cannon'), fitBlock(big, 0, 'light-cannon'), fitBlock(big, 0, 'cannon')];
+  check('a gun fits a mount with room for it, and not a smaller mount, a mount she has not got, or one it stands on already', blocks[0] === '' && blocks[1] !== '' && blocks[2] !== '' && blocks[3] !== '' && blocks[4] !== '' && blocks[5] === '' && blocks[6] === '', blocks.map((why) => why || 'fits').join(' · '));
   check('a fitted gun loads at its own rate, and its neighbours at theirs', mounts[0].face < 0 && mounts[2].face < 0 && Math.abs(light.reload - 3.2) < 0.4 && Math.abs(plain.reload - 5.2) < 0.4, `a second after firing: the light cannon ${light.reload.toFixed(1)} s, the cannon beside it ${plain.reload.toFixed(1)} s`);
 }
 

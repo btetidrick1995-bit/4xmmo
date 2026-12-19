@@ -4,7 +4,14 @@ import type { Mount } from '../components/guns.ts';
 // on: how long it takes to load, how fast and how far it throws what it fires, how wide it
 // strays, and which kind of shot it fires. Where a gun stands on the ship is for the ship's row.
 
+/** How big a gun is, and how big a gun a mount has room for: 1 is small, 2 medium, 3 large. */
+export type GunSize = 1 | 2 | 3;
+
 export interface GunDef {
+  /** What a player is shown it as. */
+  name: string;
+  /** How big it is. It goes only on a mount that takes a gun this big or bigger. */
+  size: GunSize;
   /** Seconds to load it again after it has fired. */
   reload: number;
   /** How fast shot leaves it, in metres a second. */
@@ -21,11 +28,11 @@ export interface GunDef {
 const FLIGHT = 1.9;
 const SPEED = 120;
 
-/** Every gun there is. The three cannon are the same but for how long they take to load. */
+/** Every gun there is. The three cannon are the same but for their size and how long they take to load. */
 export const GUNS = {
-  'light-cannon': { reload: 4, speed: SPEED, range: SPEED * FLIGHT, spread: 0.035, shot: 'cannonball' },
-  cannon: { reload: 6, speed: SPEED, range: SPEED * FLIGHT, spread: 0.035, shot: 'cannonball' },
-  'heavy-cannon': { reload: 8, speed: SPEED, range: SPEED * FLIGHT, spread: 0.035, shot: 'cannonball' },
+  'light-cannon': { name: 'Light cannon', size: 1, reload: 4, speed: SPEED, range: SPEED * FLIGHT, spread: 0.035, shot: 'cannonball' },
+  cannon: { name: 'Cannon', size: 2, reload: 6, speed: SPEED, range: SPEED * FLIGHT, spread: 0.035, shot: 'cannonball' },
+  'heavy-cannon': { name: 'Heavy cannon', size: 3, reload: 8, speed: SPEED, range: SPEED * FLIGHT, spread: 0.035, shot: 'cannonball' },
 } satisfies Record<string, GunDef>;
 
 export type GunId = keyof typeof GUNS;
@@ -33,11 +40,12 @@ export type GunId = keyof typeof GUNS;
 /**
  * A broadside: one gun at each place along the ship, on the rail of each side, facing
  * straight out and able to swing about 35 degrees either way. `at` is how far forward of
- * midships each stands, and `beam` is how wide the ship is where they stand.
+ * midships each stands, and `beam` is how wide the ship is where they stand. Each mount has
+ * room for the gun named and for any smaller, and for none bigger.
  */
 export function broadside(gun: GunId, at: number[], beam: number): Mount[] {
   return at.flatMap((x) => [
-    { x, y: -beam / 2, face: -Math.PI / 2, arc: 0.6, standard: gun },
-    { x, y: beam / 2, face: Math.PI / 2, arc: 0.6, standard: gun },
+    { x, y: -beam / 2, face: -Math.PI / 2, arc: 0.6, takes: GUNS[gun].size, standard: gun },
+    { x, y: beam / 2, face: Math.PI / 2, arc: 0.6, takes: GUNS[gun].size, standard: gun },
   ]);
 }
