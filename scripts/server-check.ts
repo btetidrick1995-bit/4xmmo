@@ -83,6 +83,21 @@ const b = await connect('Bart');
   check('each stands on the beach, off their ship', !isAboard(me.person) && !isAboard(him.person) && Math.hypot(me.person.pos.x - HOME.spawn.x, me.person.pos.y - HOME.spawn.y) < 1, `Anne at ${me.person.pos.x.toFixed(0)}, ${me.person.pos.y.toFixed(0)}`);
 }
 
+// --- Fitting a gun: a command, checked by the server, and seen by everyone ---------------
+{
+  const hers = a.game().player.id;
+  // Bart asks for a gun on Anne's ship, and Anne for one too big, one that is not a gun, and one where she has no mount.
+  b.cmd({ c: 'fit', ship: hers, mount: 1, gun: 'light-cannon' });
+  a.cmd({ c: 'fit', ship: hers, mount: 2, gun: 'heavy-cannon' });
+  a.cmd({ c: 'fit', ship: hers, mount: 2, gun: 'constructor' });
+  a.cmd({ c: 'fit', ship: hers, mount: 99, gun: 'light-cannon' });
+  a.cmd({ c: 'fit', ship: hers, mount: 0, gun: 'light-cannon' });
+  await sleep(300);
+  const mine = a.game().player.guns.mounts.map((gun) => gun.gun).join(' ');
+  const his = b.game().ships.find((ship) => ship.id === hers)?.guns.mounts.map((gun) => gun.gun).join(' ');
+  check('a player fits a gun to their own moored ship, the other sees it, and nothing else asked for is done', mine === 'light-cannon cannon cannon cannon cannon cannon cannon cannon' && his === mine, `Anne's guns: ${mine}; as Bart sees them: ${his}`);
+}
+
 // --- Walking, boarding, sailing: all by controls and commands -----------------------
 {
   // Walk down the pier to the ship, climb aboard, take the helm.

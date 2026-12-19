@@ -1,7 +1,10 @@
 import { transfer } from './items.ts';
 import type { ItemId } from './items.ts';
 import { ITEMS } from './items.ts';
-import { orderFire } from './components/guns.ts';
+import { fit, fitBlock, orderFire } from './components/guns.ts';
+import type { Ship } from './components/hull.ts';
+import { GUNS } from './kinds/guns.ts';
+import type { GunId } from './kinds/guns.ts';
 import { canOrder, giveOrder, readOrder } from './components/orders.ts';
 import type { Order } from './components/orders.ts';
 import { orderSail } from './components/sails.ts';
@@ -24,6 +27,8 @@ export type Command =
   | { c: 'sail'; d: 1 | -1 }
   /** Fire the guns that can bear on a point in the world. */
   | { c: 'fire'; x: number; y: number }
+  /** Stand another gun on one of the mounts of a ship of yours, in place of the one there. `mount` is its place in her kind's list of mounts. */
+  | { c: 'fit'; ship: number; mount: number; gun: GunId }
   /** The F key: take or leave the helm, climb aboard. */
   | { c: 'interact' }
   /** Hold F: dock, cast off, or jump overboard. */
@@ -75,6 +80,14 @@ export function applyCommand(game: Game, who: Player, raw: unknown): void {
     case 'fire':
       if (atHelm && num(cmd.x) && num(cmd.y)) orderFire(ship, cmd.x, cmd.y);
       return;
+    case 'fit': {
+      const s = num(cmd.ship) ? byId(game, cmd.ship) : undefined;
+      if (!s?.guns || !s.hull || !Number.isInteger(cmd.mount) || typeof cmd.gun !== 'string' || !Object.hasOwn(GUNS, cmd.gun)) return;
+      const mount = cmd.mount as number;
+      const gun = cmd.gun as GunId;
+      if (fitBlock(s as Ship, mount, gun, who.id) === '') fit(s as Ship, mount, gun);
+      return;
+    }
     case 'interact':
       interact(game, who);
       return;

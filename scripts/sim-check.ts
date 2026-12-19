@@ -403,11 +403,40 @@ check('out of range falls short', far.hulk.health.hp === def(far.hulk, 'health')
   for (let i = 0; i < 1 / STEP; i++) tick(g, { turn: 0 }, STEP);
   const [light, , plain] = refit.guns.mounts;
   check('a gun fitted in place of another starts unloaded', unloaded === 4, `${unloaded.toFixed(1)} s to load when fitted`);
-  // A gun goes only where there is room for it: a brig's mounts take a cannon or smaller.
-  const small = shipAt(soloGame(1, SPAWN), SPAWN.x, SPAWN.y, 'sloop', 0);
-  const big = shipAt(soloGame(1, SPAWN), SPAWN.x, SPAWN.y, 'galleon', 0);
-  const blocks = [fitBlock(fresh, 0, 'light-cannon'), fitBlock(fresh, 0, 'heavy-cannon'), fitBlock(fresh, 0, 'cannon'), fitBlock(fresh, 8, 'light-cannon'), fitBlock(small, 0, 'cannon'), fitBlock(big, 0, 'light-cannon'), fitBlock(big, 0, 'cannon')];
+  // A gun goes only where there is room for it: a brig's mounts take a cannon or smaller. Each of these ships is her player's and lies in her berth.
+  const home = soloGame(1, 'home', 'brig');
+  const me = home.local.id;
+  const moored = home.player;
+  const small = soloGame(1, 'home', 'sloop').player;
+  // A galleon is too long for a berth at home and starts off it, so she is tied up here by hand.
+  const yard = soloGame(1, 'home', 'galleon');
+  const big = yard.player;
+  moor(big, yard.harbors[0], 0, true);
+  const blocks = [fitBlock(moored, 0, 'light-cannon', me), fitBlock(moored, 0, 'heavy-cannon', me), fitBlock(moored, 0, 'cannon', me), fitBlock(moored, 8, 'light-cannon', me), fitBlock(small, 0, 'cannon', small.owner!), fitBlock(big, 0, 'light-cannon', big.owner!), fitBlock(big, 0, 'cannon', big.owner!)];
   check('a gun fits a mount with room for it, and not a smaller mount, a mount she has not got, or one it stands on already', blocks[0] === '' && blocks[1] !== '' && blocks[2] !== '' && blocks[3] !== '' && blocks[4] !== '' && blocks[5] === '' && blocks[6] === '', blocks.map((why) => why || 'fits').join(' · '));
+  // The fit command: only for a ship of yours, afloat and moored, and only what fitBlock allows. Anything else is ignored.
+  const gunsOf = (ship: Ship) => ship.guns.mounts.map((gun) => gun.gun).join(' ');
+  const asBuilt = gunsOf(moored);
+  const stranger = shipAt(home, SPAWN.x, SPAWN.y, 'brig');
+  for (const bad of [
+    { c: 'fit', ship: moored.id, mount: 0, gun: 'heavy-cannon' },
+    { c: 'fit', ship: moored.id, mount: 8, gun: 'light-cannon' },
+    { c: 'fit', ship: moored.id, mount: -1, gun: 'light-cannon' },
+    { c: 'fit', ship: moored.id, mount: 0.5, gun: 'light-cannon' },
+    { c: 'fit', ship: moored.id, mount: 0, gun: 'toString' },
+    { c: 'fit', ship: moored.id, mount: 0, gun: 7 },
+    { c: 'fit', ship: 'her', mount: 0, gun: 'light-cannon' },
+    { c: 'fit', ship: stranger.id, mount: 0, gun: 'light-cannon' },
+    { c: 'fit', ship: home.local.person.id, mount: 0, gun: 'light-cannon' },
+  ]) applyCommand(home, home.local, bad);
+  const refused = gunsOf(moored) === asBuilt && gunsOf(stranger) === asBuilt;
+  applyCommand(home, home.local, { c: 'fit', ship: moored.id, mount: 3, gun: 'light-cannon' });
+  const fitted = gunsOf(moored);
+  // A ship of the player's that is under way, not in a berth.
+  const sea = soloGame(1, SPAWN);
+  const atSea = [fitBlock(sea.player, 1, 'light-cannon', sea.local.id), fitBlock(stranger, 0, 'light-cannon', me)];
+  applyCommand(sea, sea.local, { c: 'fit', ship: sea.player.id, mount: 1, gun: 'light-cannon' });
+  check('the fit command changes one gun of a moored ship of yours, and nothing else it is asked', refused && fitted === 'cannon cannon cannon light-cannon cannon cannon cannon cannon' && moored.guns.mounts[3].reload === 4 && atSea.every((why) => why !== '') && sea.player.guns.mounts[1].gun === 'cannon', `moored: ${fitted}; at sea: ${atSea[0]}; another's: ${atSea[1]}`);
   check('a fitted gun loads at its own rate, and its neighbours at theirs', mounts[0].face < 0 && mounts[2].face < 0 && Math.abs(light.reload - 3.2) < 0.4 && Math.abs(plain.reload - 5.2) < 0.4, `a second after firing: the light cannon ${light.reload.toFixed(1)} s, the cannon beside it ${plain.reload.toFixed(1)} s`);
 }
 

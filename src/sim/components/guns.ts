@@ -79,8 +79,11 @@ export function makeReady(guns: Guns): void {
   }
 }
 
-/** Why a gun cannot be stood on one of her mounts, or '' if it can. */
-export function fitBlock(ship: Ship, i: number, gun: GunId): string {
+/** Why a player cannot have a gun stood on one of her mounts, or '' if they can. `by` is the id of the player. Her guns are changed only while she lies moored at a harbour. */
+export function fitBlock(ship: Ship, i: number, gun: GunId, by: number): string {
+  if (ship.owner !== by) return 'Not your ship';
+  if (ship.hull.sinking > 0) return 'She is sinking';
+  if (!ship.mooring) return 'Moor her at a harbour to change her guns';
   const m = def(ship, 'guns').mounts[i];
   if (!m) return 'She has no such mount';
   if (ship.guns.mounts[i].gun === gun) return 'That gun is there already';
@@ -91,7 +94,7 @@ export function fitBlock(ship: Ship, i: number, gun: GunId): string {
 /**
  * Stand another gun on one of her mounts, in place of the one there. It starts unloaded, and any
  * order the old gun had to fire is dropped. Besides `loaded`, this is the only place that says
- * which gun a mount holds. No command calls it yet.
+ * which gun a mount holds. The `fit` command calls it, once `fitBlock` has nothing against it.
  */
 export function fit(ship: Ship, i: number, gun: GunId): void {
   const g = ship.guns.mounts[i];
