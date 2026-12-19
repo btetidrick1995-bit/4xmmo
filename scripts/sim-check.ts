@@ -432,6 +432,12 @@ check('out of range falls short', far.hulk.health.hp === def(far.hulk, 'health')
   const refused = gunsOf(moored) === asBuilt && gunsOf(stranger) === asBuilt;
   applyCommand(home, home.local, { c: 'fit', ship: moored.id, mount: 3, gun: 'light-cannon' });
   const fitted = gunsOf(moored);
+  // A light cannon costs 2 iron, out of the 8 a new ship has. With the iron gone there is no having another.
+  const ironLeft = moored.storage.items.iron ?? 0;
+  moored.storage.items.iron = 1;
+  const broke = fitBlock(moored, 4, 'light-cannon', me);
+  applyCommand(home, home.local, { c: 'fit', ship: moored.id, mount: 4, gun: 'light-cannon' });
+  check('a gun is paid for out of the hold of the ship it goes on, and is not fitted if the hold has not enough', ironLeft === 6 && (moored.storage.items.timber ?? 0) === 24 && broke !== '' && gunsOf(moored) === fitted && moored.storage.items.iron === 1, `iron 8 → ${ironLeft} for a light cannon; with 1 iron: ${broke}`);
   // A ship of the player's that is under way, not in a berth.
   const sea = soloGame(1, SPAWN);
   const atSea = [fitBlock(sea.player, 1, 'light-cannon', sea.local.id), fitBlock(stranger, 0, 'light-cannon', me)];

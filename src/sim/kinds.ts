@@ -181,6 +181,9 @@ export function checkKinds(): string[] {
   for (const [id, gun] of Object.entries(GUNS)) {
     if (!gun.name) wrong.push(`gun ${id}: it needs a name`);
     if (![1, 2, 3].includes(gun.size)) wrong.push(`gun ${id}: its size must be 1, 2 or 3`);
+    for (const [item, n] of Object.entries(gun.cost)) {
+      if (!(item in ITEMS) || !(Number.isInteger(n) && n > 0)) wrong.push(`gun ${id}: its cost must be whole numbers of real items, each 1 or more: ${item} ${n}`);
+    }
     if (!(gun.reload > 0 && gun.speed > 0 && gun.range > 0 && gun.spread >= 0)) wrong.push(`gun ${id}: reload, speed and range must be more than 0, and spread 0 or more`);
     if (!(KINDS as Record<string, KindDef>)[gun.shot]?.cannonball) wrong.push(`gun ${id}: it fires a kind that is not a cannonball: ${gun.shot}`);
   }

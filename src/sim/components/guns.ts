@@ -4,6 +4,8 @@ import type { KindId } from '../kinds.ts';
 import { clamp, wrapAngle } from '../math.ts';
 import { GUNS } from '../kinds/guns.ts';
 import type { GunId, GunSize } from '../kinds/guns.ts';
+import { ITEMS } from '../items.ts';
+import { costEntries } from './building.ts';
 import { fireCannonball } from './cannonball.ts';
 import { ships } from './hull.ts';
 import type { Ship } from './hull.ts';
@@ -79,7 +81,7 @@ export function makeReady(guns: Guns): void {
   }
 }
 
-/** Why a player cannot have a gun stood on one of her mounts, or '' if they can. `by` is the id of the player. Her guns are changed only while she lies moored at a harbour. */
+/** Why a player cannot have a gun stood on one of her mounts, or '' if they can. `by` is the id of the player. Her guns are changed only while she lies moored at a harbour, and the gun is paid for out of her hold. */
 export function fitBlock(ship: Ship, i: number, gun: GunId, by: number): string {
   if (ship.owner !== by) return 'Not your ship';
   if (ship.hull.sinking > 0) return 'She is sinking';
@@ -88,6 +90,10 @@ export function fitBlock(ship: Ship, i: number, gun: GunId, by: number): string 
   if (!m) return 'She has no such mount';
   if (ship.guns.mounts[i].gun === gun) return 'That gun is there already';
   if (GUNS[gun].size > m.takes) return 'Too big for this mount';
+  // What it costs is in her own hold, or it is not to be had.
+  for (const [item, n] of costEntries(GUNS[gun].cost)) {
+    if ((ship.storage.items[item] ?? 0) < n) return `Not enough ${ITEMS[item].name.toLowerCase()} in her hold`;
+  }
   return '';
 }
 

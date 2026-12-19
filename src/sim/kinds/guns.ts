@@ -1,3 +1,4 @@
+import type { Cost } from '../components/building.ts';
 import type { Mount } from '../components/guns.ts';
 
 // Guns: what a ship's gun is. A gun is a row here, and a ship's guns name the row each stands
@@ -12,6 +13,8 @@ export interface GunDef {
   name: string;
   /** How big it is. It goes only on a mount that takes a gun this big or bigger. */
   size: GunSize;
+  /** The materials it takes to have one fitted, out of the hold of the ship it goes on. */
+  cost: Cost;
   /** Seconds to load it again after it has fired. */
   reload: number;
   /** How fast shot leaves it, in metres a second. */
@@ -28,11 +31,11 @@ export interface GunDef {
 const FLIGHT = 1.9;
 const SPEED = 120;
 
-/** Every gun there is. The three cannon are the same but for their size and how long they take to load. */
+/** Every gun there is. The three cannon are the same but for their size, what they cost and how long they take to load. */
 export const GUNS = {
-  'light-cannon': { name: 'Light cannon', size: 1, reload: 4, speed: SPEED, range: SPEED * FLIGHT, spread: 0.035, shot: 'cannonball' },
-  cannon: { name: 'Cannon', size: 2, reload: 6, speed: SPEED, range: SPEED * FLIGHT, spread: 0.035, shot: 'cannonball' },
-  'heavy-cannon': { name: 'Heavy cannon', size: 3, reload: 8, speed: SPEED, range: SPEED * FLIGHT, spread: 0.035, shot: 'cannonball' },
+  'light-cannon': { name: 'Light cannon', size: 1, cost: { iron: 2 }, reload: 4, speed: SPEED, range: SPEED * FLIGHT, spread: 0.035, shot: 'cannonball' },
+  cannon: { name: 'Cannon', size: 2, cost: { iron: 4, timber: 2 }, reload: 6, speed: SPEED, range: SPEED * FLIGHT, spread: 0.035, shot: 'cannonball' },
+  'heavy-cannon': { name: 'Heavy cannon', size: 3, cost: { iron: 8, timber: 4 }, reload: 8, speed: SPEED, range: SPEED * FLIGHT, spread: 0.035, shot: 'cannonball' },
 } satisfies Record<string, GunDef>;
 
 export type GunId = keyof typeof GUNS;
