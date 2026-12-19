@@ -93,8 +93,8 @@ export const SHIPS = {
     health: { max: 120 },
     guns: {
       mounts: REAVER_BASTIONS.flatMap(([x, , muzzle]) => [
-        { x, y: -muzzle, face: -Math.PI / 2, arc: 0.9, gun: 'cannon' as const },
-        { x, y: muzzle, face: Math.PI / 2, arc: 0.9, gun: 'cannon' as const },
+        { x, y: -muzzle, face: -Math.PI / 2, arc: 0.9, built: 'cannon' as const },
+        { x, y: muzzle, face: Math.PI / 2, arc: 0.9, built: 'cannon' as const },
       ]),
     },
     storage: { capacity: 2000 },

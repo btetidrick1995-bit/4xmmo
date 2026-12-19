@@ -203,7 +203,7 @@ export function drawFiringArcs(f: Frame, ship: Ship): void {
     const x = lot.reduce((sum, i) => sum + mounts[i].x, 0) / lot.length;
     const y = lot.reduce((sum, i) => sum + mounts[i].y, 0) / lot.length;
     const first = mounts[lot[0]];
-    const reach = GUNS[first.gun].range;
+    const reach = GUNS[first.built].range;
     ctx.beginPath();
     ctx.moveTo(x, y);
     ctx.arc(x, y, reach, face - first.arc, face + first.arc);
@@ -237,7 +237,7 @@ export function drawAim(f: Frame, ship: Ship, x: number, y: number): void {
     // Each line stops where its gun's shot would come down.
     const from = muzzle(ship, m);
     const far = Math.hypot(x - from.x, y - from.y) || 1;
-    const k = Math.min(1, GUNS[m.gun].range / far);
+    const k = Math.min(1, GUNS[m.built].range / far);
     ctx.moveTo(from.x, from.y);
     ctx.lineTo(from.x + (x - from.x) * k, from.y + (y - from.y) * k);
   }

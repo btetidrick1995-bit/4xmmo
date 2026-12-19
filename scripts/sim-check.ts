@@ -389,7 +389,7 @@ check('out of range falls short', far.hulk.health.hp === def(far.hulk, 'health')
 
   // Which gun stands on a mount is the ship's own: it starts as her kind's, and one can be changed without the rest.
   const fresh = shipAt(soloGame(1, SPAWN), SPAWN.x, SPAWN.y, 'brig', 0);
-  check('a new ship has on each mount the gun her kind names for it', fresh.guns.mounts.length === mounts.length && fresh.guns.mounts.every((gun, i) => gun.gun === mounts[i].gun), fresh.guns.mounts.map((gun) => gun.gun).join(' '));
+  check('a new ship has on each mount the gun her kind names for it', fresh.guns.mounts.length === mounts.length && fresh.guns.mounts.every((gun, i) => gun.gun === mounts[i].built), fresh.guns.mounts.map((gun) => gun.gun).join(' '));
   const g = soloGame(1, SPAWN);
   const refit = shipAt(g, SPAWN.x, SPAWN.y, 'brig', 0);
   g.ships = [refit];

@@ -22,7 +22,8 @@ export interface Mount {
   face: number;
   /** How far it can swing either side of that, in radians. */
   arc: number;
-  gun: GunId;
+  /** The gun she is built with here. Which gun stands here now is the ship's own: see `Gun`. */
+  built: GunId;
 }
 
 export interface GunsDef {
@@ -59,7 +60,7 @@ export const GUN_RANGE = GUNS.cannon.range;
 
 /** Guns for a ship new to the world: all loaded. */
 export function loaded(d: GunsDef): Guns {
-  return { aim: { x: 0, y: 0 }, mounts: d.mounts.map((m) => ({ gun: m.gun, reload: 0, fireIn: -1 })) };
+  return { aim: { x: 0, y: 0 }, mounts: d.mounts.map((m) => ({ gun: m.built, reload: 0, fireIn: -1 })) };
 }
 
 /** Everything loaded and nothing about to fire, at once: for a ship made new again. */
