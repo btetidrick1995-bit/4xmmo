@@ -29,7 +29,7 @@ import type { Game, PlayerInput } from '../src/sim/game.ts';
 import { pierClosest } from '../src/sim/islands.ts';
 import { between, decode, encode } from '../src/net/wire.ts';
 import { BUILD_REACH, WORK_TIME, cancelJob, checkPlacement, demolishBlock, jobProgress, markDemolish, markUpgrade, placeGhost as place, upgradeBlock } from '../src/sim/components/building.ts';
-import { canFire, GUN_RANGE, orderFire, sideLoaded } from '../src/sim/components/guns.ts';
+import { canFire, fit, GUN_RANGE, orderFire, sideLoaded } from '../src/sim/components/guns.ts';
 import { collideShip, hullMetBetween, hullShape, pointInHull, separateShips, SINK_TIME } from '../src/sim/components/hull.ts';
 import type { Ship } from '../src/sim/components/hull.ts';
 import { drive, speed } from '../src/sim/components/motion.ts';
@@ -386,6 +386,24 @@ check('out of range falls short', far.hulk.health.hp === def(far.hulk, 'health')
   const galleon = fire('galleon', 1);
   const longest = (ship: Ship) => Math.max(...ship.guns.mounts.map((gun) => gun.reload));
   check('a gun loads at the rate of its own kind', Math.abs(longest(sloop) - 3.6) < 0.5 && Math.abs(longest(brig) - 5.5) < 0.5 && Math.abs(longest(galleon) - 7.4) < 0.7, `longest left after a second: sloop ${longest(sloop).toFixed(1)}, brig ${longest(brig).toFixed(1)}, galleon ${longest(galleon).toFixed(1)}`);
+
+  // Which gun stands on a mount is the ship's own: it starts as her kind's, and one can be changed without the rest.
+  const fresh = shipAt(soloGame(1, SPAWN), SPAWN.x, SPAWN.y, 'brig', 0);
+  check('a new ship has on each mount the gun her kind names for it', fresh.guns.mounts.length === mounts.length && fresh.guns.mounts.every((gun, i) => gun.gun === mounts[i].gun), fresh.guns.mounts.map((gun) => gun.gun).join(' '));
+  const g = soloGame(1, SPAWN);
+  const refit = shipAt(g, SPAWN.x, SPAWN.y, 'brig', 0);
+  g.ships = [refit];
+  g.player = refit;
+  refit.sails.notch = 0;
+  fit(refit, 0, 'light-cannon');
+  const unloaded = refit.guns.mounts[0].reload;
+  for (let i = 0; i < 5 / STEP; i++) tick(g, { turn: 0 }, STEP);
+  // Mount 0 faces to port, so it is the port side that is fired; mount 2 is the next gun on that side.
+  orderFire(refit, refit.pos.x - 60, refit.pos.y);
+  for (let i = 0; i < 1 / STEP; i++) tick(g, { turn: 0 }, STEP);
+  const [light, , plain] = refit.guns.mounts;
+  check('a gun fitted in place of another starts unloaded', unloaded === 4, `${unloaded.toFixed(1)} s to load when fitted`);
+  check('a fitted gun loads at its own rate, and its neighbours at theirs', mounts[0].face < 0 && mounts[2].face < 0 && Math.abs(light.reload - 3.2) < 0.4 && Math.abs(plain.reload - 5.2) < 0.4, `a second after firing: the light cannon ${light.reload.toFixed(1)} s, the cannon beside it ${plain.reload.toFixed(1)} s`);
 }
 
 // Guns are aimed: what can bear on a point fires at it, and shot comes down there.

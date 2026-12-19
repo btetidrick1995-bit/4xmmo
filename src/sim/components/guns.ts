@@ -32,6 +32,8 @@ export interface GunsDef {
 
 /** One gun's state. */
 export interface Gun {
+  /** Which gun stands on this mount now. It starts as the one her kind names for the mount, and may be changed for another. */
+  gun: GunId;
   /** Seconds until it is loaded again (0 = ready). */
   reload: number;
   /** Seconds until it fires, if it has been ordered to; -1 if it has not. */
@@ -57,7 +59,7 @@ export const GUN_RANGE = GUNS.cannon.range;
 
 /** Guns for a ship new to the world: all loaded. */
 export function loaded(d: GunsDef): Guns {
-  return { aim: { x: 0, y: 0 }, mounts: d.mounts.map(() => ({ reload: 0, fireIn: -1 })) };
+  return { aim: { x: 0, y: 0 }, mounts: d.mounts.map((m) => ({ gun: m.gun, reload: 0, fireIn: -1 })) };
 }
 
 /** Everything loaded and nothing about to fire, at once: for a ship made new again. */
@@ -66,6 +68,18 @@ export function makeReady(guns: Guns): void {
     g.reload = 0;
     g.fireIn = -1;
   }
+}
+
+/**
+ * Stand another gun on one of her mounts, in place of the one there. It starts unloaded, and any
+ * order the old gun had to fire is dropped. Besides `loaded`, this is the only place that says
+ * which gun a mount holds. No command calls it yet.
+ */
+export function fit(ship: Ship, i: number, gun: GunId): void {
+  const g = ship.guns.mounts[i];
+  g.gun = gun;
+  g.fireIn = -1;
+  g.reload = GUNS[gun].reload;
 }
 
 /** Which side a mount is on: port if it faces to port, starboard if to starboard. Nothing for one that faces fore or aft. */
@@ -83,9 +97,8 @@ function onSide(ship: Ship, side: Side): number[] {
 export function sideLoaded(ship: Ship, side: Side): number {
   const mine = onSide(ship, side);
   if (!mine.length) return 0;
-  const { mounts } = def(ship, 'guns');
   let total = 0;
-  for (const i of mine) total += ship.guns.mounts[i].fireIn >= 0 ? 0 : 1 - ship.guns.mounts[i].reload / GUNS[mounts[i].gun].reload;
+  for (const i of mine) total += ship.guns.mounts[i].fireIn >= 0 ? 0 : 1 - ship.guns.mounts[i].reload / GUNS[ship.guns.mounts[i].gun].reload;
   return total / mine.length;
 }
 
@@ -130,16 +143,16 @@ export function stepGuns(game: Game, dt: number): void {
       if (g.fireIn < 0) continue;
       g.fireIn -= dt;
       if (g.fireIn > 0) continue;
-      fireGun(game, s, mounts[i]);
+      fireGun(game, s, mounts[i], g.gun);
       g.fireIn = -1;
-      g.reload = GUNS[mounts[i].gun].reload;
+      g.reload = GUNS[g.gun].reload;
     }
   }
 }
 
-/** A gun goes off toward the aim of the ship. Shot leaves at the speed of the gun, whatever way the ship is going, and flies as far as the aim is, or as far as the gun throws if that is less. */
-function fireGun(game: Game, ship: Ship, m: Mount): void {
-  const gun = GUNS[m.gun];
+/** A gun goes off toward the aim of the ship, from the mount it stands on. Shot leaves at the speed of the gun, whatever way the ship is going, and flies as far as the aim is, or as far as the gun throws if that is less. */
+function fireGun(game: Game, ship: Ship, m: Mount, id: GunId): void {
+  const gun = GUNS[id];
   const at = muzzle(ship, m);
   const dx = ship.guns.aim.x - at.x;
   const dy = ship.guns.aim.y - at.y;
