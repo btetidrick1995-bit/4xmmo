@@ -146,7 +146,7 @@ export function checkKinds(): string[] {
       if (!kind.hull) say('guns need a hull');
       if (!kind.guns.mounts.length) say('guns need at least one mount');
       for (const m of kind.guns.mounts) {
-        if (!(m.built in GUNS)) say(`a mount names a gun that does not exist: ${m.built}`);
+        if (!(m.standard in GUNS)) say(`a mount names a gun that does not exist: ${m.standard}`);
         if (![m.x, m.y, m.face].every(Number.isFinite) || !(m.arc > 0 && m.arc <= Math.PI)) say('every mount needs a place, a way it faces, and an arc of more than 0 and at most half a turn');
       }
     }

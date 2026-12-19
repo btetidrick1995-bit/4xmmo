@@ -37,7 +37,7 @@ export type GunId = keyof typeof GUNS;
  */
 export function broadside(gun: GunId, at: number[], beam: number): Mount[] {
   return at.flatMap((x) => [
-    { x, y: -beam / 2, face: -Math.PI / 2, arc: 0.6, built: gun },
-    { x, y: beam / 2, face: Math.PI / 2, arc: 0.6, built: gun },
+    { x, y: -beam / 2, face: -Math.PI / 2, arc: 0.6, standard: gun },
+    { x, y: beam / 2, face: Math.PI / 2, arc: 0.6, standard: gun },
   ]);
 }

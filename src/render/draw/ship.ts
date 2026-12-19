@@ -192,7 +192,7 @@ export function drawFiringArcs(f: Frame, ship: Ship): void {
   const { ctx } = f;
   if (ship.hull.sinking > 0) return;
   const { mounts } = def(ship, 'guns');
-  // The reach is that of the gun standing on the mount now, which need not be the one she was built with.
+  // The reach is that of the gun standing on the mount now, which need not be the one she carries as standard.
   const reachOf = (i: number) => GUNS[ship.guns.mounts[i].gun].range;
   const lots = new Map<string, number[]>();
   mounts.forEach((m, i) => {
