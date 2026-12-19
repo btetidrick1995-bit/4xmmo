@@ -29,7 +29,7 @@ import type { Game, PlayerInput } from '../src/sim/game.ts';
 import { pierClosest } from '../src/sim/islands.ts';
 import { between, decode, encode } from '../src/net/wire.ts';
 import { BUILD_REACH, WORK_TIME, cancelJob, checkPlacement, demolishBlock, jobProgress, markDemolish, markUpgrade, placeGhost as place, upgradeBlock } from '../src/sim/components/building.ts';
-import { canFire, fit, GUN_RANGE, orderFire, sideLoaded } from '../src/sim/components/guns.ts';
+import { canFire, fit, gunReach, orderFire, sideLoaded } from '../src/sim/components/guns.ts';
 import { collideShip, hullMetBetween, hullShape, pointInHull, separateShips, SINK_TIME } from '../src/sim/components/hull.ts';
 import type { Ship } from '../src/sim/components/hull.ts';
 import { drive, speed } from '../src/sim/components/motion.ts';
@@ -284,7 +284,7 @@ check('a ball that strikes a hull says so, with her id and the way it was going'
 const port = gunnery(100, 0);
 check('port broadside misses a ship to starboard', port.hulk.health.hp === def(port.hulk, 'health').max && [...each(port.g, 'cannonball')].length === 0, `target hp ${port.hulk.health.hp}`);
 check('balls that miss come down in the water as impacts, none on a hull', impacts(port.g, 'water').length > 0 && impacts(port.g, 'hull').length === 0, `${impacts(port.g, 'water').length} on the water`);
-const far = gunnery(GUN_RANGE + 60, 1);
+const far = gunnery(gunReach(port.g.player) + 60, 1);
 check('out of range falls short', far.hulk.health.hp === def(far.hulk, 'health').max, `target hp ${far.hulk.health.hp}`);
 
 // Keep firing until it goes down, then check a replacement arrives.
@@ -432,7 +432,7 @@ check('out of range falls short', far.hulk.health.hp === def(far.hulk, 'health')
   orderFire(long.ship, long.ship.pos.x - 1000, long.ship.pos.y);
   for (let i = 0; i < 4 / STEP; i++) tick(long.g, { turn: 0 }, STEP);
   const reach = downs(long.g).map((e) => Math.hypot(e.x - long.ship.pos.x, e.y - long.ship.pos.y));
-  check('shot aimed beyond the reach of a gun comes down at its reach', reach.length === 4 && reach.every((d) => Math.abs(d - GUN_RANGE) < 20), `${reach.map((d) => d.toFixed(0)).join(', ')} m off, of ${GUN_RANGE} m`);
+  check('shot aimed beyond the reach of a gun comes down at its reach', reach.length === 4 && reach.every((d) => Math.abs(d - gunReach(long.ship)) < 20), `${reach.map((d) => d.toFixed(0)).join(', ')} m off, of ${gunReach(long.ship)} m`);
 
   // Lying off the home shore with her side to it, she aims 20 m inland: shot flies over the beach to it.
   const inland = afloat();

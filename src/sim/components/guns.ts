@@ -54,9 +54,15 @@ export type Side = 0 | 1; // 0 = port, 1 = starboard
 /** Seconds from one gun of a side to the next, as they go off. */
 const RIPPLE = 0.09;
 
-/** The cannon's numbers, for what does not yet ask a ship's own guns: the attack order's aim and the fans drawn for the player. */
-export const MUZZLE_SPEED = GUNS.cannon.speed;
-export const GUN_RANGE = GUNS.cannon.range;
+/** How far off she can hit with every gun she has: the reach of the one that throws least far. Nearer than this, none of her shot falls short. */
+export function gunReach(ship: Ship): number {
+  return Math.min(...ship.guns.mounts.map((g) => GUNS[g.gun].range));
+}
+
+/** The speed to reckon her shot at when aiming ahead of a ship that is moving: that of her slowest gun, whose shot is longest on the way. */
+export function shotSpeed(ship: Ship): number {
+  return Math.min(...ship.guns.mounts.map((g) => GUNS[g.gun].speed));
+}
 
 /** Guns for a ship new to the world: all loaded. */
 export function loaded(d: GunsDef): Guns {

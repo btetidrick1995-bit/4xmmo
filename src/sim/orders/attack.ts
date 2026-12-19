@@ -3,7 +3,7 @@ import type { Entity } from '../entities.ts';
 import type { Game, World } from '../game.ts';
 import { def } from '../kinds.ts';
 import { clamp, wrapAngle } from '../math.ts';
-import { GUN_RANGE, MUZZLE_SPEED, orderFire } from '../components/guns.ts';
+import { gunReach, orderFire, shotSpeed } from '../components/guns.ts';
 import type { Ship } from '../components/hull.ts';
 import type { Intent } from '../components/intent.ts';
 import { castOff } from '../components/mooring.ts';
@@ -25,7 +25,7 @@ export interface AttackOrder {
   target: number;
 }
 
-// These three are parts of the range of a gun.
+// These three are parts of the reach of her guns, which is that of whichever of them throws least far.
 /** Further off than this she chases bow on; nearer, she starts to turn her side to the other ship. */
 const CLOSE = 0.75;
 /** From this near she holds the other ship square on her beam. */
@@ -57,11 +57,12 @@ export function stepAttack(game: Game, e: Entity & { intent: Intent }, order: At
   if (ship.mooring) castOff(ship);
 
   // Aim at where the other ship will be when shot gets there. Shot leaves at the speed of the gun whatever way she is going.
+  const reach = gunReach(ship);
   const gap = Math.hypot(target.pos.x - ship.pos.x, target.pos.y - ship.pos.y);
-  const flight = gap / MUZZLE_SPEED;
+  const flight = gap / shotSpeed(ship);
   const dx = target.pos.x + target.motion.vx * flight - ship.pos.x;
   const dy = target.pos.y + target.motion.vy * flight - ship.pos.y;
-  const range = Math.hypot(dx, dy) / GUN_RANGE;
+  const range = Math.hypot(dx, dy) / reach;
 
   // In the ship's own frame: how far out to starboard the aim point lies, which side she turns to face it.
   const abeam = -dx * Math.sin(ship.heading) + dy * Math.cos(ship.heading);
@@ -77,7 +78,7 @@ export function stepAttack(game: Game, e: Entity & { intent: Intent }, order: At
   }
   orderSail(ship.sails, notch);
   e.intent.anchor = false;
-  const dodge = avoidLand(ship, game, range * GUN_RANGE);
+  const dodge = avoidLand(ship, game, range * reach);
   if (dodge !== 0) {
     e.intent.turn = dodge;
     return false;
