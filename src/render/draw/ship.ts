@@ -187,23 +187,29 @@ export function drawShip(f: Frame, ship: Ship, whose: keyof typeof PALETTES): vo
   ctx.restore();
 }
 
-/** Faint fans showing what her loaded guns can reach: one for each lot of guns that face the same way, once all of that lot are loaded. */
+/** Faint fans showing what her loaded guns can reach: one for each lot of guns that face the same way and throw as far, once all of that lot are loaded. */
 export function drawFiringArcs(f: Frame, ship: Ship): void {
   const { ctx } = f;
   if (ship.hull.sinking > 0) return;
   const { mounts } = def(ship, 'guns');
-  const lots = new Map<number, number[]>();
-  mounts.forEach((m, i) => lots.set(m.face, [...(lots.get(m.face) ?? []), i]));
+  // The reach is that of the gun standing on the mount now, which need not be the one she was built with.
+  const reachOf = (i: number) => GUNS[ship.guns.mounts[i].gun].range;
+  const lots = new Map<string, number[]>();
+  mounts.forEach((m, i) => {
+    const lot = `${m.face} ${reachOf(i)}`;
+    lots.set(lot, [...(lots.get(lot) ?? []), i]);
+  });
   ctx.save();
   ctx.translate(ship.pos.x, ship.pos.y);
   ctx.rotate(ship.heading);
-  for (const [face, lot] of lots) {
+  for (const lot of lots.values()) {
     if (!lot.every((i) => ship.guns.mounts[i].reload <= 0 && ship.guns.mounts[i].fireIn < 0)) continue;
     // From the middle of the lot, as far as the gun throws and as wide as it swings.
     const x = lot.reduce((sum, i) => sum + mounts[i].x, 0) / lot.length;
     const y = lot.reduce((sum, i) => sum + mounts[i].y, 0) / lot.length;
     const first = mounts[lot[0]];
-    const reach = GUNS[first.built].range;
+    const { face } = first;
+    const reach = reachOf(lot[0]);
     ctx.beginPath();
     ctx.moveTo(x, y);
     ctx.arc(x, y, reach, face - first.arc, face + first.arc);
@@ -227,17 +233,20 @@ export function drawAim(f: Frame, ship: Ship, x: number, y: number): void {
   const { ctx, zoom } = f;
   if (ship.hull.sinking > 0) return;
   const { mounts } = def(ship, 'guns');
-  const firing = mounts.filter((m, i) => ship.guns.mounts[i].reload <= 0 && ship.guns.mounts[i].fireIn < 0 && bears(ship, m, x, y));
+  const firing = mounts.flatMap((m, i) => {
+    const g = ship.guns.mounts[i];
+    return g.reload <= 0 && g.fireIn < 0 && bears(ship, m, x, y) ? [{ m, reach: GUNS[g.gun].range }] : [];
+  });
   ctx.save();
   ctx.lineCap = 'round';
   ctx.strokeStyle = 'rgba(255, 255, 255, 0.22)';
   ctx.lineWidth = 1 / zoom;
   ctx.beginPath();
-  for (const m of firing) {
+  for (const { m, reach } of firing) {
     // Each line stops where its gun's shot would come down.
     const from = muzzle(ship, m);
     const far = Math.hypot(x - from.x, y - from.y) || 1;
-    const k = Math.min(1, GUNS[m.built].range / far);
+    const k = Math.min(1, reach / far);
     ctx.moveTo(from.x, from.y);
     ctx.lineTo(from.x + (x - from.x) * k, from.y + (y - from.y) * k);
   }
