@@ -6,6 +6,7 @@ import { queueCommand } from '../src/sim/commands.ts';
 import { addPlayer, addShip, createWorld, fleet, removePlayer, stepGame } from '../src/sim/game.ts';
 import type { Game, GameEvent, Player } from '../src/sim/game.ts';
 import { face } from '../src/sim/components/heading.ts';
+import { restoreGuns } from '../src/sim/components/guns.ts';
 import { restoreHealth } from '../src/sim/components/health.ts';
 import { restoreItems } from '../src/sim/items.ts';
 import { berthPose, castOff, moor, mooredAt } from '../src/sim/components/mooring.ts';
@@ -53,7 +54,7 @@ function snapshotPlayer(game: Game, p: Player): SavedPlayer {
   const ships = fleet(game, p);
   return {
     kills: p.kills,
-    ships: ships.map((s) => ({ cls: kindDef(s.kind).name, x: s.pos.x, y: s.pos.y, heading: s.heading, hp: s.health.hp, hold: { ...s.storage.items }, mooring: s.mooring ? { harbor: s.mooring.harbor, berth: s.mooring.berth } : null })),
+    ships: ships.map((s) => ({ cls: kindDef(s.kind).name, x: s.pos.x, y: s.pos.y, heading: s.heading, hp: s.health.hp, hold: { ...s.storage.items }, mooring: s.mooring ? { harbor: s.mooring.harbor, berth: s.mooring.berth } : null, guns: s.guns.mounts.map((gun) => gun.gun) })),
     current: Math.max(0, ships.indexOf(p.ship)),
     person: { x: c.pos.x, y: c.pos.y, heading: c.heading, hp: c.health.hp, pack: { ...c.storage.items }, place: c.place.at === 'helm' ? { at: 'helm' } : c.place.at === 'deck' ? { at: 'deck', x: c.place.x, y: c.place.y } : { at: 'ashore' } },
   };
@@ -73,6 +74,7 @@ const shipNamed = (name: string | undefined) => SHIP_KINDS.find((kind) => kindDe
 function restoreShip(game: Game, s: Ship, saved: SavedShip): void {
   restoreHealth(s.health, def(s, 'health'), saved.hp);
   restoreItems(s.storage, saved.hold);
+  restoreGuns(s.guns, def(s, 'guns'), saved.guns);
   const at = saved.mooring;
   const harbor = at ? getHarbor(game.harbors, at.harbor) : undefined;
   const lying = at && harbor?.berths[at.berth] ? mooredAt(game, harbor, at.berth) : undefined;

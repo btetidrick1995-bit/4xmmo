@@ -73,6 +73,19 @@ export function loaded(d: GunsDef): Guns {
   return { aim: { x: 0, y: 0 }, mounts: d.mounts.map((m) => ({ gun: m.standard, reload: 0, fireIn: -1 })) };
 }
 
+/**
+ * Put back the guns a ship had when she was saved: `saved` is the id of the gun on each mount, in
+ * the order of her kind's mounts. A mount keeps the gun it has where the save names none, names
+ * one that no longer exists, or names one there is no longer room for.
+ */
+export function restoreGuns(guns: Guns, d: GunsDef, saved: unknown): void {
+  if (!Array.isArray(saved)) return;
+  d.mounts.forEach((m, i) => {
+    const id: unknown = saved[i];
+    if (typeof id === 'string' && Object.hasOwn(GUNS, id) && GUNS[id as GunId].size <= m.takes) guns.mounts[i].gun = id as GunId;
+  });
+}
+
 /** Everything loaded and nothing about to fire, at once: for a ship made new again. */
 export function makeReady(guns: Guns): void {
   for (const g of guns.mounts) {
@@ -99,7 +112,7 @@ export function fitBlock(ship: Ship, i: number, gun: GunId, by: number): string 
 
 /**
  * Stand another gun on one of her mounts, in place of the one there. It starts unloaded, and any
- * order the old gun had to fire is dropped. Besides `loaded`, this is the only place that says
+ * order the old gun had to fire is dropped. Besides `loaded` and `restoreGuns`, this is the only place that says
  * which gun a mount holds. The `fit` command calls it, once `fitBlock` has nothing against it.
  */
 export function fit(ship: Ship, i: number, gun: GunId): void {

@@ -29,7 +29,7 @@ import type { Game, PlayerInput } from '../src/sim/game.ts';
 import { pierClosest } from '../src/sim/islands.ts';
 import { between, decode, encode } from '../src/net/wire.ts';
 import { BUILD_REACH, WORK_TIME, cancelJob, checkPlacement, demolishBlock, jobProgress, markDemolish, markUpgrade, placeGhost as place, upgradeBlock } from '../src/sim/components/building.ts';
-import { canFire, fit, fitBlock, gunReach, orderFire, sideLoaded } from '../src/sim/components/guns.ts';
+import { canFire, fit, fitBlock, gunReach, restoreGuns, orderFire, sideLoaded } from '../src/sim/components/guns.ts';
 import { collideShip, hullMetBetween, hullShape, pointInHull, separateShips, SINK_TIME } from '../src/sim/components/hull.ts';
 import type { Ship } from '../src/sim/components/hull.ts';
 import { drive, speed } from '../src/sim/components/motion.ts';
@@ -443,6 +443,12 @@ check('out of range falls short', far.hulk.health.hp === def(far.hulk, 'health')
   const atSea = [fitBlock(sea.player, 1, 'light-cannon', sea.local.id), fitBlock(stranger, 0, 'light-cannon', me)];
   applyCommand(sea, sea.local, { c: 'fit', ship: sea.player.id, mount: 1, gun: 'light-cannon' });
   check('the fit command changes one gun of a moored ship of yours, and nothing else it is asked', refused && fitted === 'cannon cannon cannon light-cannon cannon cannon cannon cannon' && moored.guns.mounts[3].reload === 4 && atSea.every((why) => why !== '') && sea.player.guns.mounts[1].gun === 'cannon', `moored: ${fitted}; at sea: ${atSea[0]}; another's: ${atSea[1]}`);
+  // What a save says of her guns is put back a mount at a time, and what cannot be is left as she is built.
+  const back = shipAt(soloGame(1, SPAWN), SPAWN.x, SPAWN.y, 'brig', 0);
+  restoreGuns(back.guns, def(back, 'guns'), ['light-cannon', 'heavy-cannon', 'carronade', 7, 'toString', 'light-cannon']);
+  const kept = gunsOf(back);
+  restoreGuns(back.guns, def(back, 'guns'), undefined);
+  check('saved guns are put back, but not one that is gone or too big, and a save with none changes nothing', kept === 'light-cannon cannon cannon cannon cannon light-cannon cannon cannon' && gunsOf(back) === kept && back.guns.mounts.every((gun) => gun.reload === 0), kept);
   check('a fitted gun loads at its own rate, and its neighbours at theirs', mounts[0].face < 0 && mounts[2].face < 0 && Math.abs(light.reload - 3.2) < 0.4 && Math.abs(plain.reload - 5.2) < 0.4, `a second after firing: the light cannon ${light.reload.toFixed(1)} s, the cannon beside it ${plain.reload.toFixed(1)} s`);
 }
 

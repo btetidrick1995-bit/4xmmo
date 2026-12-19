@@ -219,6 +219,8 @@ const b = await connect('Bart');
   check('after a server restart she is where she left off, cargo and all', drift < 15 && g2.player.storage.items.timber === where.timber && isAboard(g2.person) && g2.player.mooring === undefined, `${drift.toFixed(1)} m from where she was seen last; ${g2.player.storage.items.timber} timber aboard`);
   const hers = g2.ships.filter((s) => s.owner === g2.local.id);
   const sloop = hers.find((s) => s.kind === 'sloop');
+  const gunsOf = (ship: { guns: { mounts: { gun: string }[] } } | undefined) => ship?.guns.mounts.map((gun) => gun.gun).join(' ');
+  check('and the gun she had fitted is still on its mount', gunsOf(g2.player) === 'light-cannon cannon cannon cannon cannon cannon cannon cannon' && gunsOf(sloop) === 'light-cannon light-cannon light-cannon light-cannon', `her brig: ${gunsOf(g2.player)}; her sloop: ${gunsOf(sloop)}`);
   check('and so is her second ship, with what was in it', hers.length === 2 && g2.player.kind !== 'sloop' && sloop?.storage.items.rum === 3 && sloop.mooring?.harbor === HOME.harbor.id, `${hers.map((s) => kindDef(s.kind).name).join(' and ')}; ${sloop?.storage.items.rum} rum in the sloop`);
   check('and what was built is still standing', buildingsOf(g2).some((s) => s.kind === 'chest' && s.built) && buildingsOf(g2).filter((s) => s.fixed).length === 1, `${buildingsOf(g2).length} buildings`);
 
