@@ -27,15 +27,17 @@ export interface GunDef {
   shot: string;
 }
 
-/** A gun's flight in seconds, which is its range at its speed. */
-const FLIGHT = 1.9;
+/** How fast shot leaves any of them, in metres a second. */
 const SPEED = 120;
 
-/** Every gun there is. The three cannon are the same but for their size, what they cost and how long they take to load. */
+/**
+ * Every gun there is. The bigger the gun, the further it throws and the harder its shot hits,
+ * and the longer it takes to load: each does about as much in a minute as the others.
+ */
 export const GUNS = {
-  'light-cannon': { name: 'Light cannon', size: 1, cost: { iron: 2 }, reload: 4, speed: SPEED, range: SPEED * FLIGHT, spread: 0.035, shot: 'cannonball' },
-  cannon: { name: 'Cannon', size: 2, cost: { iron: 4, timber: 2 }, reload: 6, speed: SPEED, range: SPEED * FLIGHT, spread: 0.035, shot: 'cannonball' },
-  'heavy-cannon': { name: 'Heavy cannon', size: 3, cost: { iron: 8, timber: 4 }, reload: 8, speed: SPEED, range: SPEED * FLIGHT, spread: 0.035, shot: 'cannonball' },
+  'light-cannon': { name: 'Light cannon', size: 1, cost: { iron: 2 }, reload: 4, speed: SPEED, range: 170, spread: 0.035, shot: 'light-cannonball' },
+  cannon: { name: 'Cannon', size: 2, cost: { iron: 4, timber: 2 }, reload: 6, speed: SPEED, range: 228, spread: 0.035, shot: 'cannonball' },
+  'heavy-cannon': { name: 'Heavy cannon', size: 3, cost: { iron: 8, timber: 4 }, reload: 9, speed: SPEED, range: 260, spread: 0.035, shot: 'heavy-cannonball' },
 } satisfies Record<string, GunDef>;
 
 export type GunId = keyof typeof GUNS;

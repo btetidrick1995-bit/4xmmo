@@ -3,11 +3,23 @@ import type { KindDef } from '../kinds.ts';
 // What flies: shot from a gun, loosed from a weapon, thrown by hand.
 
 export const PROJECTILES = {
-  /** What a ship's gun fires. */
+  /** What a cannon fires. */
   cannonball: {
     name: 'Cannonball',
     family: 'cannonball',
     cannonball: { damage: 8 },
+  },
+  /** What a light cannon fires. */
+  'light-cannonball': {
+    name: 'Light cannonball',
+    family: 'cannonball',
+    cannonball: { damage: 5 },
+  },
+  /** What a heavy cannon fires. */
+  'heavy-cannonball': {
+    name: 'Heavy cannonball',
+    family: 'cannonball',
+    cannonball: { damage: 12 },
   },
   /** What a hand weapon looses: a ball, a pellet or an arrow, according to the weapon. */
   shot: {

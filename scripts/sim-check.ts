@@ -359,10 +359,11 @@ check('out of range falls short', far.hulk.health.hp === def(far.hulk, 'health')
     hulk.sails.notch = 0;
     orderFire(shooter, hulk.pos.x, hulk.pos.y);
     for (let i = 0; i < 3 / STEP; i++) tick(g, { turn: 0 }, STEP);
-    return (def(hulk, 'health').max - hulk.health.hp) / 8;
+    return def(hulk, 'health').max - hulk.health.hp;
   };
   const h = (['sloop', 'brig', 'galleon'] as const).map(hits);
-  check('broadside weight scales with class', h[0] === 2 && h[1] === 4 && h[2] === 7, `hits at 60 m: sloop ${h[0]}, brig ${h[1]}, galleon ${h[2]}`);
+  // Two light cannon at 5 a hit, four cannon at 8, seven heavy cannon at 12.
+  check('broadside weight scales with class, by how many guns bear and how hard each hits', h[0] === 10 && h[1] === 32 && h[2] === 84, `taken off a hull at 60 m: sloop ${h[0]}, brig ${h[1]}, galleon ${h[2]}`);
 }
 
 // Each gun loads on its own, at its own gun's rate.
@@ -385,7 +386,7 @@ check('out of range falls short', far.hulk.health.hp === def(far.hulk, 'health')
   const sloop = fire('sloop', 1);
   const galleon = fire('galleon', 1);
   const longest = (ship: Ship) => Math.max(...ship.guns.mounts.map((gun) => gun.reload));
-  check('a gun loads at the rate of its own kind', Math.abs(longest(sloop) - 3.6) < 0.5 && Math.abs(longest(brig) - 5.5) < 0.5 && Math.abs(longest(galleon) - 7.4) < 0.7, `longest left after a second: sloop ${longest(sloop).toFixed(1)}, brig ${longest(brig).toFixed(1)}, galleon ${longest(galleon).toFixed(1)}`);
+  check('a gun loads at the rate of its own kind', Math.abs(longest(sloop) - 3.6) < 0.5 && Math.abs(longest(brig) - 5.5) < 0.5 && Math.abs(longest(galleon) - 8.4) < 0.7, `longest left after a second: sloop ${longest(sloop).toFixed(1)}, brig ${longest(brig).toFixed(1)}, galleon ${longest(galleon).toFixed(1)}`);
 
   // Which gun stands on a mount is the ship's own: it starts as her kind's, and one can be changed without the rest.
   const fresh = shipAt(soloGame(1, SPAWN), SPAWN.x, SPAWN.y, 'brig', 0);
@@ -449,6 +450,8 @@ check('out of range falls short', far.hulk.health.hp === def(far.hulk, 'health')
   const kept = gunsOf(back);
   restoreGuns(back.guns, def(back, 'guns'), undefined);
   check('saved guns are put back, but not one that is gone or too big, and a save with none changes nothing', kept === 'light-cannon cannon cannon cannon cannon light-cannon cannon cannon' && gunsOf(back) === kept && back.guns.mounts.every((gun) => gun.reload === 0), kept);
+  // A ship with two sorts of gun reaches only as far as the one that throws least far: `fresh` is as built, `refit` has one light cannon.
+  check('a ship reaches as far as the shortest of her guns', gunReach(fresh) === 228 && gunReach(refit) === 170 && gunReach(small) === 170 && gunReach(big) === 260, `brig ${gunReach(fresh)} m; with one light cannon ${gunReach(refit)} m; sloop ${gunReach(small)} m; galleon ${gunReach(big)} m`);
   check('a fitted gun loads at its own rate, and its neighbours at theirs', mounts[0].face < 0 && mounts[2].face < 0 && Math.abs(light.reload - 3.2) < 0.4 && Math.abs(plain.reload - 5.2) < 0.4, `a second after firing: the light cannon ${light.reload.toFixed(1)} s, the cannon beside it ${plain.reload.toFixed(1)} s`);
 }
 
