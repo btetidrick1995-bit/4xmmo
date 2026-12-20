@@ -464,6 +464,8 @@ check('out of range falls short', far.hulk.health.hp === def(far.hulk, 'health')
   const tooBig = fitBlock(moored, 6, 'bronze-heavy-cannon', me);
   const paths = (['light-cannon', 'cannon', 'heavy-cannon'] as const).map((id) => `${GUNS[id].name} → ${GUNS[GUNS[id].upgradeTo].name}`);
   check('a bronze gun is bought with bronze, goes where an iron one of its size goes, and each iron gun names the bronze one it is changed for', noBronze !== '' && bronzed && tooBig !== '' && paths.length === 3, `without bronze: ${noBronze}; ${paths.join(', ')}`);
+  const shown = inspect(home, { kind: 'ship', id: moored.id }, home.local)!.info.lines.flatMap((l) => (l.t === 'text' && l.right?.startsWith('×') ? [`${l.left} ${l.right}`] : []));
+  check('the detail view of a ship says how many she has of each sort of gun', shown.join(', ') === 'Iron cannon × 6, Iron light cannon × 1, Bronze cannon × 1', shown.join(', '));
   {
     // Four bronze cannon to starboard against a hulk 60 m off: four cannonballs at 8, each made 10 by the gun.
     const { g, hulk } = gunnery(60, 0);

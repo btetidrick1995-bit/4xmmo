@@ -9,6 +9,7 @@ import { creatures } from './components/creature.ts';
 import type { CreatureEntity, CreatureState } from './components/creature.ts';
 import { def as componentDef, kindDef } from './kinds.ts';
 import { sideOf } from './components/guns.ts';
+import { GUNS } from './kinds/guns.ts';
 import { pointInHull, ships } from './components/hull.ts';
 import type { Ship } from './components/hull.ts';
 import { speed } from './components/motion.ts';
@@ -210,6 +211,11 @@ const ship: Inspectable<Ship> = {
     // What you know depends on whose ship it is.
     if (mine) for (const st of storageStacks(s.storage).slice(0, 6)) lines.push({ t: 'text', left: ITEMS[st.id].name, right: String(st.qty) });
     else lines.push({ t: 'text', left: 'Cargo unknown until she is sunk', tone: 'dim' });
+    // Her guns, which anyone can see: how many she has of each sort, in the order they first stand along her.
+    const sorts = new Map<string, number>();
+    for (const g of s.guns.mounts) sorts.set(GUNS[g.gun].name, (sorts.get(GUNS[g.gun].name) ?? 0) + 1);
+    lines.push({ t: 'head', text: 'GUNS' });
+    for (const [name, n] of sorts) lines.push({ t: 'text', left: name, right: `× ${n}` });
     return { title: mine ? `Your ship · ${kindDef(s.kind).name}` : owner ? `${owner.name} · ${kindDef(s.kind).name}` : kindDef(s.kind).name, lines };
   },
   actions: (_g, s, who) => {
