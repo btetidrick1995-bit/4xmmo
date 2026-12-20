@@ -202,6 +202,6 @@ function fireGun(game: Game, ship: Ship, m: Mount, id: GunId): void {
   const dir = face + swing + (game.rng() * 2 - 1) * gun.spread;
   const speed = gun.speed * (1 + (game.rng() - 0.5) * 0.04);
   const flight = (Math.min(Math.max(Math.hypot(dx, dy), 1), gun.range) / speed) * (1 + (game.rng() - 0.5) * 0.04);
-  fireCannonball(game, ship, at.x, at.y, Math.cos(dir) * speed, Math.sin(dir) * speed, flight, gun.shot as KindId);
+  fireCannonball(game, ship, at.x, at.y, Math.cos(dir) * speed, Math.sin(dir) * speed, flight, gun.shot as KindId, gun.power);
   game.events.push({ type: 'fire', x: at.x, y: at.y, dir });
 }

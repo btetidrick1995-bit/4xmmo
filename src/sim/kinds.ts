@@ -184,7 +184,7 @@ export function checkKinds(): string[] {
     for (const [item, n] of Object.entries(gun.cost)) {
       if (!(item in ITEMS) || !(Number.isInteger(n) && n > 0)) wrong.push(`gun ${id}: its cost must be whole numbers of real items, each 1 or more: ${item} ${n}`);
     }
-    if (!(gun.reload > 0 && gun.speed > 0 && gun.range > 0 && gun.spread >= 0)) wrong.push(`gun ${id}: reload, speed and range must be more than 0, and spread 0 or more`);
+    if (!(gun.reload > 0 && gun.speed > 0 && gun.range > 0 && gun.power > 0 && gun.spread >= 0)) wrong.push(`gun ${id}: reload, speed, range and power must be more than 0, and spread 0 or more`);
     if (!(KINDS as Record<string, KindDef>)[gun.shot]?.cannonball) wrong.push(`gun ${id}: it fires a kind that is not a cannonball: ${gun.shot}`);
   }
   return wrong;

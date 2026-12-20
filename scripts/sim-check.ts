@@ -29,6 +29,7 @@ import type { Game, PlayerInput } from '../src/sim/game.ts';
 import { pierClosest } from '../src/sim/islands.ts';
 import { between, decode, encode } from '../src/net/wire.ts';
 import { BUILD_REACH, WORK_TIME, cancelJob, checkPlacement, demolishBlock, jobProgress, markDemolish, markUpgrade, placeGhost as place, upgradeBlock } from '../src/sim/components/building.ts';
+import { fireCannonball } from '../src/sim/components/cannonball.ts';
 import { canFire, fit, fitBlock, gunReach, restoreGuns, orderFire, sideLoaded } from '../src/sim/components/guns.ts';
 import { collideShip, hullMetBetween, hullShape, pointInHull, separateShips, SINK_TIME } from '../src/sim/components/hull.ts';
 import type { Ship } from '../src/sim/components/hull.ts';
@@ -284,6 +285,16 @@ check('a ball that strikes a hull says so, with her id and the way it was going'
 const port = gunnery(100, 0);
 check('port broadside misses a ship to starboard', port.hulk.health.hp === def(port.hulk, 'health').max && [...each(port.g, 'cannonball')].length === 0, `target hp ${port.hulk.health.hp}`);
 check('balls that miss come down in the water as impacts, none on a hull', impacts(port.g, 'water').length > 0 && impacts(port.g, 'hull').length === 0, `${impacts(port.g, 'water').length} on the water`);
+{
+  // A ball does what its kind does, times the power of the gun it came from: here a cannonball's 8, from guns of power 1 and 1.25.
+  const struck = (power: number) => {
+    const { g, hulk } = gunnery(60, 0);
+    fireCannonball(g, g.player, g.player.pos.x, g.player.pos.y, 120, 0, 1, 'cannonball', power);
+    for (let i = 0; i < 1 / STEP; i++) tick(g, { turn: 0 }, STEP);
+    return def(hulk, 'health').max - hulk.health.hp;
+  };
+  check('a hit takes off what the shot does, times the power of the gun', struck(1) === 8 && struck(1.25) === 10, `a cannonball from a gun of power 1: ${struck(1)}; of power 1.25: ${struck(1.25)}`);
+}
 const far = gunnery(gunReach(port.g.player) + 60, 1);
 check('out of range falls short', far.hulk.health.hp === def(far.hulk, 'health').max, `target hp ${far.hulk.health.hp}`);
 

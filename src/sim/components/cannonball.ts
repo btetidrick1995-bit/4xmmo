@@ -2,7 +2,7 @@ import { byId, create, each, remove } from '../entities.ts';
 import { ownerOf } from '../game.ts';
 import type { Game } from '../game.ts';
 import { distanceToNearestShoreline } from '../islands.ts';
-import { def } from '../kinds.ts';
+import { kindDef } from '../kinds.ts';
 import type { KindId } from '../kinds.ts';
 import { older, spent } from './flight.ts';
 import { firstObstacleBetween } from './footprint.ts';
@@ -15,18 +15,21 @@ import type { Ship } from './hull.ts';
 // the way of shot stops it. It comes down where it was aimed, or as far off as its gun throws.
 
 export interface CannonballDef {
-  /** What one takes off the hull of a ship it hits. */
+  /** What one takes off the hull of a ship it hits, from a gun that makes no more of it than that. */
   damage: number;
 }
 
 export interface Cannonball {
   /** The ship that fired it, by id: it cannot hit her, and her owner is credited with what it sinks. */
   from: number;
+  /** What it takes off the hull of a ship it hits: the damage of its kind, times the power of the gun it came from. */
+  damage: number;
 }
 
-/** A gun goes off: a ball leaves this point at this speed, to fly for `life` seconds. */
-export function fireCannonball(game: Game, from: Ship, x: number, y: number, vx: number, vy: number, life: number, kind: KindId = 'cannonball'): void {
-  create(game, kind, { pos: { x, y }, motion: { vx, vy }, flight: { age: 0, life }, cannonball: { from: from.id } });
+/** A gun goes off: a ball leaves this point at this speed, to fly for `life` seconds. `power` is the gun's: how much it makes of its shot. */
+export function fireCannonball(game: Game, from: Ship, x: number, y: number, vx: number, vy: number, life: number, kind: KindId = 'cannonball', power = 1): void {
+  const damage = kindDef(kind).cannonball!.damage * power;
+  create(game, kind, { pos: { x, y }, motion: { vx, vy }, flight: { age: 0, life }, cannonball: { from: from.id, damage } });
 }
 
 /** Every cannonball flies on, and stops at the first ship it meets, at land, at anything in its way, or when it is spent. */
@@ -69,7 +72,7 @@ export function stepCannonballs(game: Game, dt: number): void {
     if (struck) {
       game.events.push({ type: 'impact', x: at.x, y: at.y, shot: e.kind, surface: 'hull', dir, ship: struck.id });
       const from = all.find((o) => o.id === e.cannonball.from);
-      damageShip(game, struck, def(e, 'cannonball').damage, from ? ownerOf(game, from) : null);
+      damageShip(game, struck, e.cannonball.damage, from ? ownerOf(game, from) : null);
     } else if (spent(e.flight)) {
       // It comes down where it was aimed, on the land or in the sea; that is the one time the shoreline is asked.
       game.events.push({ type: 'impact', x: x1, y: y1, shot: e.kind, surface: distanceToNearestShoreline(x1, y1) < 0 ? 'land' : 'water', dir });

@@ -15,6 +15,8 @@ export interface GunDef {
   size: GunSize;
   /** The materials it takes to have one fitted, out of the hold of the ship it goes on. */
   cost: Cost;
+  /** How much it makes of its shot: what a hit takes off a hull is the shot's damage times this. 1 for a plain gun, more for a better one. */
+  power: number;
   /** Seconds to load it again after it has fired. */
   reload: number;
   /** How fast shot leaves it, in metres a second. */
@@ -35,9 +37,9 @@ const SPEED = 120;
  * and the longer it takes to load: each does about as much in a minute as the others.
  */
 export const GUNS = {
-  'light-cannon': { name: 'Light cannon', size: 1, cost: { iron: 2 }, reload: 4, speed: SPEED, range: 170, spread: 0.035, shot: 'light-cannonball' },
-  cannon: { name: 'Cannon', size: 2, cost: { iron: 4, timber: 2 }, reload: 6, speed: SPEED, range: 228, spread: 0.035, shot: 'cannonball' },
-  'heavy-cannon': { name: 'Heavy cannon', size: 3, cost: { iron: 8, timber: 4 }, reload: 9, speed: SPEED, range: 260, spread: 0.035, shot: 'heavy-cannonball' },
+  'light-cannon': { name: 'Light cannon', size: 1, cost: { iron: 2 }, power: 1, reload: 4, speed: SPEED, range: 170, spread: 0.035, shot: 'light-cannonball' },
+  cannon: { name: 'Cannon', size: 2, cost: { iron: 4, timber: 2 }, power: 1, reload: 6, speed: SPEED, range: 228, spread: 0.035, shot: 'cannonball' },
+  'heavy-cannon': { name: 'Heavy cannon', size: 3, cost: { iron: 8, timber: 4 }, power: 1, reload: 9, speed: SPEED, range: 260, spread: 0.035, shot: 'heavy-cannonball' },
 } satisfies Record<string, GunDef>;
 
 export type GunId = keyof typeof GUNS;
