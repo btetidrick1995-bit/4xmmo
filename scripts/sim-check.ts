@@ -30,6 +30,7 @@ import { pierClosest } from '../src/sim/islands.ts';
 import { between, decode, encode } from '../src/net/wire.ts';
 import { BUILD_REACH, WORK_TIME, cancelJob, checkPlacement, demolishBlock, jobProgress, markDemolish, markUpgrade, placeGhost as place, upgradeBlock } from '../src/sim/components/building.ts';
 import { fireCannonball } from '../src/sim/components/cannonball.ts';
+import { GUNS } from '../src/sim/kinds/guns.ts';
 import { canFire, fit, fitBlock, gunReach, restoreGuns, orderFire, sideLoaded } from '../src/sim/components/guns.ts';
 import { collideShip, hullMetBetween, hullShape, pointInHull, separateShips, SINK_TIME } from '../src/sim/components/hull.ts';
 import type { Ship } from '../src/sim/components/hull.ts';
@@ -455,6 +456,24 @@ check('out of range falls short', far.hulk.health.hp === def(far.hulk, 'health')
   const atSea = [fitBlock(sea.player, 1, 'light-cannon', sea.local.id), fitBlock(stranger, 0, 'light-cannon', me)];
   applyCommand(sea, sea.local, { c: 'fit', ship: sea.player.id, mount: 1, gun: 'light-cannon' });
   check('the fit command changes one gun of a moored ship of yours, and nothing else it is asked', refused && fitted === 'cannon cannon cannon light-cannon cannon cannon cannon cannon' && moored.guns.mounts[3].reload === 4 && atSea.every((why) => why !== '') && sea.player.guns.mounts[1].gun === 'cannon', `moored: ${fitted}; at sea: ${atSea[0]}; another's: ${atSea[1]}`);
+  // A bronze gun is the better gun of its size. It costs bronze, which a new ship has none of, and makes more of the same shot.
+  const noBronze = fitBlock(moored, 5, 'bronze-cannon', me);
+  addItem(moored.storage, 'bronze', 4);
+  applyCommand(home, home.local, { c: 'fit', ship: moored.id, mount: 5, gun: 'bronze-cannon' });
+  const bronzed = moored.guns.mounts[5].gun === 'bronze-cannon' && (moored.storage.items.bronze ?? 0) === 0 && moored.storage.items.timber === 20;
+  const tooBig = fitBlock(moored, 6, 'bronze-heavy-cannon', me);
+  const paths = (['light-cannon', 'cannon', 'heavy-cannon'] as const).map((id) => `${GUNS[id].name} → ${GUNS[GUNS[id].upgradeTo].name}`);
+  check('a bronze gun is bought with bronze, goes where an iron one of its size goes, and each iron gun names the bronze one it is changed for', noBronze !== '' && bronzed && tooBig !== '' && paths.length === 3, `without bronze: ${noBronze}; ${paths.join(', ')}`);
+  {
+    // Four bronze cannon to starboard against a hulk 60 m off: four cannonballs at 8, each made 10 by the gun.
+    const { g, hulk } = gunnery(60, 0);
+    def(g.player, 'guns').mounts.forEach((m, i) => fit(g.player, i, 'bronze-cannon'));
+    for (let i = 0; i < 6 / STEP; i++) tick(g, { turn: 0 }, STEP);
+    orderFire(g.player, hulk.pos.x, hulk.pos.y);
+    for (let i = 0; i < 3 / STEP; i++) tick(g, { turn: 0 }, STEP);
+    const off = def(hulk, 'health').max - hulk.health.hp;
+    check('a broadside of bronze cannon hits a quarter harder than one of iron', off === 40 && gunReach(g.player) === 250, `${off} off a hull, where iron takes 32; reach ${gunReach(g.player)} m`);
+  }
   // What a save says of her guns is put back a mount at a time, and what cannot be is left as she is built.
   const back = shipAt(soloGame(1, SPAWN), SPAWN.x, SPAWN.y, 'brig', 0);
   restoreGuns(back.guns, def(back, 'guns'), ['light-cannon', 'heavy-cannon', 'carronade', 7, 'toString', 'light-cannon']);

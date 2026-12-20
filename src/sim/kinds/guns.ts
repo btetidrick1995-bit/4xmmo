@@ -17,6 +17,8 @@ export interface GunDef {
   cost: Cost;
   /** How much it makes of its shot: what a hit takes off a hull is the shot's damage times this. 1 for a plain gun, more for a better one. */
   power: number;
+  /** The id of the better gun of the same size that this one is changed for, if there is one. `checkKinds` sees that it is one. */
+  upgradeTo?: string;
   /** Seconds to load it again after it has fired. */
   reload: number;
   /** How fast shot leaves it, in metres a second. */
@@ -34,12 +36,17 @@ const SPEED = 120;
 
 /**
  * Every gun there is. The bigger the gun, the further it throws and the harder its shot hits,
- * and the longer it takes to load: each does about as much in a minute as the others.
+ * and the longer it takes to load: each does about as much in a minute as the others. A gun
+ * of bronze is the better gun of its size: it fires the same shot as the iron one, makes more
+ * of it, throws it further and loads sooner, and it costs bronze.
  */
 export const GUNS = {
-  'light-cannon': { name: 'Light cannon', size: 1, cost: { iron: 2 }, power: 1, reload: 4, speed: SPEED, range: 170, spread: 0.035, shot: 'light-cannonball' },
-  cannon: { name: 'Cannon', size: 2, cost: { iron: 4, timber: 2 }, power: 1, reload: 6, speed: SPEED, range: 228, spread: 0.035, shot: 'cannonball' },
-  'heavy-cannon': { name: 'Heavy cannon', size: 3, cost: { iron: 8, timber: 4 }, power: 1, reload: 9, speed: SPEED, range: 260, spread: 0.035, shot: 'heavy-cannonball' },
+  'light-cannon': { name: 'Iron light cannon', size: 1, cost: { iron: 2 }, upgradeTo: 'bronze-light-cannon', power: 1, reload: 4, speed: SPEED, range: 170, spread: 0.035, shot: 'light-cannonball' },
+  cannon: { name: 'Iron cannon', size: 2, cost: { iron: 4, timber: 2 }, upgradeTo: 'bronze-cannon', power: 1, reload: 6, speed: SPEED, range: 228, spread: 0.035, shot: 'cannonball' },
+  'heavy-cannon': { name: 'Iron heavy cannon', size: 3, cost: { iron: 8, timber: 4 }, upgradeTo: 'bronze-heavy-cannon', power: 1, reload: 9, speed: SPEED, range: 260, spread: 0.035, shot: 'heavy-cannonball' },
+  'bronze-light-cannon': { name: 'Bronze light cannon', size: 1, cost: { bronze: 2, timber: 2 }, power: 1.25, reload: 3.4, speed: SPEED, range: 185, spread: 0.035, shot: 'light-cannonball' },
+  'bronze-cannon': { name: 'Bronze cannon', size: 2, cost: { bronze: 4, timber: 4 }, power: 1.25, reload: 5, speed: SPEED, range: 250, spread: 0.035, shot: 'cannonball' },
+  'bronze-heavy-cannon': { name: 'Bronze heavy cannon', size: 3, cost: { bronze: 8, timber: 8 }, power: 1.25, reload: 7.6, speed: SPEED, range: 285, spread: 0.035, shot: 'heavy-cannonball' },
 } satisfies Record<string, GunDef>;
 
 export type GunId = keyof typeof GUNS;
