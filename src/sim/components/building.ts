@@ -8,8 +8,9 @@ import { kindDef } from '../kinds.ts';
 import type { KindId } from '../kinds.ts';
 import { distanceToNearestObstacle, outline, stepFootprints } from './footprint.ts';
 import { distanceToShape } from '../shapes.ts';
+import { hurt, mend, unhurt } from './health.ts';
 import { harborOf, harborsOf } from './pier.ts';
-import { dropItems } from './stack.ts';
+import { dropItems, spill } from './stack.ts';
 import { sources } from './supply.ts';
 import { ships } from './hull.ts';
 
@@ -130,6 +131,31 @@ export function jobProgress(e: BuildingEntity): number {
 export function hasJob(e: BuildingEntity): boolean {
   const b = e.building;
   return !b.built || b.upgrade !== null || b.demolish;
+}
+
+// --- Damage -------------------------------------------------------------------------
+
+/** Take this much off a built structure. True if that brings it down. Ghosts, fixed pieces and anything with no health are left alone. */
+export function damageBuilding(game: Game, e: BuildingEntity, amount: number): boolean {
+  const hp = kindDef(e.kind).health;
+  if (!e.building.built || e.building.fixed || !e.health || !hp || e.removed) return false;
+  if (!hurt(e.health, amount)) return false;
+  // It comes down: what it held spills out, and it is no longer in the way.
+  if (e.storage) spill(game, e.storage, e.pos.x, e.pos.y, 2);
+  game.events.push({ type: 'destroyed', name: kindDef(e.kind).name, x: e.pos.x, y: e.pos.y });
+  remove(e);
+  game.harbors = harborsOf(game.entities);
+  stepFootprints(game);
+  return true;
+}
+
+/** Hurt every built structure whose footprint the blast reaches. */
+export function damageBuildingsNear(game: Game, x: number, y: number, radius: number, amount: number): void {
+  for (const e of buildings(game)) {
+    if (!e.building.built || !e.health) continue;
+    if (distanceToShape(outline(e, kindDef(e.kind).footprint!), x, y) > radius) continue;
+    damageBuilding(game, e, amount);
+  }
 }
 
 // --- Placement ---------------------------------------------------------------------
@@ -337,12 +363,19 @@ function finish(game: Game, e: BuildingEntity): void {
     b.built = true;
     const cap = kindDef(e.kind).storage?.capacity;
     if (cap) e.storage = createStorage(cap);
+    const hp = kindDef(e.kind).health;
+    if (hp) e.health = unhurt(hp);
   } else if (b.upgrade) {
     e.kind = b.upgrade;
     b.upgrade = null;
-    // A bigger store keeps what it held.
+    // A bigger store keeps what it held, and comes out whole.
     const cap = kindDef(e.kind).storage?.capacity;
     if (cap && e.storage) e.storage.capacity = cap;
+    const hp = kindDef(e.kind).health;
+    if (hp) {
+      if (e.health) mend(e.health, hp);
+      else e.health = unhurt(hp);
+    }
   }
   b.delivered = {};
   b.missing = null;

@@ -69,6 +69,8 @@ type Happening =
   | { type: 'supplied'; item: ItemId; x: number; y: number }
   | { type: 'built'; name: string; x: number; y: number }
   | { type: 'demolished'; name: string; x: number; y: number }
+  /** A structure was battered down by shot or a blast. */
+  | { type: 'destroyed'; name: string; x: number; y: number }
   /** A tool bites into a tree or a rock, and one is spent and comes down. */
   | { type: 'chop'; x: number; y: number }
   | { type: 'felled'; x: number; y: number }

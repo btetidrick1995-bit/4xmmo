@@ -1,6 +1,7 @@
 import { create, each, remove } from '../entities.ts';
 import { playerById } from '../game.ts';
 import type { Game, Player } from '../game.ts';
+import { damageBuildingsNear } from './building.ts';
 import { firstObstacleBetween, onLand } from './footprint.ts';
 import { def, has } from '../kinds.ts';
 import { end, older, spent } from './flight.ts';
@@ -52,6 +53,7 @@ export function stepBursts(game: Game, dt: number): void {
       game.events.push({ type: 'explode', x, y });
       const thrower = e.owner === undefined ? null : playerById(game, e.owner) ?? null;
       for (const s of afloat) if (pointInHull(s, x, y, radius)) damageShip(game, s, damage, thrower);
+      damageBuildingsNear(game, x, y, radius, damage);
     } else game.events.push({ type: 'splash', x, y });
     remove(e);
   }

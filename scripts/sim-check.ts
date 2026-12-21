@@ -2243,4 +2243,61 @@ check('every kind is well formed', checkKinds().length === 0, checkKinds().join(
   check('a built wall costs stone, stops whoever walks into it and whatever is shot at it, and can be picked', first.built && second.built && third!.built && stoneLeft === 6 && held && shot?.id === first.id && corner < 0 && picked?.kind === 'building' && picked.id === first.id, `all three built: ${first.built && second.built && third!.built}; ${stoneLeft} stone left of 12; stopped at its face: ${held}; a shot across it meets it: ${shot?.id === first.id}; no gap at the corner: ${corner < 0}`);
 }
 
+// Structures have hit points: cannonballs and grenades wear them down, and when they give way what they held spills out.
+{
+  const fresh = () => {
+    const g = soloGame();
+    g.maxEnemies = 0; g.ships = [g.player];
+    for (const m of creatures(g)) remove(m);
+    g.creatureSpawns.length = 0;
+    return g;
+  };
+  const at = { x: Math.round(HOME.spawn.x), y: Math.round(HOME.spawn.y) - 30 };
+  const settle = (g: Game, sec: number) => { for (let i = 0; i < sec / STEP; i++) tick(g, { turn: 0 }, STEP); };
+
+  const g = fresh();
+  const house = placeGhost(g, 'storehouse', at.x, at.y)!;
+  for (let i = 0; i < 20 / STEP && !house.built; i++) tick(g, { turn: 0 }, STEP);
+  tick(g, { turn: 0 }, STEP);
+  const max = kindDef('storehouse').health!.max;
+  const whole = house.built && house.health?.hp === max;
+  house.storage!.items.timber = 3;
+
+  // A cannonball from the south takes its damage off the wall it meets.
+  g.events.length = 0;
+  const south = { x: at.x, y: at.y + 10 };
+  const shotOff = kindDef('cannonball').cannonball!.damage;
+  fireCannonball(g, g.player, south.x, south.y, 0, -120, 1);
+  settle(g, 0.3);
+  const hit = g.events.find((e) => e.type === 'impact') as Extract<GameEvent, { type: 'impact' }> | undefined;
+  const bitten = house.health?.hp === max - shotOff && hit?.surface === 'structure' && hit.on === 'storehouse';
+  const seen = inspect(g, { kind: 'building', id: house.id }, g.local)!;
+  const told = seen.info.lines.some((l) => l.t === 'text' && l.left === 'Hit points' && l.right === `${max - shotOff} / ${max}`);
+
+  // Keep firing until it gives way: it leaves the world, spills its store and stops blocking the way.
+  let shots = 1;
+  while (!house.removed && shots < 60) {
+    fireCannonball(g, g.player, south.x, south.y, 0, -120, 1);
+    for (let i = 0; i < 12 / STEP && g.entities.some((e) => e.kind === 'cannonball' && !e.removed); i++) tick(g, { turn: 0 }, STEP);
+    shots++;
+  }
+  const spilled = [...each(g, 'pos', 'stack')].filter((e) => e.stack.item === 'timber' && Math.hypot(e.pos.x - at.x, e.pos.y - at.y) < 6).reduce((n, e) => n + e.stack.qty, 0);
+  const fell = g.events.some((e) => e.type === 'destroyed' && e.name === 'Storehouse');
+  const gone = house.removed === true && !buildingsOf(g).includes(house) && g.harbors.length === 1;
+  const clear = distanceToNearestObstacle(g, at.x, at.y, 'ground') > 0 && firstObstacleBetween(g, south.x, south.y, at.x, at.y - 10, 'shot') === null;
+  check('a structure loses hit points to cannon fire, shows its condition, and comes down when spent', whole && bitten && told && fell && gone && spilled === 3 && clear && shots === max / shotOff, `whole at ${max}: ${whole}; after one shot ${house.health?.hp} and ${hit?.surface}; condition shown: ${told}; down after ${shots} shots (expected ${max / shotOff}); destroyed event: ${fell}; gone: ${gone}; ${spilled} timber spilled; way clear: ${clear}`);
+
+  // A grenade hurts what is within its blast, and leaves a structure further off untouched.
+  const g2 = fresh();
+  const chestA = placeGhost(g2, 'chest', at.x, at.y)!;
+  const chestB = placeGhost(g2, 'chest', at.x + 12, at.y)!;
+  for (let i = 0; i < 20 / STEP && !(chestA.built && chestB.built); i++) tick(g2, { turn: 0 }, STEP);
+  tick(g2, { turn: 0 }, STEP);
+  const chestMax = kindDef('chest').health!.max;
+  const blast = kindDef('grenade').burst!;
+  lob(g2, g2.local, { x: at.x, y: at.y + 10 }, { x: at.x, y: at.y + 3.2 }, 1);
+  settle(g2, 1.3);
+  check('a grenade hurts structures within its blast, and leaves ones outside it alone', chestA.built && chestB.built && chestA.health?.hp === chestMax - blast.damage && chestB.health?.hp === chestMax, `both built: ${chestA.built && chestB.built}; near chest ${chestA.health?.hp} of ${chestMax}, far chest ${chestB.health?.hp} of ${chestMax}`);
+}
+
 process.exit(failures ? 1 : 0);

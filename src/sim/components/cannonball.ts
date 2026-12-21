@@ -4,6 +4,8 @@ import type { Game } from '../game.ts';
 import { distanceToNearestShoreline } from '../islands.ts';
 import { kindDef } from '../kinds.ts';
 import type { KindId } from '../kinds.ts';
+import { damageBuilding } from './building.ts';
+import type { BuildingEntity } from './building.ts';
 import { older, spent } from './flight.ts';
 import { firstObstacleBetween } from './footprint.ts';
 import { shift } from './pos.ts';
@@ -46,7 +48,9 @@ export function stepCannonballs(game: Game, dt: number): void {
     const wall = firstObstacleBetween(game, x0, y0, x1, y1, 'shot');
     const dir = Math.atan2(e.motion.vy, e.motion.vx);
     if (wall) {
-      game.events.push({ type: 'impact', x: wall.x, y: wall.y, shot: e.kind, surface: 'structure', dir, on: byId(game, wall.id)?.kind });
+      const target = byId(game, wall.id);
+      game.events.push({ type: 'impact', x: wall.x, y: wall.y, shot: e.kind, surface: 'structure', dir, on: target?.kind });
+      if (target?.building) damageBuilding(game, target as BuildingEntity, e.cannonball.damage);
       remove(e);
       continue;
     }
