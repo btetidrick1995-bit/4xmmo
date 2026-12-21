@@ -1,6 +1,6 @@
 import { hash2, TAU } from '../../sim/math.ts';
 import { distanceToNearestShoreline } from '../../sim/islands.ts';
-import { measure, traceWithin } from '../contour.ts';
+import { measure, traceContour, traceWithin } from '../contour.ts';
 import { visible } from '../frame.ts';
 import type { Frame } from '../frame.ts';
 
@@ -10,7 +10,7 @@ import type { Frame } from '../frame.ts';
 
 /** The open sea: what the whole view is filled with before anything is drawn on it. */
 export const WATER = '#1c5878';
-const WAVE_CELL = 60;
+const WAVE_CELL = 46;
 
 /** The side of a patch, in metres. */
 const PATCH = 350;
@@ -22,9 +22,12 @@ const GRAIN = 5;
  * `within` metres from the shoreline: more than nothing is out at sea, less is inland.
  */
 const BANDS = [
-  // The paler water round a shore.
-  { within: 48, fill: 'rgba(70, 170, 190, 0.28)' },
-  { within: 22, fill: 'rgba(110, 205, 210, 0.35)' },
+  // The water shelves from the deep sea to the shore, each band paler than the last.
+  { within: 150, fill: 'rgba(44, 132, 158, 0.34)' },
+  { within: 95, fill: 'rgba(62, 156, 178, 0.36)' },
+  { within: 55, fill: 'rgba(86, 180, 194, 0.38)' },
+  { within: 30, fill: 'rgba(114, 202, 208, 0.40)' },
+  { within: 14, fill: 'rgba(136, 216, 212, 0.40)' },
   // Wet sand, dry sand, grass, and the deeper green well inland.
   { within: 4, fill: '#f3e6bd' },
   { within: 0, fill: '#e2cf9a' },
@@ -32,7 +35,17 @@ const BANDS = [
   { within: -58, fill: '#5a8f4a' },
 ];
 /** How many of the bands are water, which goes under the waves and wakes. */
-const SHALLOWS = 2;
+const SHALLOWS = 5;
+
+/**
+ * How far offshore the lines of surf are, in metres, from the water's edge out to open
+ * water. A crest lights each line in turn as it rolls in, so the foam moves shoreward.
+ */
+const SURF = [5.5, 8, 11, 14.5, 18.5, 23, 28, 33.5, 39.5, 46, 53, 61];
+/** Seconds for one crest to roll in from the outermost line to the shore. */
+const TIDE_PERIOD = 7;
+/** How much of that roll one line stays lit for, as a fraction of it, either side of the crest. */
+const TIDE_SPREAD = 0.07;
 
 interface Decor {
   x: number;
@@ -41,9 +54,10 @@ interface Decor {
 }
 const DECOR_GRID = 9;
 
-/** A patch of the world as it is painted: an outline to fill for each band, none where the band does not reach, and what grows and lies there. */
+/** A patch of the world as it is painted: an outline to fill for each band, none where the band does not reach, the lines of surf, and what grows and lies there. */
 interface Patch {
   bands: (Path2D | null)[];
+  surf: (Path2D | null)[];
   decor: Decor[];
 }
 
@@ -77,7 +91,23 @@ function tracePatch(x0: number, y0: number): Patch | null {
     }
     return path;
   });
-  return bands.some((b) => b) ? { bands, decor: decorIn(x0, y0) } : null;
+  if (!bands.some((b) => b)) return null;
+  const surf = SURF.map((d, line) => {
+    const segments = traceContour(field, d);
+    if (segments.length === 0) return null;
+    const path = new Path2D();
+    // The outer crests show in broken streaks, and gather into a more whole line near shore.
+    const gap = 0.12 + 0.22 * (line / (SURF.length - 1));
+    for (const [ax, ay, bx, by] of segments) {
+      const blockX = Math.floor((ax + bx) / 2 / 15);
+      const blockY = Math.floor((ay + by) / 2 / 15);
+      if (hash2(blockX, blockY, 40 + line) < gap) continue;
+      path.moveTo(ax, ay);
+      path.lineTo(bx, by);
+    }
+    return path;
+  });
+  return { bands, surf, decor: decorIn(x0, y0) };
 }
 
 /** Pebbles on the beach, too small to be taken for a rock. They are only paint: the trees and rocks that are in the way are entities, drawn in nature.ts. */
@@ -100,8 +130,9 @@ interface Joined {
   key: string;
   patches: Patch[];
   bands: Path2D[];
+  surf: Path2D[];
 }
-let joined: Joined = { key: '', patches: [], bands: [] };
+let joined: Joined = { key: '', patches: [], bands: [], surf: [] };
 
 /**
  * Everything to paint that might show in the view. Each band is joined into one outline
@@ -130,7 +161,15 @@ function inView(f: Frame): Joined {
     }
     return all;
   });
-  joined = { key, patches: list, bands };
+  const surf = SURF.map((_, s) => {
+    const all = new Path2D();
+    for (const patch of list) {
+      const path = patch.surf[s];
+      if (path) all.addPath(path);
+    }
+    return all;
+  });
+  joined = { key, patches: list, bands, surf };
   return joined;
 }
 
@@ -146,6 +185,40 @@ function fillBands(f: Frame, from: number, to: number): void {
 /** The paler water round the land, which goes under the waves and wakes. */
 export function drawShallows(f: Frame): void {
   fillBands(f, 0, SHALLOWS);
+}
+
+/** Lines of surf that light in turn as a crest rolls in from open water to the shore. */
+export function drawSurf(f: Frame): void {
+  const { ctx, t } = f;
+  const { bands, surf } = inView(f);
+  const phase = (t / TIDE_PERIOD) % 1;
+  const reach = SURF[SURF.length - 1];
+  const crestAt = (i: number) => {
+    let diff = phase - (1 - SURF[i] / reach);
+    if (diff > 0.5) diff -= 1;
+    if (diff < -0.5) diff += 1;
+    return Math.exp(-(diff * diff) / (TIDE_SPREAD * TIDE_SPREAD));
+  };
+  // The shallow water brightens a little as the crest comes up to the beach.
+  ctx.fillStyle = `rgba(196, 242, 240, ${0.025 + 0.08 * crestAt(0)})`;
+  ctx.fill(bands[SHALLOWS - 1]);
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  for (let i = 0; i < SURF.length; i++) {
+    const d = SURF[i];
+    const crest = crestAt(i);
+    const breath = 0.5 + 0.5 * Math.sin(t * 1.3 - d * 0.18);
+    const shore = i === 0 ? 0.18 + 0.1 * breath : i === 1 ? 0.06 + 0.06 * breath : 0;
+    const alpha = Math.max(shore, crest * 0.36);
+    if (alpha < 0.02) continue;
+    // A wide pale wash under a narrow bright crest.
+    ctx.strokeStyle = `rgba(206, 240, 244, ${alpha * 0.5})`;
+    ctx.lineWidth = 2.2 + 3.6 * crest;
+    ctx.stroke(surf[i]);
+    ctx.strokeStyle = `rgba(232, 250, 250, ${alpha})`;
+    ctx.lineWidth = 0.5 + 1 * crest;
+    ctx.stroke(surf[i]);
+  }
 }
 
 /** The land itself: beach, grass, and what grows and lies on them. */
@@ -186,12 +259,13 @@ export function drawWaves(f: Frame): void {
   for (let cy = Math.floor(y0 / WAVE_CELL) - 1; cy <= Math.floor(y1 / WAVE_CELL) + 1; cy++) {
     for (let cx = Math.floor(x0 / WAVE_CELL) - 1; cx <= Math.floor(x1 / WAVE_CELL) + 1; cx++) {
       const p = (t * 0.22 + hash2(cx, cy, 3)) % 1;
-      const alpha = Math.sin(Math.PI * p) * 0.28;
+      const alpha = Math.sin(Math.PI * p) * 0.34;
       if (alpha < 0.02) continue;
-      const drift = (p - 0.5) * 16;
+      const drift = (p - 0.5) * 18;
       const x = (cx + hash2(cx, cy, 1)) * WAVE_CELL + wx * drift;
       const y = (cy + hash2(cx, cy, 2)) * WAVE_CELL + wy * drift;
-      const len = 3 + 5 * hash2(cx, cy, 4);
+      const len = 3.2 + 6 * hash2(cx, cy, 4);
+      ctx.lineWidth = 0.6 + 0.4 * hash2(cx, cy, 5);
       ctx.strokeStyle = `rgba(215, 240, 250, ${alpha})`;
       ctx.beginPath();
       ctx.moveTo(x + wy * len, y - wx * len);

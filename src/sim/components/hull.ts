@@ -168,7 +168,7 @@ export function hullMetBetween(s: Ship, x0: number, y0: number, x1: number, y1: 
  * into the sea, and `by`, the player whose doing it was, if anyone's, is credited with her.
  */
 export function damageShip(game: Game, s: Ship, damage: number, by: Player | null): void {
-  if (!hurt(s.health, damage)) return;
+  if (s.hull.sinking > 0 || !hurt(s.health, damage)) return;
   s.hull.sinking = 1e-6;
   game.events.push({ type: 'sunk', x: s.pos.x, y: s.pos.y });
   spill(game, s.storage, s.pos.x, s.pos.y, def(s, 'hull').length * 0.35);
@@ -204,13 +204,34 @@ function circlesInWorld(s: Ship): [number, number, number][] {
   return hullShape(def(s, 'hull')).circles.map(([cx, cy, r]) => [s.pos.x + fx * cx - fy * cy, s.pos.y + fy * cx + fx * cy, r]);
 }
 
+/** The least speed into something that hurts a ship, in metres a second. She can rub along a shore or a pier below it. */
+const SAFE_IMPACT = 2.5;
+/** What each metre a second above that takes off her hull. */
+const HURT_PER_IMPACT = 2.5;
+
+/** What driving into something at this speed, straight into it, takes off a ship. None for a gentle knock. */
+function impactDamage(impact: number): number {
+  return impact > SAFE_IMPACT ? Math.ceil((impact - SAFE_IMPACT) * HURT_PER_IMPACT) : 0;
+}
+
+/**
+ * She has driven into something at `impact` metres a second straight into it, at the point
+ * given. If that is hard enough to hurt her, she loses hull and the knock is reported.
+ */
+function ram(game: Game, s: Ship, impact: number, x: number, y: number): void {
+  const damage = impactDamage(impact);
+  if (damage === 0 || s.hull.sinking > 0) return;
+  game.events.push({ type: 'collision', x, y, ship: s.id, speed: impact });
+  damageShip(game, s, damage, null);
+}
+
 /**
  * Keep ships from sailing through each other. Two that are further apart than their hulls
  * reach are passed over at once. For the rest, the two circles that overlap most say which way
  * to part them and by how much.
  */
-export function separateShips(world: World): void {
-  const all = ships(world);
+export function separateShips(game: Game): void {
+  const all = ships(game);
   for (let i = 0; i < all.length; i++) {
     for (let j = i + 1; j < all.length; j++) {
       const a = all[i];
@@ -220,6 +241,8 @@ export function separateShips(world: World): void {
       let deepest = 0;
       let nx = 0;
       let ny = 0;
+      let reachX = 0;
+      let reachY = 0;
       const ofB = circlesInWorld(b);
       for (const [ax, ay, ar] of circlesInWorld(a)) {
         for (const [bx, by, br] of ofB) {
@@ -231,6 +254,8 @@ export function separateShips(world: World): void {
           deepest = overlap;
           nx = dx / d;
           ny = dy / d;
+          reachX = (ax + bx) / 2;
+          reachY = (ay + by) / 2;
         }
       }
       if (deepest <= 0) continue;
@@ -241,24 +266,30 @@ export function separateShips(world: World): void {
       if (closing > 0) {
         push(a.motion, -nx * closing * 0.5, -ny * closing * 0.5);
         push(b.motion, nx * closing * 0.5, ny * closing * 0.5);
+        ram(game, a, closing, reachX, reachY);
+        ram(game, b, closing, reachX, reachY);
       }
     }
   }
 }
 
-/** She has touched something at this point of her hull: out of it by `depth` along the way out, no speed into it, and less speed along it. */
-function ground(s: Ship, nx: number, ny: number, depth: number, dt: number): void {
+/**
+ * She has touched something at this point of her hull: out of it by `depth` along the way out,
+ * no speed into it, and less speed along it. Gives the speed she was making into it.
+ */
+function ground(s: Ship, nx: number, ny: number, depth: number, dt: number): number {
   shift(s.pos, nx * depth, ny * depth);
   const vn = s.motion.vx * nx + s.motion.vy * ny;
   if (vn < 0) push(s.motion, -vn * nx, -vn * ny);
   // Scraping along the bottom bleeds speed.
   slow(s.motion, Math.max(0, 1 - 2 * dt));
   s.hull.aground = true;
+  return Math.max(0, -vn);
 }
 
-/** Every ship that is free to move is pushed out of whatever land she has run into. */
-export function stepGrounding(world: World, dt: number): void {
-  for (const s of ships(world)) if (!isMoored(s)) collideShip(s, world, dt);
+/** Every ship that is free to move is pushed out of whatever land or obstacle she has run into. */
+export function stepGrounding(game: Game, dt: number): void {
+  for (const s of ships(game)) if (!isMoored(s)) collideShip(s, game, dt);
 }
 
 /** How much of each circle of a hull is below the water: she grounds when that much of it meets the shore, not when her rail does. */
@@ -267,17 +298,21 @@ const DRAUGHT = 0.8;
 /**
  * Push the ship out of any land or obstacle she has run into, and say whether she is aground.
  * Out at sea, with nothing within the reach of her hull, that is two questions and no more.
+ * The hardest knock she takes this step hurts her once, however many of her circles touched.
  */
-export function collideShip(s: Ship, world: World, dt: number): void {
+export function collideShip(s: Ship, game: Game, dt: number): void {
   s.hull.aground = false;
   const { reach } = hullShape(def(s, 'hull'));
   const nearShore = distanceToNearestShoreline(s.pos.x, s.pos.y) < reach;
-  const nearObstacle = distanceToNearestObstacle(world, s.pos.x, s.pos.y, 'water', reach) < reach;
+  const nearObstacle = distanceToNearestObstacle(game, s.pos.x, s.pos.y, 'water', reach) < reach;
   if (!nearShore && !nearObstacle) return;
 
   // Each circle is taken where the ship now is, since grounding the one before may have moved her.
   const x0 = s.pos.x;
   const y0 = s.pos.y;
+  let impact = 0;
+  let reachX = 0;
+  let reachY = 0;
   for (const [cx, cy, r] of circlesInWorld(s)) {
     const px = cx + s.pos.x - x0;
     const py = cy + s.pos.y - y0;
@@ -285,16 +320,27 @@ export function collideShip(s: Ship, world: World, dt: number): void {
       const depth = r * DRAUGHT - distanceToNearestShoreline(px, py);
       if (depth > 0) {
         const out = directionAwayFromNearestLand(px, py);
-        ground(s, out.x, out.y, depth, dt);
+        const into = ground(s, out.x, out.y, depth, dt);
+        if (into > impact) {
+          impact = into;
+          reachX = px;
+          reachY = py;
+        }
         continue;
       }
     }
     if (nearObstacle) {
-      const depth = r * DRAUGHT - distanceToNearestObstacle(world, px, py, 'water');
+      const depth = r * DRAUGHT - distanceToNearestObstacle(game, px, py, 'water');
       if (depth > 0) {
-        const out = directionAwayFromNearestObstacle(world, px, py, 'water');
-        ground(s, out.x, out.y, depth, dt);
+        const out = directionAwayFromNearestObstacle(game, px, py, 'water');
+        const into = ground(s, out.x, out.y, depth, dt);
+        if (into > impact) {
+          impact = into;
+          reachX = px;
+          reachY = py;
+        }
       }
     }
   }
+  if (impact > 0) ram(game, s, impact, reachX, reachY);
 }

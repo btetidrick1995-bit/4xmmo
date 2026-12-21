@@ -25,7 +25,7 @@ import type { Entity } from '../src/sim/entities.ts';
 import { checkKinds, def, kindDef, KINDS, MAX_HULL_CIRCLES } from '../src/sim/kinds.ts';
 import type { KindId } from '../src/sim/kinds.ts';
 import type { World } from '../src/sim/game.ts';
-import type { Game, PlayerInput } from '../src/sim/game.ts';
+import type { Game, GameEvent, PlayerInput } from '../src/sim/game.ts';
 import { pierClosest } from '../src/sim/islands.ts';
 import { between, decode, encode } from '../src/net/wire.ts';
 import { BUILD_REACH, WORK_TIME, cancelJob, checkPlacement, demolishBlock, jobProgress, markDemolish, markUpgrade, placeGhost as place, upgradeBlock } from '../src/sim/components/building.ts';
@@ -40,7 +40,7 @@ import { ENEMY_KINDS } from '../src/sim/components/patrol.ts';
 import { orderSail, sail, stow, topSpeed } from '../src/sim/components/sails.ts';
 import { blobRadius, directionAwayFromShape, distanceToShape } from '../src/sim/shapes.ts';
 import type { Shape } from '../src/sim/shapes.ts';
-import { measure, traceWithin } from '../src/render/contour.ts';
+import { measure, traceContour, traceWithin } from '../src/render/contour.ts';
 import { directionAwayFromNearestLand, distanceToNearestShoreline, firstPointWithin, getHarbor, HOME, islandInCell } from '../src/sim/islands.ts';
 
 const STEP = 1 / 60;
@@ -204,6 +204,66 @@ if (target) {
   check('runs aground on an island', hit && d > isl.r * 0.5, `dist ${d.toFixed(0)} m, island r ${isl.r.toFixed(0)} m`);
 } else {
   check('found an island near spawn', false, 'none within 5 cells');
+}
+
+// Running hard into something hurts a ship; rubbing gently against it does not.
+{
+  if (target) {
+    const s = loneShip('brig', SPAWN.x, SPAWN.y);
+    s.heading = Math.atan2(target.y - s.pos.y, target.x - s.pos.x);
+    const before = HOME_ONLY.events.length;
+    let hit = false;
+    for (let i = 0; i < 600 / STEP && !hit; i++) {
+      sail(s, 0, STEP);
+      collideShip(s, HOME_ONLY, STEP);
+      hit = s.hull.aground;
+    }
+    const knocks = HOME_ONLY.events.slice(before).filter((e) => e.type === 'collision') as Extract<GameEvent, { type: 'collision' }>[];
+    const hurtFor = kindDef('brig').health!.max - s.health.hp;
+    check('running hard aground hurts a ship, and says how hard she struck', hit && hurtFor > 0 && knocks.length === 1 && knocks[0].ship === s.id && knocks[0].speed > 3, `took ${hurtFor} off her hull; ${knocks.length} collision at ${knocks[0]?.speed.toFixed(1)} m/s`);
+  }
+
+  const slow = loneShip('brig', HOME.pier.x1 + 60, HOME.pier.y1 - 20);
+  slow.heading = Math.PI;
+  drive(slow.motion, -1, 0);
+  let touched = false;
+  for (let i = 0; i < 120 / STEP && !touched; i++) {
+    slow.pos.x += slow.motion.vx * STEP;
+    slow.pos.y += slow.motion.vy * STEP;
+    collideShip(slow, HOME_ONLY, STEP);
+    touched = slow.hull.aground;
+  }
+  check('a slow nudge against a pier does not hurt her', touched && slow.health.hp === kindDef('brig').health!.max, `touched: ${touched}; hull ${slow.health.hp} of ${kindDef('brig').health!.max}`);
+}
+
+// Two ships that meet hard hurt each other; a gentle touch does not.
+{
+  const g = soloGame(1, SPAWN);
+  g.maxEnemies = 0;
+  const a = g.player;
+  const b = shipAt(g, a.pos.x + 24, a.pos.y, 'brig', 99);
+  g.ships = [a, b];
+  a.heading = 0;
+  b.heading = 0;
+  drive(a.motion, 5, 0);
+  drive(b.motion, -5, 0);
+  separateShips(g);
+  const knocks = g.events.filter((e) => e.type === 'collision');
+  const max = kindDef('brig').health!.max;
+  check('two ships meeting hard hurt each other', a.health.hp < max && b.health.hp < max && a.health.hp === b.health.hp && knocks.length === 2, `hulls ${a.health.hp} and ${b.health.hp} of ${max}; ${knocks.length} collisions`);
+
+  const gentle = soloGame(1, SPAWN);
+  gentle.maxEnemies = 0;
+  const c = gentle.player;
+  const d = shipAt(gentle, c.pos.x + 24, c.pos.y, 'brig', 99);
+  gentle.ships = [c, d];
+  c.heading = 0;
+  d.heading = 0;
+  drive(c.motion, 1, 0);
+  drive(d.motion, -1, 0);
+  separateShips(gentle);
+  const gentleKnocks = gentle.events.filter((e) => e.type === 'collision');
+  check('a gentle knock between two ships does no harm', c.health.hp === max && d.health.hp === max && gentleKnocks.length === 0, `hulls ${c.health.hp} and ${d.health.hp}; ${gentleKnocks.length} collisions`);
 }
 
 // --- Gunnery -------------------------------------------------------------------
@@ -1906,6 +1966,11 @@ check('every kind is well formed', checkKinds().length === 0, checkKinds().join(
   const corners = traceWithin(field, 0).flatMap((o) => o.flatMap((_, i) => (i % 2 ? [] : [distanceToShape(circle, o[i], o[i + 1])])));
   const furthest = Math.max(...corners);
   check('tracing a circle on a grid gives its area, and nothing outside it', Math.abs(traced(0) / (Math.PI * 900) - 1) < 0.01 && Math.abs(traced(10) / (Math.PI * 1600) - 1) < 0.01 && traced(-40) === 0 && furthest < 0.05, `${traced(0).toFixed(0)} of ${(Math.PI * 900).toFixed(0)} m2; 10 m out ${traced(10).toFixed(0)} of ${(Math.PI * 1600).toFixed(0)}; furthest corner ${furthest.toFixed(3)} m outside`);
+  // The line itself, followed as segments, stays on the circle.
+  const contour = traceContour(field, 10);
+  const off = Math.max(...contour.flatMap(([ax, ay, bx, by]) => [Math.abs(Math.hypot(ax - circle.x, ay - circle.y) - 40), Math.abs(Math.hypot(bx - circle.x, by - circle.y) - 40)]));
+  const span = Math.max(...contour.flatMap(([ax, ay, bx, by]) => [Math.hypot(bx - ax, by - ay)]));
+  check('a contour line follows the level it is traced at', contour.length > 20 && off < 0.6 && span <= 5 * Math.SQRT2, `${contour.length} segments, furthest ${off.toFixed(2)} m off the 40 m line, longest ${span.toFixed(1)} m`);
 }
 
 // What stands on the ground is in the way of whatever goes on foot.

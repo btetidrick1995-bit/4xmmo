@@ -130,6 +130,11 @@ export class Effects {
       case 'player-die':
         this.add({ x: e.x, y: e.y, life: 1.2, r0: 0.6, r1: 4, color: '255, 70, 60', alpha: 0.7, ring: true });
         break;
+      case 'collision':
+        // Water thrown up and splinters where a hull strikes home.
+        this.add({ x: e.x, y: e.y, life: 0.6, r0: 1, r1: 4, color: '240, 250, 255', alpha: 0.55, ring: true });
+        this.burst(e.x, e.y, 7, [3, 9], { life: 0.6, r0: 0.35, r1: 0.1, color: '120, 80, 45', drag: 3 });
+        break;
       case 'supplied':
         this.burst(e.x, e.y, 2, [0.5, 2], { life: 0.5, r0: 0.25, r1: 0.6, color: '215, 195, 140', alpha: 0.6, drag: 3 });
         break;

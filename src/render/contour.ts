@@ -77,3 +77,38 @@ export function traceWithin(f: Field, level: number): number[][] {
   }
   return out;
 }
+
+/**
+ * The line where the measured distance is `level`, as short segments: each is x, y, x, y.
+ * Segments meet end to end, so the lines can be stroked. Where the level crosses two
+ * opposite corners of a square, both ways through are drawn.
+ */
+export function traceContour(f: Field, level: number): number[][] {
+  const { x0, y0, step, n, values } = f;
+  const out: number[][] = [];
+  const row = n + 1;
+  for (let j = 0; j < n; j++) {
+    for (let i = 0; i < n; i++) {
+      const k = j * row + i;
+      const a = values[k] - level;
+      const b = values[k + 1] - level;
+      const c = values[k + row + 1] - level;
+      const d = values[k + row] - level;
+      const ax = x0 + i * step;
+      const ay = y0 + j * step;
+      const bx = ax + step;
+      const by = ay + step;
+      const pts: number[] = [];
+      if (a < 0 !== b < 0) pts.push(ax + step * (a / (a - b)), ay);
+      if (b < 0 !== c < 0) pts.push(bx, ay + step * (b / (b - c)));
+      if (d < 0 !== c < 0) pts.push(ax + step * (d / (d - c)), by);
+      if (a < 0 !== d < 0) pts.push(ax, ay + step * (a / (a - d)));
+      if (pts.length === 4) out.push(pts);
+      else if (pts.length === 8) {
+        out.push(pts.slice(0, 4));
+        out.push(pts.slice(4));
+      }
+    }
+  }
+  return out;
+}
