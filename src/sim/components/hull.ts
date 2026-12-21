@@ -1,5 +1,6 @@
 import { create, each } from '../entities.ts';
 import type { With } from '../entities.ts';
+import { BOUNTY, earn } from '../game.ts';
 import type { Game, Player, World } from '../game.ts';
 import { directionAwayFromNearestLand, distanceToNearestShoreline } from '../islands.ts';
 import { directionAwayFromNearestObstacle, distanceToNearestObstacle } from './footprint.ts';
@@ -165,14 +166,17 @@ export function hullMetBetween(s: Ship, x0: number, y0: number, x1: number, y1: 
 
 /**
  * A ship takes damage. If that is the end of her she starts to sink and her cargo spills
- * into the sea, and `by`, the player whose doing it was, if anyone's, is credited with her.
+ * into the sea, and `by`, the player whose doing it was, if anyone's, is credited with her and paid the bounty.
  */
 export function damageShip(game: Game, s: Ship, damage: number, by: Player | null): void {
   if (!hurt(s.health, damage)) return;
   s.hull.sinking = 1e-6;
   game.events.push({ type: 'sunk', x: s.pos.x, y: s.pos.y });
   spill(game, s.storage, s.pos.x, s.pos.y, def(s, 'hull').length * 0.35);
-  if (by) by.kills++;
+  if (by) {
+    by.kills++;
+    earn(by, BOUNTY);
+  }
 }
 
 /** Every ship that is going down goes down a little further: her sails come in and she loses her way. */

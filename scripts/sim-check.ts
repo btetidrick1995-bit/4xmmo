@@ -1,7 +1,7 @@
 // Headless sanity check of the sailing model: node scripts/sim-check.ts
 import { PERSON_RADIUS } from '../src/sim/components/place.ts';
 import { availableAction, goOverboard, helmPosition, isAboard, isAtHelm, isSwimming, putAshore, standAtHelm, standOnDeck, WALK_SPEED } from '../src/sim/components/place.ts';
-import { action, addPlayer, addShip, fleet, holdAction, holdInteract, interact, playerById, removePlayer, stepGame } from '../src/sim/game.ts';
+import { action, addPlayer, addShip, BOUNTY, earn, fleet, holdAction, holdInteract, interact, playerById, removePlayer, stepGame } from '../src/sim/game.ts';
 import { addItem, createStorage, storageStacks, storageUsed, transfer } from '../src/sim/items.ts';
 import { creatures, spawnCreature } from '../src/sim/components/creature.ts';
 import type { CreatureEntity } from '../src/sim/components/creature.ts';
@@ -305,12 +305,14 @@ check('out of range falls short', far.hulk.health.hp === def(far.hulk, 'health')
 // Keep firing until it goes down, then check a replacement arrives.
 {
   const { g, hulk } = gunnery(60, 1);
+  const goldAtFirst = g.local.gold;
   let t = 0;
   while (hulk.health.hp > 0 && t < 120) { orderFire(g.player, hulk.pos.x, hulk.pos.y); tick(g, { turn: 0 }, STEP); t += STEP; }
   const sunkAt = t;
   for (let i = 0; i < 12 / STEP; i++) tick(g, { turn: 0 }, STEP);
   const fresh = g.ships.find((s) => s !== g.player);
   check('sustained fire sinks the target', hulk.health.hp === 0 && g.local.kills === 1, `after ${sunkAt.toFixed(0)} s`);
+  check('a new player has no gold, and sinking a ship pays the bounty', goldAtFirst === 0 && g.local.gold === BOUNTY, `${goldAtFirst} gold at first, ${g.local.gold} after sinking one ship`);
   check('a new enemy spawns afterwards', !!fresh && fresh.id !== 99 && fresh.health.hp === def(fresh, 'health').max, `ships ${g.ships.length}`);
 }
 
@@ -1135,6 +1137,7 @@ check('out of range falls short', far.hulk.health.hp === def(far.hulk, 'health')
     const d = duel(BOAR);
     const c = d.g.person;
     addItem(c.storage, 'tusk', 2);
+    earn(d.g.local, 250);
     c.pos.x += 20; d.m.x += 20; d.m.homeX += 20; // fight away from the spawn point so the respawn is visible
     const where = { x: c.pos.x, y: c.pos.y };
     let firstHit = -1, t = 0;
@@ -1146,6 +1149,7 @@ check('out of range falls short', far.hulk.health.hp === def(far.hulk, 'health')
     const hits = d.g.events.filter((e) => e.type === 'player-hit').length;
     const dropped = drops(d.g).filter((x) => x.item === 'tusk').reduce((n, x) => n + x.qty, 0);
     const dropNear = drops(d.g).every((x) => Math.hypot(x.x - where.x, x.y - where.y) < 12);
+    check('dying on foot loses all your gold', d.g.local.gold === 0, `${d.g.local.gold} gold left of 250`);
     check('a creature telegraphs, then hurts', firstHit > BOAR.windup - 0.05 && firstHit < 2, `first blow landed after ${firstHit.toFixed(2)} s`);
     check('dying drops what you carry and returns you home at full health', hits === Math.ceil(100 / BOAR.damage) && dropped === 2 && dropNear && storageUsed(c.storage) === 0 && c.health.hp === def(c, 'health').max && Math.hypot(c.pos.x - HOME.spawn.x, c.pos.y - HOME.spawn.y) < 0.01, `killed by ${hits} blows in ${t.toFixed(0)} s; ${dropped} tusks left where they fell`);
   }
@@ -1596,12 +1600,15 @@ check('out of range falls short', far.hulk.health.hp === def(far.hulk, 'health')
   check('both ships are hers on the wire and in the detail view, cargo and all', seen.local.ship.id === sloop.id && seen.ships.filter((s) => s.owner === me.id).length === 2 && seen.ships.find((s) => s.id === brig.id)!.storage.items.timber === 5 && seen.player.storage.items.rum === 2 && far.info.title.startsWith('Your ship') && far.info.lines.some((l) => l.t === 'text' && l.left === 'Timber') && far.info.lines.some((l) => l.t === 'text' && l.right === 'Nobody aboard'), `${far.info.title}; brig's timber as seen over the wire: ${seen.ships.find((s) => s.id === brig.id)!.storage.items.timber}`);
 
   // Losing the ship she is not aboard leaves her where she is. Losing the one under her puts her on the beach.
+  earn(me, 250);
   brig.hull.sinking = 1e-6;
   run(SINK_TIME + 1);
+  const goldKept = me.gold;
   const brigHome = brig.hull.sinking === 0 && brig.health.hp === def(brig, 'health').max && Math.hypot(brig.pos.x - HOME.pier.x1, brig.pos.y - HOME.pier.y1) < 400;
   const stillSailing = isAboard(c) && me.ship === sloop && sloop.hull.sinking === 0;
   sloop.hull.sinking = 1e-6;
   run(SINK_TIME + 1);
+  check('losing a ship with nobody aboard costs no gold; going down with one loses all of it', goldKept === 250 && me.gold === 0, `${goldKept} gold after the brig sank empty, ${me.gold} after the sloop sank under her`);
   check('a sunk ship comes back at home whether or not she was aboard', brigHome && stillSailing && !isAboard(c) && onLand(g, c.pos.x, c.pos.y) && sloop.hull.sinking === 0 && fleet(g, me).length === 2, `brig back at home: ${brigHome}; she sailed on in the sloop: ${stillSailing}; then ashore: ${!isAboard(c)}`);
 }
 

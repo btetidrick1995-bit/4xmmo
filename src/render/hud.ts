@@ -134,6 +134,14 @@ export function drawHud(ctx: CanvasRenderingContext2D, state: State): Button[] {
   ctx.textAlign = 'left';
   ctx.textBaseline = 'middle';
   ctx.fillText(`Sunk: ${me.kills}`, 30, 32);
+  // Their gold stands beside it, in a panel as wide as the number needs.
+  const gold = `Gold: ${me.gold}`;
+  ctx.fillStyle = PANEL;
+  ctx.beginPath();
+  ctx.roundRect(120, 16, ctx.measureText(gold).width + 28, 30, 8);
+  ctx.fill();
+  ctx.fillStyle = TEXT;
+  ctx.fillText(gold, 134, 32);
   return buttons;
 }
 

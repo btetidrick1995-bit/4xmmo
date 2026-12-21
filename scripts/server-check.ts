@@ -5,7 +5,7 @@ import { decode, MAX_PLAYERS, PROTOCOL_VERSION } from '../src/net/wire.ts';
 import type { ServerMessage, Snapshot, Welcome } from '../src/net/wire.ts';
 import type { Command } from '../src/sim/commands.ts';
 import type { World } from '../src/sim/game.ts';
-import { addShip, playerById, stepGame } from '../src/sim/game.ts';
+import { addShip, earn, playerById, stepGame } from '../src/sim/game.ts';
 import { fit } from '../src/sim/components/guns.ts';
 import { seenBy, buildingsOf } from './solo.ts';
 import type { Viewpoint } from './solo.ts';
@@ -203,6 +203,11 @@ const b = await connect('Bart');
   // She comes by a second ship, with a little cargo in it.
   const anne = server.game.players.find((p) => p.name === 'Anne')!;
   addItem(addShip(server.game, anne, 'sloop').storage, 'rum', 3);
+  // She comes by some gold too, which she and everyone else are told of.
+  earn(anne, 150);
+  await sleep(200);
+  const hisView = b.game().players.find((p) => p.name === 'Anne')?.gold;
+  check('a player\'s gold arrives in their snapshot, and in everyone else\'s', a.game().local.gold === 150 && hisView === 150, `Anne sees ${a.game().local.gold} gold; Bart sees her with ${hisView}`);
   // And a third, a cutter, which has empty mounts: a gun is stood on one of them, and the rest are left empty.
   fit(addShip(server.game, anne, 'cutter'), 2, 'bronze-light-cannon');
   a.cmd({ c: 'sail', d: -1 }); a.cmd({ c: 'sail', d: -1 }); a.cmd({ c: 'sail', d: -1 });
@@ -220,6 +225,7 @@ const b = await connect('Bart');
   const g2 = a2.game();
   const drift = Math.hypot(g2.player.pos.x - where.x, g2.player.pos.y - where.y);
   check('after a server restart she is where she left off, cargo and all', drift < 15 && g2.player.storage.items.timber === where.timber && isAboard(g2.person) && g2.player.mooring === undefined, `${drift.toFixed(1)} m from where she was seen last; ${g2.player.storage.items.timber} timber aboard`);
+  check('but her gold is not saved: a restart is a new match', g2.local.gold === 0 && server.game.players[0].gold === 0, `${g2.local.gold} gold after the restart`);
   const hers = g2.ships.filter((s) => s.owner === g2.local.id);
   const sloop = hers.find((s) => s.kind === 'sloop');
   const gunsOf = (ship: { guns: { mounts: { gun: string | null }[] } } | undefined) => ship?.guns.mounts.map((gun) => gun.gun ?? 'empty').join(' ');

@@ -89,6 +89,8 @@ export interface Player {
   person: Person;
   input: PlayerInput;
   kills: number;
+  /** What they have to spend. It is earned by sinking ships and lost when they die. */
+  gold: number;
   /** May they do what only someone running the game may, such as putting themselves anywhere (see `teleport`)? */
   admin: boolean;
 }
@@ -322,7 +324,7 @@ export function addPlayer(game: Game, name: string, kind: KindId = 'brig'): Play
   const person = createPerson(game, id, ship);
   addItem(person.storage, 'grenade', STARTING_GRENADES);
   bringAshore(person);
-  const player: Player = { id, name, ship, person, input: { turn: 0 }, kills: 0, admin: false };
+  const player: Player = { id, name, ship, person, input: { turn: 0 }, kills: 0, gold: 0, admin: false };
   game.players.push(player);
   return player;
 }
@@ -341,13 +343,37 @@ export function removePlayer(game: Game, who: Player): void {
   remove(who.person);
 }
 
-/** A player's sunk ship comes back at home, empty. If they went down with her, they wash up on the beach. */
+/** Gold a player is paid for sinking a ship. */
+export const BOUNTY = 100;
+
+/** A player is paid this much gold. */
+export function earn(who: Player, n: number): void {
+  who.gold += n;
+}
+
+/** A player pays this much gold. Whoever calls this has checked that they have it. */
+export function spend(who: Player, n: number): void {
+  who.gold -= n;
+}
+
+/** A player has died, and all their gold is gone. */
+export function loseGold(who: Player): void {
+  who.gold = 0;
+}
+
+/**
+ * A player's sunk ship comes back at home, empty. If they went down with her, they have died:
+ * they wash up on the beach without their gold.
+ */
 function refloat(game: Game, who: Player, s: Ship): void {
   const wasAboard = who.ship === s && isAboard(who.person);
   mend(s.health, def(s, 'health'));
   makeReady(s.guns);
   bringHome(game, s);
-  if (wasAboard) bringAshore(who.person);
+  if (wasAboard) {
+    bringAshore(who.person);
+    loseGold(who);
+  }
 }
 
 /** Ships that have finished sinking leave the world. A player's comes back at home; an enemy is gone. */
