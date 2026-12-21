@@ -63,6 +63,41 @@ export function drawBalls(f: Frame, balls: Iterable<With<'pos' | 'motion' | 'fli
   }
 }
 
+const TORPEDO = '#1c2228';
+const TORPEDO_WAKE = 'rgba(235, 246, 250, 0.5)';
+/** How long a torpedo is drawn, and how wide, in metres. */
+const TORPEDO_LENGTH = 4;
+const TORPEDO_WIDTH = 0.7;
+/** How long the wake behind a torpedo is when it has run far enough to leave all of it, in metres. */
+const TORPEDO_WAKE_LENGTH = 9;
+
+/** Torpedoes in the water: a slim dark body pointing the way it runs, with a short pale wake behind it. */
+export function drawTorpedoes(f: Frame, torpedoes: Iterable<With<'pos' | 'motion' | 'flight'>>): void {
+  const { ctx } = f;
+  for (const e of torpedoes) {
+    if (!visible(f, e.pos.x, e.pos.y, TORPEDO_WAKE_LENGTH + TORPEDO_LENGTH)) continue;
+    const v = Math.hypot(e.motion.vx, e.motion.vy) || 1;
+    // The wake never reaches back past where it was launched, and is never ahead of it.
+    const wake = Math.max(0, Math.min(TORPEDO_WAKE_LENGTH, e.flight.age * v));
+    ctx.save();
+    ctx.translate(e.pos.x, e.pos.y);
+    ctx.rotate(Math.atan2(e.motion.vy, e.motion.vx));
+    // The wake: widest at its tail, and a point where it leaves the torpedo.
+    ctx.fillStyle = TORPEDO_WAKE;
+    ctx.beginPath();
+    ctx.moveTo(-TORPEDO_LENGTH / 2, 0);
+    ctx.lineTo(-TORPEDO_LENGTH / 2 - wake, TORPEDO_WIDTH * 0.9);
+    ctx.lineTo(-TORPEDO_LENGTH / 2 - wake, -TORPEDO_WIDTH * 0.9);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = TORPEDO;
+    ctx.beginPath();
+    ctx.ellipse(0, 0, TORPEDO_LENGTH / 2, TORPEDO_WIDTH / 2, 0, 0, TAU);
+    ctx.fill();
+    ctx.restore();
+  }
+}
+
 const GRENADE = '#2c3036';
 const FUSE = '#ffb347';
 /** How high a grenade is lobbed at the top of its flight, in metres, for how far to draw it from its shadow. */

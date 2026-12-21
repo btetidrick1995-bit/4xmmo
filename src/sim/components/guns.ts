@@ -1,10 +1,11 @@
 import type { Game, Player } from '../game.ts';
-import { def } from '../kinds.ts';
+import { def, kindDef } from '../kinds.ts';
 import type { KindId } from '../kinds.ts';
 import { clamp, wrapAngle } from '../math.ts';
 import { GUNS } from '../kinds/guns.ts';
 import type { GunDef, GunId, GunSize } from '../kinds/guns.ts';
 import { fireCannonball } from './cannonball.ts';
+import { fireTorpedo } from './torpedo.ts';
 import { ships } from './hull.ts';
 import type { Ship } from './hull.ts';
 
@@ -68,6 +69,7 @@ function fitted(ship: Ship): GunDef[] {
   return ship.guns.mounts.flatMap((g) => (g.gun === null ? [] : [GUNS[g.gun]]));
 }
 
+// The two below take the least of every gun on her, of whatever sort. No ship carries a torpedo tube yet. One that did would have her shot reckoned at the speed of a torpedo, until these are asked one sort of gun at a time.
 /** How far off she can hit with every gun she has: the reach of the one that throws least far. Nearer than this, none of her shot falls short. 0 for a ship with no gun on any mount. */
 export function gunReach(ship: Ship): number {
   const guns = fitted(ship);
@@ -246,6 +248,9 @@ const BARREL_GAP = 0.6;
  * the way the gun points and evenly either side of the muzzle, and each strays, flies as fast
  * and flies as far on its own. The one event says the gun has fired, however many barrels it
  * has, so that it is seen and heard as one gun: it is at the muzzle, the way the first shot went.
+ *
+ * A gun whose shot is a torpedo launches it the same way, from the same place. A torpedo is not
+ * aimed to come down anywhere: it runs the whole range of its tube, at a steady speed.
  */
 function fireGun(game: Game, ship: Ship, m: Mount, g: Gun, gun: GunDef): void {
   const at = muzzle(ship, m, g);
@@ -256,14 +261,24 @@ function fireGun(game: Game, ship: Ship, m: Mount, g: Gun, gun: GunDef): void {
   const swing = clamp(wrapAngle(Math.atan2(dy, dx) - face), -m.arc, m.arc);
   const points = face + swing;
   const barrels = gun.barrels ?? 1;
+  // What it fires says how it is launched: a torpedo into the water, anything else through the air as a cannonball.
+  const shot = gun.shot as KindId;
+  const torpedo = kindDef(shot).torpedo !== undefined;
   let first = points;
   for (let b = 0; b < barrels; b++) {
     // How far to the side of the muzzle this barrel is: nothing for a gun with one.
     const aside = (b - (barrels - 1) / 2) * BARREL_GAP;
+    const x = at.x - Math.sin(points) * aside;
+    const y = at.y + Math.cos(points) * aside;
     const dir = points + (game.rng() * 2 - 1) * gun.spread;
-    const speed = gun.speed * (1 + (game.rng() - 0.5) * 0.04);
-    const flight = (Math.min(Math.max(Math.hypot(dx, dy), 1), gun.range) / speed) * (1 + (game.rng() - 0.5) * 0.04);
-    fireCannonball(game, ship, at.x - Math.sin(points) * aside, at.y + Math.cos(points) * aside, Math.cos(dir) * speed, Math.sin(dir) * speed, flight, gun.shot as KindId, gun.power);
+    if (torpedo) {
+      // A torpedo strays only in the way it sets off. It runs at the speed of its tube, and as far as the tube sends it, wherever the aim is.
+      fireTorpedo(game, ship, x, y, Math.cos(dir) * gun.speed, Math.sin(dir) * gun.speed, gun.range / gun.speed, shot, gun.power);
+    } else {
+      const speed = gun.speed * (1 + (game.rng() - 0.5) * 0.04);
+      const flight = (Math.min(Math.max(Math.hypot(dx, dy), 1), gun.range) / speed) * (1 + (game.rng() - 0.5) * 0.04);
+      fireCannonball(game, ship, x, y, Math.cos(dir) * speed, Math.sin(dir) * speed, flight, shot, gun.power);
+    }
     if (b === 0) first = dir;
   }
   game.events.push({ type: 'fire', x: at.x, y: at.y, dir: first });

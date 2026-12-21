@@ -18,6 +18,7 @@ import type { Pos } from './components/pos.ts';
 import type { Sails } from './components/sails.ts';
 import type { Stack } from './components/stack.ts';
 import type { Thrower } from './components/thrower.ts';
+import type { Torpedo } from './components/torpedo.ts';
 import type { World } from './game.ts';
 import type { Storage } from './items.ts';
 import type { KindId } from './kinds.ts';
@@ -62,6 +63,7 @@ export interface Entity {
   stack?: Stack;
   storage?: Storage;
   thrower?: Thrower;
+  torpedo?: Torpedo;
 }
 
 /** The name of a component an entity may have. */

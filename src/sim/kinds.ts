@@ -17,6 +17,7 @@ import type { SailsDef } from './components/sails.ts';
 import type { StorageDef } from './components/storage.ts';
 import type { SupplyDef } from './components/supply.ts';
 import type { StackDef } from './components/stack.ts';
+import type { TorpedoDef } from './components/torpedo.ts';
 import type { Entity } from './entities.ts';
 import { each } from './entities.ts';
 import type { Component, With } from './entities.ts';
@@ -38,7 +39,7 @@ import { SHIPS } from './kinds/ships.ts';
 // A new kind is a new row in one of the tables in kinds/; no rule needs to change for it.
 
 /** Which painter draws it, on the client. Nothing else about how a kind looks is kept here. */
-export type Family = 'drop' | 'cannonball' | 'shot' | 'grenade' | 'creature' | 'building' | 'ship' | 'person' | 'tree' | 'rock';
+export type Family = 'drop' | 'cannonball' | 'torpedo' | 'shot' | 'grenade' | 'creature' | 'building' | 'ship' | 'person' | 'tree' | 'rock';
 
 export interface KindDef {
   /** What to call one of them. */
@@ -64,6 +65,7 @@ export interface KindDef {
   storage?: StorageDef;
   supply?: SupplyDef;
   stack?: StackDef;
+  torpedo?: TorpedoDef;
 }
 
 /** Every kind there is, by id. */
@@ -188,6 +190,7 @@ export function checkKinds(): string[] {
     if (kind.footprint && !kind.footprint.blocks.every((l) => LAYERS.includes(l))) say('footprint.blocks names a layer there is not');
     if (kind.burst && !(kind.burst.radius > 0 && kind.burst.damage > 0)) say('burst.radius and burst.damage must be more than 0');
     if (kind.cannonball && !(kind.cannonball.damage > 0)) say('cannonball.damage must be more than 0');
+    if (kind.torpedo && !(kind.torpedo.damage > 0)) say('torpedo.damage must be more than 0');
     if (kind.drift && !(kind.drift.drag >= 0)) say('drift.drag must be 0 or more');
     if (kind.stack) {
       const { life, settle, bundle } = kind.stack;
@@ -206,7 +209,8 @@ export function checkKinds(): string[] {
     if (gun.upgradeTo !== undefined && (!better || better.size !== gun.size || gun.upgradeTo === id)) wrong.push(`gun ${id}: what it is changed for must be another gun of the same size: ${gun.upgradeTo}`);
     if (!(Number.isFinite(gun.price) && gun.price >= 0)) wrong.push(`gun ${id}: its price must be a number, 0 or more: ${gun.price}`);
     if (!(gun.reload > 0 && gun.speed > 0 && gun.range > 0 && gun.power > 0 && gun.spread >= 0)) wrong.push(`gun ${id}: reload, speed, range and power must be more than 0, and spread 0 or more`);
-    if (!(KINDS as Record<string, KindDef>)[gun.shot]?.cannonball) wrong.push(`gun ${id}: it fires a kind that is not a cannonball: ${gun.shot}`);
+    const shot = (KINDS as Record<string, KindDef>)[gun.shot];
+    if (!shot?.cannonball && !shot?.torpedo) wrong.push(`gun ${id}: it fires a kind that is neither a cannonball nor a torpedo: ${gun.shot}`);
   }
   for (const [id, cloth] of Object.entries(SAILCLOTH)) {
     if (!cloth.name) wrong.push(`sailcloth ${id}: it needs a name`);

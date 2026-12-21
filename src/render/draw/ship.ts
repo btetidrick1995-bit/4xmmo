@@ -53,6 +53,8 @@ const METAL: Record<GunId, 'iron' | 'bronze'> = {
   'bronze-light-cannon': 'bronze',
   'bronze-cannon': 'bronze',
   'bronze-heavy-cannon': 'bronze',
+  // A torpedo tube is drawn as an iron cannon until it has a drawing of its own.
+  'torpedo-tube': 'iron',
 };
 
 /** From this many pixels to the metre, the small things on a deck are drawn: planks, gratings, studs. */

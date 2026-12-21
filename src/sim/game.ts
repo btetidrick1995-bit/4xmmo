@@ -10,6 +10,7 @@ import { applyCommands } from './commands.ts';
 import { stepBullets } from './components/bullet.ts';
 import { stepBursts } from './components/burst.ts';
 import { stepCannonballs } from './components/cannonball.ts';
+import { stepTorpedoes } from './components/torpedo.ts';
 import { stepDrift } from './components/drift.ts';
 import { stepStacks } from './components/stack.ts';
 import { remove, sweep } from './entities.ts';
@@ -418,6 +419,7 @@ export function stepGame(game: Game, dt: number): void {
   respawnCreatures(game, dt);
   stepBuildings(game, dt);
   stepCannonballs(game, dt);
+  stepTorpedoes(game, dt);
   stepThrowers(game, dt);
   stepBursts(game, dt);
   stepDrift(game, dt);

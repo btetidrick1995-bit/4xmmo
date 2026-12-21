@@ -28,11 +28,11 @@ export interface GunDef {
   reload: number;
   /** How fast shot leaves it, in metres a second. */
   speed: number;
-  /** How far shot flies before it comes down, in metres. */
+  /** How far shot flies before it comes down, in metres. A torpedo runs this far every time, wherever it was aimed. */
   range: number;
   /** Half-angle of the random scatter of each shot, in radians. */
   spread: number;
-  /** The id of the kind of shot it fires: a kind that has a `cannonball`. `checkKinds` sees that it is one. */
+  /** The id of the kind of shot it fires: a kind that has a `cannonball` or a `torpedo`. `checkKinds` sees that it is one. */
   shot: string;
 }
 
@@ -44,6 +44,9 @@ const SPEED = 120;
  * and the longer it takes to load: each does about as much in a minute as the others. A gun
  * of bronze is the better gun of its size: it fires the same shot as the iron one, makes more
  * of it, throws it further and loads sooner, and it costs twice the gold.
+ *
+ * A torpedo tube is the one gun here that is not a cannon. It goes only on a mount for a tube,
+ * and what it launches is slow, runs a long way and hits very hard, and it is long in loading.
  */
 export const GUNS = {
   'light-cannon': { name: 'Iron light cannon', type: 'gun', size: 1, length: 1.5, price: 50, upgradeTo: 'bronze-light-cannon', power: 1, reload: 4, speed: SPEED, range: 170, spread: 0.035, shot: 'light-cannonball' },
@@ -52,6 +55,7 @@ export const GUNS = {
   'bronze-light-cannon': { name: 'Bronze light cannon', type: 'gun', size: 1, length: 1.5, price: 100, power: 1.25, reload: 3.4, speed: SPEED, range: 185, spread: 0.035, shot: 'light-cannonball' },
   'bronze-cannon': { name: 'Bronze cannon', type: 'gun', size: 2, length: 2, price: 200, power: 1.25, reload: 5, speed: SPEED, range: 250, spread: 0.035, shot: 'cannonball' },
   'bronze-heavy-cannon': { name: 'Bronze heavy cannon', type: 'gun', size: 3, length: 2.5, price: 400, power: 1.25, reload: 7.6, speed: SPEED, range: 285, spread: 0.035, shot: 'heavy-cannonball' },
+  'torpedo-tube': { name: 'Torpedo tube', type: 'tube', size: 2, length: 3, price: 300, power: 1, reload: 20, speed: 25, range: 400, spread: 0.01, shot: 'torpedo' },
 } satisfies Record<string, GunDef>;
 
 export type GunId = keyof typeof GUNS;

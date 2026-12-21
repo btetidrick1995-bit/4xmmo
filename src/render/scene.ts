@@ -10,7 +10,7 @@ import { drawBerths, drawHarborPlan, drawPier, drawBuilding } from './draw/const
 import { drawDrop } from './draw/drop.ts';
 import { drawCreature } from './draw/creature.ts';
 import { drawBuildCursor, drawNames, drawOrders, drawSelection, drawSupplyRanges, drawThrow } from './draw/overlay.ts';
-import { drawBalls, drawGrenades, drawShots } from './draw/projectiles.ts';
+import { drawBalls, drawGrenades, drawShots, drawTorpedoes } from './draw/projectiles.ts';
 import { drawAim, drawFiringArcs, drawMarks, drawShip } from './draw/ship.ts';
 import { drawCrown, drawRock, drawTrunk } from './draw/nature.ts';
 import { drawLand, drawShallows, drawWaves, WATER } from './draw/terrain.ts';
@@ -62,6 +62,7 @@ export function drawScene(ctx: CanvasRenderingContext2D, s: State, scenery: Scen
   if (thrown) drawThrow(f, thrown);
   if (build) drawSupplyRanges(f, world, me.ship, build);
   for (const e of each(world, 'pos', 'stack')) if (visible(f, e.pos.x, e.pos.y, 5)) drawDrop(f, e, !onLand(world, e.pos.x, e.pos.y));
+  drawTorpedoes(f, eachOf(world, 'torpedo', 'pos', 'motion', 'flight'));
   if (isAtHelm(me.person)) drawFiringArcs(f, me.ship);
   if (isAtHelm(me.person)) drawAim(f, me.ship, aim.x, aim.y);
   for (const ship of ships(world)) drawShip(f, ship, ship.owner === me.id ? 'mine' : ship.owner !== undefined ? 'other' : 'enemy');

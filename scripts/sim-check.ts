@@ -22,7 +22,7 @@ import { flatBuilding, loneShip, seenBy, shipAt, soloGame, buildingsOf } from '.
 import { dropItems } from '../src/sim/components/stack.ts';
 import { each } from '../src/sim/entities.ts';
 import type { Entity } from '../src/sim/entities.ts';
-import { checkKinds, def, kindDef, KINDS, MAX_HULL_CIRCLES } from '../src/sim/kinds.ts';
+import { checkKinds, def, eachOf, kindDef, KINDS, MAX_HULL_CIRCLES } from '../src/sim/kinds.ts';
 import type { KindId } from '../src/sim/kinds.ts';
 import type { World } from '../src/sim/game.ts';
 import type { Game, PlayerInput } from '../src/sim/game.ts';
@@ -30,6 +30,7 @@ import { pierClosest } from '../src/sim/islands.ts';
 import { between, decode, encode } from '../src/net/wire.ts';
 import { BUILD_REACH, WORK_TIME, cancelJob, checkPlacement, demolishBlock, jobProgress, markDemolish, markUpgrade, placeGhost as place, upgradeBlock } from '../src/sim/components/building.ts';
 import { fireCannonball } from '../src/sim/components/cannonball.ts';
+import { fireTorpedo } from '../src/sim/components/torpedo.ts';
 import { GUNS } from '../src/sim/kinds/guns.ts';
 import type { GunDef } from '../src/sim/kinds/guns.ts';
 import { canFire, fit, fitBlock, gunReach, muzzle, muzzleOn, restoreGuns, orderFire, sideLoaded } from '../src/sim/components/guns.ts';
@@ -902,6 +903,125 @@ check('out of range falls short', far.hulk.health.hp === def(far.hulk, 'health')
   tick(single, { turn: 0 }, STEP);
   const one = [...each(single, 'pos', 'cannonball')].map((b) => -(b.pos.x - from.x) * Math.sin(out) + (b.pos.y - from.y) * Math.cos(out));
   check('a gun with one barrel fires one shot from its muzzle, as before', one.length === 1 && Math.abs(one[0]) < 0.15, `${one.length} ball, ${one.map((d) => d.toFixed(2)).join(', ')} m to the side of the muzzle`);
+}
+
+// A torpedo tube launches a torpedo. No ship has a mount for one yet, so a galleon's first mount to starboard is made one while this is checked, and put back after.
+{
+  const tube = GUNS['torpedo-tube'];
+  const hit = kindDef('torpedo').torpedo!.damage;
+  const torpedoes = (g: Game) => [...each(g, 'pos', 'motion', 'flight', 'torpedo')];
+  const met = (g: Game) => (g.events.filter((e) => e.type === 'impact') as Extract<Game['events'][number], { type: 'impact' }>[]).filter((e) => e.shot === 'torpedo');
+  const mounts = KINDS.galleon.guns.mounts as Mount[];
+  const i = mounts.findIndex((m) => m.face > 0);
+  /** A galleon of the player's in open water, with a torpedo tube on that mount and nothing on the others, and no other ship about. */
+  const armed = () => {
+    const g = soloGame(1, SPAWN, 'galleon');
+    g.ships = [g.player];
+    g.maxEnemies = 1;
+    g.player.sails.notch = 0;
+    restoreGuns(g.player.guns, def(g.player, 'guns'), mounts.map((_, n) => (n === i ? 'torpedo-tube' : null)));
+    const from = muzzle(g.player, mounts[i], g.player.guns.mounts[i]);
+    const out = g.player.heading + mounts[i].face;
+    return { g, ship: g.player, from, out, at: (d: number) => ({ x: from.x + Math.cos(out) * d, y: from.y + Math.sin(out) * d }) };
+  };
+  mounts[i].type = 'tube';
+  try {
+    check('a torpedo tube and its torpedo are well formed kinds, and the tube goes on a mount for one', checkKinds().every((w) => !w.includes('torpedo')) && armed().ship.guns.mounts[i].gun === 'torpedo-tube', checkKinds().filter((w) => w.includes('torpedo')).join('; ') || `the mount holds ${armed().ship.guns.mounts[i].gun}`);
+
+    // Fired at a point 30 m off with nothing in the way: it sets off at the speed of the tube, runs on past the aim, and is gone at the end of the tube's range.
+    const open = armed();
+    const fired = orderFire(open.ship, open.at(30).x, open.at(30).y);
+    tick(open.g, { turn: 0 }, STEP);
+    const [t] = torpedoes(open.g);
+    const count = torpedoes(open.g).length;
+    const balls = [...each(open.g, 'cannonball')].length;
+    const fires = open.g.events.filter((e) => e.type === 'fire').length;
+    const pace = t ? Math.hypot(t.motion.vx, t.motion.vy) : 0;
+    const start = t ? { ...t.pos } : open.from;
+    for (let n = 0; n < 4 / STEP; n++) tick(open.g, { turn: 0 }, STEP);
+    const run = t ? Math.hypot(t.pos.x - start.x, t.pos.y - start.y) : 0;
+    const stillRunning = torpedoes(open.g).length === 1 && met(open.g).length === 0;
+    check('a tube fires one torpedo, which runs at about 25 m a second', fired && count === 1 && balls === 0 && fires === 1 && Math.abs(pace - 25) < 0.01 && Math.abs(run - 100) < 1, `${count} torpedo and ${balls} cannonballs from ${fires} gun reported; set off at ${pace.toFixed(2)} m/s, and ran ${run.toFixed(1)} m in 4 s`);
+    for (let n = 0; n < 13 / STEP; n++) tick(open.g, { turn: 0 }, STEP);
+    const ends = met(open.g);
+    const reached = ends[0] ? Math.hypot(ends[0].x - open.from.x, ends[0].y - open.from.y) : 0;
+    check('it runs the whole range of its tube, past a nearer aim, and is then gone into the water', stillRunning && torpedoes(open.g).length === 0 && ends.length === 1 && ends[0].surface === 'water' && Math.abs(reached - tube.range) < 2, `aimed 30 m off; still running at 100 m: ${stillRunning}; gone ${reached.toFixed(1)} m from the muzzle, of ${tube.range} m, on the ${ends[0]?.surface}`);
+    check('the tube is then loading, for as long as its row says', Math.abs(open.ship.guns.mounts[i].reload - (tube.reload - 17)) < 0.1, `${open.ship.guns.mounts[i].reload.toFixed(2)} s left of ${tube.reload} s, 17 s after firing`);
+
+    // A hulk 60 m off the tube: the torpedo holes her for what its kind does.
+    const fight = armed();
+    const hulk = shipAt(fight.g, fight.at(60).x, fight.at(60).y, 'brig', 99);
+    hulk.sails.notch = 0;
+    const whole = hulk.health.hp;
+    orderFire(fight.ship, hulk.pos.x, hulk.pos.y);
+    for (let n = 0; n < 4 / STEP; n++) tick(fight.g, { turn: 0 }, STEP);
+    const onHulk = met(fight.g).filter((e) => e.surface === 'hull' && e.ship === hulk.id);
+    check('a torpedo holes the first ship in its path for 40, and is gone', whole - hulk.health.hp === hit && hit === 40 && onHulk.length === 1 && torpedoes(fight.g).length === 0 && met(fight.g).length === 1, `the hulk lost ${whole - hulk.health.hp} of ${whole}; ${onHulk.length} torpedo struck her hull; ${torpedoes(fight.g).length} still running`);
+
+    // One launched from the far side of the ship that fired it, straight through her: it passes through her and holes the hulk beyond. This one is made to sink her.
+    const { kills, gold } = fight.g.local;
+    const mine = fight.ship.health.hp;
+    const behind = { x: fight.ship.pos.x - Math.cos(fight.out) * 30, y: fight.ship.pos.y - Math.sin(fight.out) * 30 };
+    const through = !!hullMetBetween(fight.ship, behind.x, behind.y, hulk.pos.x, hulk.pos.y);
+    fireTorpedo(fight.g, fight.ship, behind.x, behind.y, Math.cos(fight.out) * tube.speed, Math.sin(fight.out) * tube.speed, tube.range / tube.speed, 'torpedo', 100);
+    for (let n = 0; n < 6 / STEP; n++) tick(fight.g, { turn: 0 }, STEP);
+    const onMe = met(fight.g).filter((e) => e.ship === fight.ship.id).length;
+    check('a torpedo does not hit the ship that fired it, though it runs through her', through && onMe === 0 && fight.ship.health.hp === mine && hulk.health.hp === 0, `its path crosses her hull: ${through}; ${onMe} struck her, and she has ${fight.ship.health.hp} of ${mine}; the hulk beyond has ${hulk.health.hp}`);
+    check('whoever owns the ship that fired a torpedo is credited with what it sinks', hulk.hull.sinking > 0 && fight.g.local.kills === kills + 1 && fight.g.local.gold === gold + BOUNTY, `kills ${kills} → ${fight.g.local.kills}; gold ${gold} → ${fight.g.local.gold}`);
+    {
+      const { g, hulk: other } = gunnery(60, 0);
+      const before = other.health.hp;
+      fireTorpedo(g, g.player, g.player.pos.x, g.player.pos.y, 25, 0, 16, 'torpedo', 1.5);
+      for (let n = 0; n < 4 / STEP; n++) tick(g, { turn: 0 }, STEP);
+      check('a hit by a torpedo takes off what it does, times the power of its tube', before - other.health.hp === 60, `a torpedo from a tube of power 1.5: ${before - other.health.hp}`);
+    }
+
+    // Off the home shore, one is sent straight at the land, and a cannonball after it the same way to come down 20 m inland.
+    const coast = armed();
+    const head = { x: HOME.pier.x1, y: HOME.pier.y1 };
+    const off = directionAwayFromNearestLand(head.x, head.y);
+    const sea = { x: head.x + off.x * 50 - off.y * 70, y: head.y + off.y * 50 + off.x * 70 };
+    const toShore = distanceToNearestShoreline(sea.x, sea.y);
+    const away = directionAwayFromNearestLand(sea.x, sea.y);
+    fireTorpedo(coast.g, coast.ship, sea.x, sea.y, -away.x * tube.speed, -away.y * tube.speed, tube.range / tube.speed);
+    fireCannonball(coast.g, coast.ship, sea.x, sea.y, -away.x * 120, -away.y * 120, (toShore + 20) / 120);
+    for (let n = 0; n < (toShore / tube.speed + 3) / STEP; n++) tick(coast.g, { turn: 0 }, STEP);
+    const beached = met(coast.g);
+    const ball = (coast.g.events.filter((e) => e.type === 'impact') as Extract<Game['events'][number], { type: 'impact' }>[]).find((e) => e.shot === 'cannonball');
+    const stoppedAt = beached[0] ? distanceToNearestShoreline(beached[0].x, beached[0].y) : NaN;
+    const ballAt = ball ? distanceToNearestShoreline(ball.x, ball.y) : NaN;
+    check('a torpedo stops at the shore, where a cannonball sent the same way flies on over the land', toShore > 20 && beached.length === 1 && beached[0].surface === 'land' && Math.abs(stoppedAt) < 0.5 && torpedoes(coast.g).length === 0 && ball?.surface === 'land' && ballAt < -10, `sent from ${toShore.toFixed(0)} m off the shore; the torpedo was gone on the ${beached[0]?.surface}, ${stoppedAt.toFixed(2)} m from the shoreline; the cannonball came down on the ${ball?.surface}, ${(-ballAt).toFixed(1)} m inland`);
+
+    // The home pier is in the way of what floats: one sent across it from 10 m off its side goes no further.
+    const dock = soloGame();
+    const { pier } = HOME;
+    const mid = { x: (pier.x0 + pier.x1) / 2, y: (pier.y0 + pier.y1) / 2 };
+    const facing = HOME.spawn.facing;
+    const beside = { x: mid.x - Math.sin(facing) * 10, y: mid.y + Math.cos(facing) * 10 };
+    const across = Math.atan2(mid.y - beside.y, mid.x - beside.x);
+    fireTorpedo(dock, dock.player, beside.x, beside.y, Math.cos(across) * tube.speed, Math.sin(across) * tube.speed, tube.range / tube.speed);
+    for (let n = 0; n < 2 / STEP; n++) tick(dock, { turn: 0 }, STEP);
+    const [stopped] = met(dock);
+    const short = stopped ? Math.hypot(stopped.x - beside.x, stopped.y - beside.y) : NaN;
+    check('a torpedo is stopped by what is in the way of ships, such as a pier', met(dock).length === 1 && stopped.surface === 'structure' && kindDef(stopped.on!).pier !== undefined && Math.abs(short - (10 - pier.width / 2)) < 0.5 && torpedoes(dock).length === 0, `sent across the pier from 10 m off its middle line: gone after ${short.toFixed(2)} m, on a ${stopped?.surface}: ${stopped?.on}`);
+
+    // What a client is told of one, and what it makes of it.
+    const net = armed();
+    orderFire(net.ship, net.at(100).x, net.at(100).y);
+    for (let n = 0; n < 3; n++) tick(net.g, { turn: 0 }, STEP);
+    const snap = JSON.parse(JSON.stringify(encode(net.g, net.g.local, 1, 0, [], false)));
+    const seen = [...eachOf(decode(snap, []), 'torpedo', 'pos', 'motion', 'flight')];
+    check('a torpedo reaches the client as an entity with its component, and is one for the torpedo painter', seen.length === 1 && seen[0].kind === 'torpedo' && seen[0].torpedo?.damage === 40 && seen[0].torpedo?.from === net.ship.id && Math.abs(Math.hypot(seen[0].motion.vx, seen[0].motion.vy) - 25) < 0.01 && Math.abs(seen[0].flight.life - 16) < 1e-9, `the client sees ${seen.length} ${seen[0]?.kind}: damage ${seen[0]?.torpedo?.damage}, from ship ${seen[0]?.torpedo?.from}, a run of ${seen[0]?.flight.life} s`);
+
+    // What a gun fires must be something that can be launched.
+    (tube as GunDef).shot = 'grenade';
+    const wrong = checkKinds();
+    (tube as GunDef).shot = 'torpedo';
+    check('a gun that fires a kind that is neither a cannonball nor a torpedo is found when the kinds are checked', wrong.filter((w) => w.startsWith('gun ')).join() === 'gun torpedo-tube: it fires a kind that is neither a cannonball nor a torpedo: grenade', wrong.filter((w) => w.startsWith('gun ')).join('; ') || 'nothing wrong');
+  } finally {
+    mounts[i].type = 'gun';
+  }
+  check('with the mount put back again, every kind is well formed', checkKinds().length === 0, checkKinds().join('; ') || 'nothing wrong');
 }
 
 // Let the AI patrol for 10 minutes: every class should keep moving and stay in touch.
