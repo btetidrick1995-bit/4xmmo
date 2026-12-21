@@ -254,6 +254,12 @@ const building: Inspectable<BuildingEntity> = {
     else if (b.demolish) status = ['Marked for removal', 'bad'];
     else if (b.upgrade) status = [`Upgrading to ${kindDef(b.upgrade).name}`, 'good'];
     lines.push({ t: 'text', left: 'Status', right: status[0], tone: status[1] });
+    if (b.built && s.health && def.health) {
+      const frac = s.health.hp / def.health.max;
+      lines.push({ t: 'head', text: 'CONDITION' });
+      lines.push({ t: 'bar', frac, tone: frac < 0.35 ? 'bad' : frac < 0.7 ? 'warn' : 'good' });
+      lines.push({ t: 'text', left: 'Hit points', right: `${Math.max(0, Math.ceil(s.health.hp))} / ${def.health.max}` });
+    }
 
     if (!b.built || b.upgrade) {
       lines.push({ t: 'head', text: b.built ? 'UPGRADE MATERIALS' : 'MATERIALS' });

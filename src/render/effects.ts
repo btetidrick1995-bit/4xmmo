@@ -143,6 +143,12 @@ export class Effects {
         this.add({ x: e.x, y: e.y, life: 0.6, r0: 1, r1: 5, color: '235, 248, 252', alpha: 0.7, ring: true });
         this.burst(e.x, e.y, 10, [2, 7], { life: 0.9, r0: 0.5, r1: 1.4, color: '215, 195, 140', alpha: 0.6, drag: 3 });
         break;
+      case 'destroyed':
+        // A structure breaking apart: a wider ring, more debris and a cloud of dust.
+        this.add({ x: e.x, y: e.y, life: 0.55, r0: 1.2, r1: 6, color: '255, 225, 180', alpha: 0.75, ring: true });
+        this.burst(e.x, e.y, 16, [3, 11], { life: 1.1, r0: 0.6, r1: 1.8, color: '205, 190, 150', alpha: 0.65, drag: 2.5 });
+        this.burst(e.x, e.y, 6, [0.5, 2], { life: 1.8, r0: 1, r1: 3.4, color: '80, 70, 62', alpha: 0.4, drag: 2 });
+        break;
       case 'sunk':
         this.add({ x: e.x, y: e.y, life: 2.8, r0: 4, r1: 30, color: '240, 250, 255', alpha: 0.6, ring: true });
         this.burst(e.x, e.y, 10, [2, 8], { life: 2.5, r0: 1.5, r1: 4, color: '240, 250, 255', alpha: 0.5, drag: 1.5 });

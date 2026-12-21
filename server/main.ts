@@ -7,7 +7,7 @@ import { addPlayer, addShip, createWorld, fleet, removePlayer, stepGame } from '
 import type { Game, GameEvent, Player } from '../src/sim/game.ts';
 import { face } from '../src/sim/components/heading.ts';
 import { restoreGuns } from '../src/sim/components/guns.ts';
-import { restoreHealth } from '../src/sim/components/health.ts';
+import { restoreHealth, unhurt } from '../src/sim/components/health.ts';
 import { restoreItems } from '../src/sim/items.ts';
 import { berthPose, castOff, moor, mooredAt } from '../src/sim/components/mooring.ts';
 import { place } from '../src/sim/components/pos.ts';
@@ -125,6 +125,11 @@ export async function startServer(port: number, store: Store, onCrash: () => voi
   if (world) {
     // What was built replaces what a new world starts with, the home harbour included.
     game.entities = [...world.buildings, ...game.entities.filter((e) => !e.building)];
+    // Saves from before structures had hit points bring theirs back whole.
+    for (const e of game.entities) {
+      const hp = kindDef(e.kind).health;
+      if (e.building?.built && hp && !e.health) e.health = unhurt(hp);
+    }
     game.nextId = Math.max(game.nextId, world.nextId);
     game.harbors = harborsOf(game.entities);
     stepFootprints(game);

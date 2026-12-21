@@ -48,6 +48,7 @@ export function toastFor(e: GameEvent, me: number, showing: readonly Toast[], no
   }
   if (e.type === 'built') return { toast: { key: 'built', text: `Built: ${e.name}`, tone: 'good', at: now, qty: 0 } };
   if (e.type === 'demolished') return plain('built', `Removed: ${e.name}`);
+  if (e.type === 'destroyed') return { toast: { key: 'destroyed', text: `Destroyed: ${e.name}`, tone: 'warn', at: now, qty: 0 } };
   if (e.type === 'docked') return plain('harbor', `Docked at ${e.harbor}`);
   if (e.type === 'cast-off') return plain('harbor', `Cast off from ${e.harbor}`);
   if (e.type === 'player-die' && e.player === me) {
