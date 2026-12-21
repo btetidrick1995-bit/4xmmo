@@ -3,7 +3,7 @@ import type { WebSocket } from 'ws';
 import { encode, MAX_PLAYERS, PROTOCOL_VERSION, SNAPSHOT_HZ, stands, TICK_HZ, toText } from '../src/net/wire.ts';
 import type { ClientMessage, ServerMessage } from '../src/net/wire.ts';
 import { queueCommand } from '../src/sim/commands.ts';
-import { addPlayer, addShip, createWorld, fleet, removePlayer, stepGame } from '../src/sim/game.ts';
+import { addPlayer, addShip, createWorld, earn, fleet, removePlayer, stepGame } from '../src/sim/game.ts';
 import type { Game, GameEvent, Player } from '../src/sim/game.ts';
 import { face } from '../src/sim/components/heading.ts';
 import { restoreGuns } from '../src/sim/components/guns.ts';
@@ -112,11 +112,16 @@ function restore(game: Game, p: Player, saved: SavedPlayer): void {
   restoreHealth(c.health, def(c, 'health'), was.hp);
 }
 
+/** Gold for everyone who joins a play-test server: far more than anything costs, so that every gun and ship can be tried. */
+const PLAYTEST_GOLD = 1_000_000;
+
 /**
  * `onCrash` is what to do once the rules have failed and the world has been saved:
  * by default, stop the process so that whatever runs the server can start it again.
+ * `playtest` is for trying things out: everyone who joins starts afresh in a sloop with
+ * `PLAYTEST_GOLD`, whatever was saved for them, and what was saved is written over as they play.
  */
-export async function startServer(port: number, store: Store, onCrash: () => void = () => process.exit(1)): Promise<Server> {
+export async function startServer(port: number, store: Store, onCrash: () => void = () => process.exit(1), playtest = false): Promise<Server> {
   const wrong = checkKinds();
   if (wrong.length) throw new Error(`the kinds are not well formed:\n  ${wrong.join('\n  ')}`);
   await store.init();
@@ -153,14 +158,15 @@ export async function startServer(port: number, store: Store, onCrash: () => voi
     // The same account signing in again takes over from the old connection.
     const old = byAccount.get(account.id);
     // Taken before the old connection leaves, while their ships are still in the world.
-    const saved = old ? snapshotPlayer(game, old.player) : account.state;
+    const saved = playtest ? null : old ? snapshotPlayer(game, old.player) : account.state;
     if (old) {
       send(old.ws, { t: 'error', reason: 'signed in elsewhere' });
       leave(old);
       old.ws.close();
     }
     if (game.players.length >= MAX_PLAYERS) return void send(ws, { t: 'error', reason: 'server full' });
-    const player = addPlayer(game, account.name, shipNamed(saved?.ships[0]?.cls));
+    const player = addPlayer(game, account.name, playtest ? 'sloop' : shipNamed(saved?.ships[0]?.cls));
+    if (playtest) earn(player, PLAYTEST_GOLD);
     player.admin = ADMINS.includes(account.name.toLowerCase());
     if (saved) restore(game, player, saved);
     // Until there is a way to come by one in play: FLEET=sloop,galleon gives every new account those ships too.
@@ -300,7 +306,8 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   const port = Number(process.env.PORT) || 8080;
   const url = process.env.DATABASE_URL ?? 'postgres://game:game@localhost:54329/game';
   const store = process.env.STORE === 'memory' ? new MemoryStore() : new PostgresStore(url);
-  startServer(port, store).then(
+  // For now every server run this way is a play-test: see `startServer`. Take the `true` away to have saves read again and nobody given gold.
+  startServer(port, store, undefined, true).then(
     (server) => {
       console.log(`game server on ws://localhost:${port} · ${TICK_HZ} ticks/s · ${SNAPSHOT_HZ} snapshots/s · up to ${MAX_PLAYERS} players · ${process.env.STORE === 'memory' ? 'nothing saved (memory)' : 'saving to PostgreSQL'}`);
       const stop = () => server.close().then(() => store.close()).then(() => process.exit(0));
