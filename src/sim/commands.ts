@@ -1,4 +1,4 @@
-import { removeItem, transfer } from './items.ts';
+import { transfer } from './items.ts';
 import type { ItemId } from './items.ts';
 import { ITEMS } from './items.ts';
 import { fit, fitBlock, orderFire } from './components/guns.ts';
@@ -9,12 +9,12 @@ import { canOrder, giveOrder, readOrder } from './components/orders.ts';
 import type { Order } from './components/orders.ts';
 import { orderSail } from './components/sails.ts';
 import { byId } from './entities.ts';
-import { holdInteract, interact, teleport } from './game.ts';
+import { holdInteract, interact, spend, teleport } from './game.ts';
 import { throwGrenade } from './components/thrower.ts';
 import type { Game, Player } from './game.ts';
 import { act } from './inspect.ts';
 import type { Ref } from './inspect.ts';
-import { BUILDABLE, buildings, cancelJob, costEntries, hasJob, markDemolish, markUpgrade, placeGhost } from './components/building.ts';
+import { BUILDABLE, buildings, cancelJob, hasJob, markDemolish, markUpgrade, placeGhost } from './components/building.ts';
 import { counterpart, nearContainer } from './components/storage.ts';
 import type { KindId } from './kinds.ts';
 import { isAtHelm } from './components/place.ts';
@@ -85,9 +85,9 @@ export function applyCommand(game: Game, who: Player, raw: unknown): void {
       if (!s?.guns || !s.hull || !Number.isInteger(cmd.mount) || typeof cmd.gun !== 'string' || !Object.hasOwn(GUNS, cmd.gun)) return;
       const mount = cmd.mount as number;
       const gun = cmd.gun as GunId;
-      if (fitBlock(s as Ship, mount, gun, who.id) !== '') return;
-      // The gun is paid for out of her hold, which fitBlock has seen is enough. The gun taken off is given up.
-      for (const [item, n] of costEntries(GUNS[gun].cost)) removeItem((s as Ship).storage, item, n);
+      if (fitBlock(s as Ship, mount, gun, who) !== '') return;
+      // The gun is paid for in the player's gold, which fitBlock has seen is enough. The gun taken off is given up, and nothing is paid back for it.
+      spend(who, GUNS[gun].price);
       fit(s as Ship, mount, gun);
       return;
     }

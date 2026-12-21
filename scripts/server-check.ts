@@ -87,6 +87,9 @@ const b = await connect('Bart');
 // --- Fitting a gun: a command, checked by the server, and seen by everyone ---------------
 {
   const hers = a.game().player.id;
+  // A gun is paid for in gold, and a player joins with none: Anne is given the price of a light cannon and no more.
+  const anne = server.game.players.find((p) => p.name === 'Anne')!;
+  earn(anne, 50);
   // Bart asks for a gun on Anne's ship, and Anne for one too big, one that is not a gun, and one where she has no mount.
   b.cmd({ c: 'fit', ship: hers, mount: 1, gun: 'light-cannon' });
   a.cmd({ c: 'fit', ship: hers, mount: 2, gun: 'heavy-cannon' });
@@ -96,7 +99,7 @@ const b = await connect('Bart');
   await sleep(300);
   const mine = a.game().player.guns.mounts.map((gun) => gun.gun).join(' ');
   const his = b.game().ships.find((ship) => ship.id === hers)?.guns.mounts.map((gun) => gun.gun).join(' ');
-  check('a player fits a gun to their own moored ship, the other sees it, and nothing else asked for is done', mine === 'light-cannon cannon cannon cannon cannon cannon cannon cannon' && his === mine, `Anne's guns: ${mine}; as Bart sees them: ${his}`);
+  check('a player fits a gun to their own ship and pays for it in gold, the other sees it, and nothing else asked for is done', mine === 'light-cannon cannon cannon cannon cannon cannon cannon cannon' && his === mine && anne.gold === 0, `Anne's guns: ${mine}; as Bart sees them: ${his}; ${anne.gold} gold left of 50`);
 }
 
 // --- Walking, boarding, sailing: all by controls and commands -----------------------
