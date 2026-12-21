@@ -33,7 +33,7 @@ import { fireCannonball } from '../src/sim/components/cannonball.ts';
 import { fireTorpedo } from '../src/sim/components/torpedo.ts';
 import { GUNS } from '../src/sim/kinds/guns.ts';
 import type { GunDef } from '../src/sim/kinds/guns.ts';
-import { canFire, fit, fitBlock, gunReach, muzzle, muzzleOn, restoreGuns, orderFire, sideLoaded } from '../src/sim/components/guns.ts';
+import { batteryLoaded, batteryOf, canFire, fit, fitBlock, gunReach, hasBattery, muzzle, muzzleOn, restoreGuns, orderFire, shotSpeed, sideOf } from '../src/sim/components/guns.ts';
 import type { Mount } from '../src/sim/components/guns.ts';
 import { becomeBlock, collideShip, hullMetBetween, hullShape, pointInHull, separateShips, SINK_TIME } from '../src/sim/components/hull.ts';
 import type { Ship } from '../src/sim/components/hull.ts';
@@ -402,7 +402,7 @@ check('out of range falls short', far.hulk.health.hp === def(far.hulk, 'health')
   const mounts = def(brig, 'guns').mounts;
   check('a brig has four guns a side', mounts.length === 8 && mounts.filter((m) => m.face > 0).length === 4, `${mounts.length} mounts`);
   check('firing one side loads that side only', mounts.every((m, i) => (m.face > 0 ? brig.guns.mounts[i].reload > 0 : brig.guns.mounts[i].reload === 0)), brig.guns.mounts.map((gun) => gun.reload.toFixed(1)).join(' '));
-  check('a side that has fired is less loaded than one that has not', sideLoaded(brig, 1) < 0.9 && sideLoaded(brig, 0) === 1, `starboard ${sideLoaded(brig, 1).toFixed(2)}, port ${sideLoaded(brig, 0).toFixed(2)}`);
+  check('a side that has fired is less loaded than one that has not', batteryLoaded(brig, 'starboard') < 0.9 && batteryLoaded(brig, 'port') === 1, `starboard ${batteryLoaded(brig, 'starboard').toFixed(2)}, port ${batteryLoaded(brig, 'port').toFixed(2)}`);
   const sloop = fire('sloop', 1);
   const galleon = fire('galleon', 1);
   const longest = (ship: Ship) => Math.max(...ship.guns.mounts.map((gun) => gun.reload));
@@ -720,7 +720,7 @@ check('out of range falls short', far.hulk.health.hp === def(far.hulk, 'health')
   const mounts = def(cutter, 'guns').mounts;
   const asBuilt = gunsOf(cutter);
   check('a cutter is new with two guns, the foremost of each side, and four empty mounts', asBuilt === 'light-cannon light-cannon empty empty empty empty' && mounts[0].face < 0 && mounts[1].face > 0 && mounts.every((m) => m.x <= mounts[0].x && m.takes === 1), asBuilt);
-  check('she reaches as far as the guns she has, and her sides are as loaded as those guns are', gunReach(cutter) === 170 && sideLoaded(cutter, 0) === 1 && sideLoaded(cutter, 1) === 1 && canFire(cutter, hulk.pos.x, hulk.pos.y), `reach ${gunReach(cutter)} m; port ${sideLoaded(cutter, 0)}, starboard ${sideLoaded(cutter, 1)}`);
+  check('she reaches as far as the guns she has, and her sides are as loaded as those guns are', gunReach(cutter) === 170 && batteryLoaded(cutter, 'port') === 1 && batteryLoaded(cutter, 'starboard') === 1 && canFire(cutter, hulk.pos.x, hulk.pos.y), `reach ${gunReach(cutter)} m; port ${batteryLoaded(cutter, 'port')}, starboard ${batteryLoaded(cutter, 'starboard')}`);
   const fired = orderFire(cutter, hulk.pos.x, hulk.pos.y);
   const ordered = cutter.guns.mounts.filter((gun) => gun.fireIn >= 0).length;
   for (let i = 0; i < 3 / STEP; i++) tick(g, { turn: 0 }, STEP);
@@ -777,7 +777,7 @@ check('out of range falls short', far.hulk.health.hp === def(far.hulk, 'health')
   order();
   for (let i = 0; i < 2 / STEP; i++) tick(bare, { turn: 0 }, STEP);
   const sound = [escort.pos.x, escort.pos.y, escort.heading, escort.motion.vx, escort.motion.vy, escort.sails.set].every(Number.isFinite);
-  check('a ship with every mount empty fires nothing, reaches nowhere and shows no side loaded', !couldFire && shots() === 0 && gunReach(escort) === 0 && sideLoaded(escort, 0) === 0 && sideLoaded(escort, 1) === 0 && prey.health.hp === def(prey, 'health').max, `reach ${gunReach(escort)} m; ${shots()} shot in the air; sides ${sideLoaded(escort, 0)} and ${sideLoaded(escort, 1)}`);
+  check('a ship with every mount empty fires nothing, reaches nowhere and shows no side loaded', !couldFire && shots() === 0 && gunReach(escort) === 0 && batteryLoaded(escort, 'port') === 0 && batteryLoaded(escort, 'starboard') === 0 && prey.health.hp === def(prey, 'health').max, `reach ${gunReach(escort)} m; ${shots()} shot in the air; sides ${batteryLoaded(escort, 'port')} and ${batteryLoaded(escort, 'starboard')}`);
   check('an attack order is not for a ship with no guns: one she had is dropped, another is not taken, and she is none the worse', taken === 1 && dropped === 0 && escort.orders!.length === 0 && sound, `orders: ${taken} with guns, ${dropped} once they were gone, ${escort.orders!.length} when asked again; her place and heading are numbers: ${sound}`);
 }
 
@@ -930,7 +930,7 @@ check('out of range falls short', far.hulk.health.hp === def(far.hulk, 'health')
 
     // Fired at a point 30 m off with nothing in the way: it sets off at the speed of the tube, runs on past the aim, and is gone at the end of the tube's range.
     const open = armed();
-    const fired = orderFire(open.ship, open.at(30).x, open.at(30).y);
+    const fired = orderFire(open.ship, open.at(30).x, open.at(30).y, 'tube');
     tick(open.g, { turn: 0 }, STEP);
     const [t] = torpedoes(open.g);
     const count = torpedoes(open.g).length;
@@ -953,7 +953,7 @@ check('out of range falls short', far.hulk.health.hp === def(far.hulk, 'health')
     const hulk = shipAt(fight.g, fight.at(60).x, fight.at(60).y, 'brig', 99);
     hulk.sails.notch = 0;
     const whole = hulk.health.hp;
-    orderFire(fight.ship, hulk.pos.x, hulk.pos.y);
+    orderFire(fight.ship, hulk.pos.x, hulk.pos.y, 'tube');
     for (let n = 0; n < 4 / STEP; n++) tick(fight.g, { turn: 0 }, STEP);
     const onHulk = met(fight.g).filter((e) => e.surface === 'hull' && e.ship === hulk.id);
     check('a torpedo holes the first ship in its path for 40, and is gone', whole - hulk.health.hp === hit && hit === 40 && onHulk.length === 1 && torpedoes(fight.g).length === 0 && met(fight.g).length === 1, `the hulk lost ${whole - hulk.health.hp} of ${whole}; ${onHulk.length} torpedo struck her hull; ${torpedoes(fight.g).length} still running`);
@@ -1007,7 +1007,7 @@ check('out of range falls short', far.hulk.health.hp === def(far.hulk, 'health')
 
     // What a client is told of one, and what it makes of it.
     const net = armed();
-    orderFire(net.ship, net.at(100).x, net.at(100).y);
+    orderFire(net.ship, net.at(100).x, net.at(100).y, 'tube');
     for (let n = 0; n < 3; n++) tick(net.g, { turn: 0 }, STEP);
     const snap = JSON.parse(JSON.stringify(encode(net.g, net.g.local, 1, 0, [], false)));
     const seen = [...eachOf(decode(snap, []), 'torpedo', 'pos', 'motion', 'flight')];
@@ -1022,6 +1022,112 @@ check('out of range falls short', far.hulk.health.hp === def(far.hulk, 'health')
     mounts[i].type = 'gun';
   }
   check('with the mount put back again, every kind is well formed', checkKinds().length === 0, checkKinds().join('; ') || 'nothing wrong');
+}
+
+// Her guns and her torpedo tubes are fired apart, and asked about apart. No ship has a tube or a gun on her middle line yet, so a galleon is
+// given them while this is checked, and put back after: the first mount of each side is made a tube, and the last of each side is turned to face dead ahead and dead astern.
+{
+  const mounts = KINDS.galleon.guns.mounts as Mount[];
+  const starboard = mounts.flatMap((m, n) => (m.face > 0 ? [n] : []));
+  const port = mounts.flatMap((m, n) => (m.face < 0 ? [n] : []));
+  const tubes = [port[0], starboard[0]];
+  const ahead = port[port.length - 1];
+  const astern = starboard[starboard.length - 1];
+  const asBuilt = mounts.map((m) => ({ type: m.type, face: m.face }));
+  const plain = shipAt(soloGame(1, SPAWN), SPAWN.x, SPAWN.y, 'galleon');
+  const plainBatteries = `${hasBattery(plain, 'port')} ${hasBattery(plain, 'starboard')} ${hasBattery(plain, 'centre')} ${hasBattery(plain, 'tubes')}`;
+  /** Stand a torpedo tube on each of the two tube mounts of a galleon, and leave her other guns as they are. With `only`, take every other gun off her. */
+  const giveTubes = (ship: Ship, only = false) => restoreGuns(ship.guns, def(ship, 'guns'), mounts.map((_, n) => (tubes.includes(n) ? 'torpedo-tube' : only ? null : undefined)));
+  /** A galleon with the player at her helm in open water, with her tubes fitted, and a point 80 m off her starboard beam. */
+  const armed = () => {
+    const g = soloGame(1, SPAWN, 'galleon');
+    g.ships = [g.player];
+    g.maxEnemies = 0;
+    g.player.sails.notch = 0;
+    giveTubes(g.player);
+    const out = g.player.heading + Math.PI / 2;
+    return { g, ship: g.player, x: g.player.pos.x + Math.cos(out) * 80, y: g.player.pos.y + Math.sin(out) * 80 };
+  };
+  /** Which of her mounts have been ordered to fire and have not yet: 'g' for a gun, 't' for a tube, in the order of her kind's mounts. */
+  const ordered = (ship: Ship) => ship.guns.mounts.flatMap((gun, n) => (gun.fireIn >= 0 ? [mounts[n].type === 'tube' ? 't' : 'g'] : [])).join('');
+  for (const n of tubes) mounts[n].type = 'tube';
+  mounts[ahead].face = 0;
+  mounts[astern].face = Math.PI;
+  try {
+    // Seven mounts a side: one of each side is a tube and one faces fore or aft, which leaves five guns of the starboard side to bear on a point off that beam.
+    const a = armed();
+    const guns = orderFire(a.ship, a.x, a.y);
+    const gunsOrdered = ordered(a.ship);
+    const b = armed();
+    const tube = orderFire(b.ship, b.x, b.y, 'tube');
+    const tubeOrdered = ordered(b.ship);
+    check('an order to fire fires her guns and not her tubes, and an order to her tubes fires them and not her guns', guns && /^g+$/.test(gunsOrdered) && tube && tubeOrdered === 't', `with no sort named: ${gunsOrdered || 'none'}; to her tubes: ${tubeOrdered || 'none'}`);
+    check('she can fire at a point with a sort of gun only while one of that sort is loaded and bears', !canFire(a.ship, a.x, a.y) && canFire(a.ship, a.x, a.y, 'tube') && canFire(b.ship, b.x, b.y) && !canFire(b.ship, b.x, b.y, 'tube'), `guns ordered: guns ${canFire(a.ship, a.x, a.y)}, tubes ${canFire(a.ship, a.x, a.y, 'tube')}; tube ordered: guns ${canFire(b.ship, b.x, b.y)}, tubes ${canFire(b.ship, b.x, b.y, 'tube')}`);
+
+    const heavy = GUNS['heavy-cannon'];
+    const row = GUNS['torpedo-tube'];
+    const tubesOnly = armed();
+    giveTubes(tubesOnly.ship, true);
+    check('the reach and the speed of her guns leave her tubes out, and those of her tubes are the tube\'s', gunReach(a.ship) === heavy.range && shotSpeed(a.ship) === heavy.speed && gunReach(a.ship, 'tube') === row.range && shotSpeed(a.ship, 'tube') === row.speed && gunReach(tubesOnly.ship) === 0 && shotSpeed(tubesOnly.ship) === 0 && gunReach(tubesOnly.ship, 'tube') === row.range, `guns ${gunReach(a.ship)} m at ${shotSpeed(a.ship)} m/s; tubes ${gunReach(a.ship, 'tube')} m at ${shotSpeed(a.ship, 'tube')} m/s; with tubes alone, guns ${gunReach(tubesOnly.ship)} m and tubes ${gunReach(tubesOnly.ship, 'tube')} m`);
+
+    // The fire command: 'tube' is her tubes, and no sort or anything else is her guns.
+    const told = (type: unknown) => {
+      const c = armed();
+      applyCommand(c.g, c.g.local, { c: 'fire', x: c.x, y: c.y, ...(type === undefined ? {} : { type }) } as Command);
+      return ordered(c.ship);
+    };
+    const [bare, asTube, asGun, rubbish, number] = [told(undefined), told('tube'), told('gun'), told('torpedo'), told(7)];
+    check('the fire command fires her tubes when it says so, and her guns when it says nothing or anything else', asTube === 't' && /^g+$/.test(bare) && asGun === bare && rubbish === bare && number === bare, `no sort: ${bare}; 'tube': ${asTube}; 'gun': ${asGun}; 'torpedo': ${rubbish}; 7: ${number}`);
+
+    // How loaded each battery is. Starboard has five guns, which go off 0.09 s apart, so that 2 s on they have been loading for 1.82 s on average. The mounts turned fore and aft are the two of the centre, and the two tubes are the tubes.
+    const loadedOf = (ship: Ship) => (['port', 'starboard', 'centre', 'tubes'] as const).map((id) => batteryLoaded(ship, id).toFixed(2)).join(' ');
+    const fresh = loadedOf(armed().ship);
+    for (let n = 0; n < 2 / STEP; n++) tick(a.g, { turn: 0 }, STEP);
+    for (let n = 0; n < 2 / STEP; n++) tick(b.g, { turn: 0 }, STEP);
+    const afterGuns = loadedOf(a.ship);
+    const afterTube = loadedOf(b.ship);
+    // The gun turned to face astern fires at a point astern, and then the centre is half loaded.
+    const c = armed();
+    const aft = { x: c.ship.pos.x - Math.cos(c.ship.heading) * 120, y: c.ship.pos.y - Math.sin(c.ship.heading) * 120 };
+    const aftFired = orderFire(c.ship, aft.x, aft.y);
+    const aftOrdered = c.ship.guns.mounts.flatMap((gun, n) => (gun.fireIn >= 0 ? [n] : []));
+    const afterAft = loadedOf(c.ship);
+    check('every mount is in one battery: a gun that faces dead ahead or dead astern is of the centre, a tube is of the tubes, and a plain galleon has neither', batteryOf(mounts[ahead]) === 'centre' && batteryOf(mounts[astern]) === 'centre' && sideOf(mounts[astern]) === null && tubes.every((n) => batteryOf(mounts[n]) === 'tubes') && sideOf({ ...mounts[ahead], face: 0.3 }) === 1 && sideOf({ ...mounts[ahead], face: -2.5 }) === 0 && sideOf({ ...mounts[ahead], face: (3 * Math.PI) / 2 }) === 0 && plainBatteries === 'true true false false' && hasBattery(a.ship, 'centre') && hasBattery(a.ship, 'tubes'), `facing 0: ${batteryOf(mounts[ahead])}; facing π: ${batteryOf(mounts[astern])}; a plain galleon has port, starboard, centre, tubes: ${plainBatteries}`);
+    check('each battery is as loaded as its own guns are, whatever the others have done', fresh === '1.00 1.00 1.00 1.00' && afterGuns === `1.00 ${((2 - 2 * 0.09) / heavy.reload).toFixed(2)} 1.00 1.00` && afterTube === `1.00 1.00 1.00 ${(0.5 + 1 / row.reload).toFixed(2)}` && aftFired && aftOrdered.join() === String(astern) && afterAft === '1.00 1.00 0.50 1.00', `port, starboard, centre, tubes. Fresh: ${fresh}; 2 s after a broadside to starboard: ${afterGuns}; 2 s after the starboard tube: ${afterTube}; the stern gun ordered to fire: ${afterAft}`);
+
+    // The attack order: a galleon with nobody aboard, a tube on each side, sinks a sloop with her guns and launches nothing.
+    const home = soloGame();
+    home.maxEnemies = 0; home.ships = [home.player];
+    const escort = addShip(home, home.local, 'galleon');
+    giveTubes(escort);
+    const out = HOME.spawn.facing;
+    const prey = shipAt(home, HOME.pier.x1 + Math.cos(out) * 320 - Math.sin(out) * 80, HOME.pier.y1 + Math.sin(out) * 320 + Math.cos(out) * 80, 'sloop');
+    orderSail(prey.sails, 0);
+    applyCommand(home, home.local, { c: 'order', unit: escort.id, order: { do: 'attack', target: prey.id } });
+    const took = escort.orders!.length;
+    let launched = 0;
+    let t = 0;
+    while (t < 200 && prey.hull.sinking === 0) {
+      tick(home, { turn: 0 }, STEP);
+      t += STEP;
+      launched += [...each(home, 'torpedo')].length + tubes.filter((n) => escort.guns.mounts[n].reload > 0 || escort.guns.mounts[n].fireIn >= 0).length;
+    }
+    check('a ship ordered to attack fights with her guns and never launches a torpedo', took === 1 && prey.hull.sinking > 0 && launched === 0 && tubes.every((n) => escort.guns.mounts[n].gun === 'torpedo-tube'), `order taken: ${took}; the sloop sunk: ${prey.hull.sinking > 0} after ${t.toFixed(0)} s; torpedoes seen and tubes found loading, over every tick: ${launched}`);
+
+    // With tubes and no gun she cannot be ordered to attack at all.
+    const unarmed = addShip(home, home.local, 'galleon');
+    giveTubes(unarmed, true);
+    const other = shipAt(home, prey.pos.x + 60, prey.pos.y, 'sloop');
+    applyCommand(home, home.local, { c: 'order', unit: unarmed.id, order: { do: 'attack', target: other.id } });
+    check('a ship with tubes and no gun cannot be ordered to attack', unarmed.orders!.length === 0 && gunReach(unarmed, 'tube') === row.range, `orders taken: ${unarmed.orders!.length}; her tubes reach ${gunReach(unarmed, 'tube')} m and her guns ${gunReach(unarmed)} m`);
+
+    // What her detail view says of her guns: every one fitted, tubes among them.
+    const line = inspect(a.g, { kind: 'ship', id: a.ship.id }, a.g.local)!.info.lines.find((l) => l.t === 'text' && l.left === 'Guns');
+    check('her detail view counts every gun she has fitted, tubes among them', line?.t === 'text' && line.right === String(mounts.length), `Guns: ${line?.t === 'text' ? line.right : 'no such line'}, of ${mounts.length} mounts all filled`);
+  } finally {
+    mounts.forEach((m, n) => Object.assign(m, asBuilt[n]));
+  }
+  check('with the galleon put back again, every kind is well formed and she has no centre and no tubes', checkKinds().length === 0 && !hasBattery(plain, 'centre') && !hasBattery(plain, 'tubes'), checkKinds().join('; ') || 'nothing wrong');
 }
 
 // Let the AI patrol for 10 minutes: every class should keep moving and stay in touch.

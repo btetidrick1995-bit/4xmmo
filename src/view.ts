@@ -1,6 +1,7 @@
 import type { BuildView } from './build.ts';
 import { crewed } from './sim/game.ts';
 import type { Player, PlayerInput, World } from './sim/game.ts';
+import { hasFitted } from './sim/components/guns.ts';
 import { ships } from './sim/components/hull.ts';
 import type { Ship } from './sim/components/hull.ts';
 import { BLAST_RADIUS, canThrow, landing, THROW_RANGE } from './sim/components/thrower.ts';
@@ -63,6 +64,11 @@ export function selectionRing(s: State): { x: number; y: number; r: number } | n
   const found = s.selected && inspect(s.world, s.selected, s.me);
   if (!found) return null;
   return { x: found.info.x, y: found.info.y, r: Math.max(found.info.r, 10 / s.cam.zoom) };
+}
+
+/** Does the ship the player has have a torpedo tube fitted? Space launches from them, and does nothing without one. */
+export function tubeFitted(s: State): boolean {
+  return hasFitted(s.me.ship, 'tube');
 }
 
 /**

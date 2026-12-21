@@ -22,8 +22,8 @@ import type { Tone } from '../sim/inspect.ts';
 import { dockCheck, freeBerths } from '../sim/components/mooring.ts';
 import type { DockRefusal } from '../sim/components/mooring.ts';
 import { getHarbor } from '../sim/islands.ts';
-import { sideLoaded } from '../sim/components/guns.ts';
-import type { Side } from '../sim/components/guns.ts';
+import { batteryLoaded, hasBattery } from '../sim/components/guns.ts';
+import type { Battery } from '../sim/components/guns.ts';
 import { ships } from '../sim/components/hull.ts';
 import type { Ship } from '../sim/components/hull.ts';
 import { speed } from '../sim/components/motion.ts';
@@ -692,6 +692,18 @@ function drawCompass(
 
 }
 
+/**
+ * The batteries the ship's panel has a reload bar for, in the order they stand across it. The two
+ * broadsides are always shown. The others are shown only for a ship with mounts for them. `short`
+ * is the name used when there are more than two bars and no room for the whole word.
+ */
+const BATTERIES: { id: Battery; name: string; short: string; always?: true }[] = [
+  { id: 'port', name: 'Port', short: 'Port', always: true },
+  { id: 'starboard', name: 'Starboard', short: 'Stbd', always: true },
+  { id: 'centre', name: 'Centre', short: 'Centre' },
+  { id: 'tubes', name: 'Tubes', short: 'Tubes' },
+];
+
 function drawPanel(ctx: CanvasRenderingContext2D, x: number, y: number, ship: Ship): void {
   const W = 190;
   const H = PANEL_H;
@@ -755,21 +767,22 @@ function drawPanel(ctx: CanvasRenderingContext2D, x: number, y: number, ship: Sh
   ctx.arc(px + rw / 2 + (ship.sails.rudder * rw) / 2, y + 116, 4, 0, TAU);
   ctx.fill();
 
-  // Guns: one reload bar per broadside.
+  // Guns: one reload bar for each battery. Every ship is shown her two broadsides. The guns on her middle line and her torpedo tubes are shown only for a ship that has mounts for them, and the bars are narrower to make room.
   ctx.fillStyle = DIM;
   ctx.font = `600 10px ${FONT}`;
   ctx.fillText('GUNS', px, y + 138);
-  const gw = (rw - 8) / 2;
-  for (let side = 0; side < 2; side++) {
-    const gx = px + side * (gw + 8);
-    const loaded = sideLoaded(ship, side as Side);
+  const shown = BATTERIES.filter((b) => b.always || hasBattery(ship, b.id));
+  const gw = (rw - 8 * (shown.length - 1)) / shown.length;
+  for (const [n, { id, name, short }] of shown.entries()) {
+    const gx = px + n * (gw + 8);
+    const loaded = batteryLoaded(ship, id);
     const ready = loaded === 1;
     ctx.fillStyle = 'rgba(255, 255, 255, 0.12)';
     ctx.fillRect(gx, y + 144, gw, 8);
     ctx.fillStyle = ready ? '#8fe38a' : WARN;
     ctx.fillRect(gx, y + 144, gw * loaded, 8);
     ctx.fillStyle = ready ? TEXT : DIM;
-    ctx.fillText(side === 0 ? 'Port' : 'Starboard', gx, y + 164);
+    ctx.fillText(shown.length > 2 ? short : name, gx, y + 164);
   }
 
   // Status line.

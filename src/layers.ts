@@ -4,7 +4,7 @@ import type { Output, Step } from './outputs.ts';
 import { action as keyAction } from './sim/game.ts';
 import { nearContainer } from './sim/components/storage.ts';
 import type { Hand, State } from './state.ts';
-import { handsFree, hasGrenade, pick, planAt, pointerWorld } from './view.ts';
+import { handsFree, hasGrenade, pick, planAt, pointerWorld, tubeFitted } from './view.ts';
 import { isAboard, isAtHelm } from './sim/components/place.ts';
 
 // What is in front of the player, the one on top first. A key or a click goes to the first that takes it.
@@ -82,10 +82,17 @@ const grenadeLayer: Layer = {
 
 // At the helm, a click fires the guns at the point under the mouse: every gun of the ship's
 // that is loaded and can bear on it. With Shift held it selects, as it does anywhere else.
-// R opens the refit screen, where her guns are changed.
+// R opens the refit screen, where her guns are changed. Space launches her torpedoes at the same
+// point, from every tube that is loaded and can bear on it. A ship with no tube fitted has no use
+// for Space, and it is passed on as any other key is.
 const helmLayer: Layer = {
   active: (s) => isAtHelm(s.me.person),
   key(s, code) {
+    if (code === 'Space') {
+      if (!tubeFitted(s)) return null;
+      const { x, y } = pointerWorld(s);
+      return step(s, { send: { c: 'fire', x, y, type: 'tube' } });
+    }
     if (code !== 'KeyR') return null;
     const opened = showRefit(s, true);
     // A ship that is sinking cannot be refitted, and the sound says so.

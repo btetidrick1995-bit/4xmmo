@@ -11,6 +11,9 @@ import { addShip } from '../src/sim/game.ts';
 import { each } from '../src/sim/entities.ts';
 import { dropItems } from '../src/sim/components/stack.ts';
 import { rebuild } from '../src/sim/components/hull.ts';
+import { restoreGuns } from '../src/sim/components/guns.ts';
+import type { Mount } from '../src/sim/components/guns.ts';
+import { def, KINDS } from '../src/sim/kinds.ts';
 import type { GameEvent, World } from '../src/sim/game.ts';
 import { placeGhost } from '../src/sim/components/building.ts';
 import { distanceToNearestShoreline } from '../src/sim/islands.ts';
@@ -210,6 +213,29 @@ const frame = (s: State, now: number, keyPresses: Press[] = [], events: GameEven
   check('with Shift the click does not fire, and Q, E and Space no longer do', shifted.every((c) => c.c !== 'fire') && keys.length === 0, `shift-click sent ${JSON.stringify(shifted)}; the keys sent ${keys.length}`);
   const beach = sent(play(ashore(), [{ on: 'mouse', x: 300, y: 200 }, click()]));
   check('ashore a left click does not fire the guns', beach.every((c) => c.c !== 'fire'), `sent ${JSON.stringify(beach)}`);
+
+  // Space launches torpedoes. No ship has a mount for a tube yet, so a brig's first mount is made one while this is checked, and put back after.
+  const mounts = KINDS.brig.guns.mounts as Mount[];
+  // A brig as she is built, asked first: she has no mount for a tube.
+  const none = play(s, [{ on: 'mouse', x: 300, y: 200 }, key('Space')]);
+  mounts[0].type = 'tube';
+  try {
+    const g = soloGame(1, SEA);
+    restoreGuns(g.local.ship.guns, def(g.local.ship, 'guns'), ['torpedo-tube']);
+    const tubed = client(g);
+    const launched = play(tubed, [{ on: 'mouse', x: 300, y: 200 }, key('Space')]);
+    const over = pointerWorld({ ...tubed, mouse: { x: 300, y: 200 } } as State);
+    const torpedo = sent(launched)[0] as { c: string; x: number; y: number; type?: string } | undefined;
+    check('at the helm of a ship with a tube fitted, Space launches torpedoes at the point under the mouse', sent(launched).length === 1 && torpedo?.c === 'fire' && torpedo.type === 'tube' && Math.abs(torpedo.x - over.x) < 0.01 && Math.abs(torpedo.y - over.y) < 0.01 && played(launched).length === 0, `sent ${JSON.stringify(torpedo)}; the mouse is over ${over.x.toFixed(1)}, ${over.y.toFixed(1)}`);
+    const gun = sent(play(tubed, [{ on: 'mouse', x: 300, y: 200 }, click()]))[0] as { c: string; type?: string } | undefined;
+    check('and a left click still fires her guns, with no sort named', gun?.c === 'fire' && !('type' in gun), `sent ${JSON.stringify(gun)}`);
+    // The tube taken off again: the mount is there and nothing stands on it.
+    restoreGuns(g.local.ship.guns, def(g.local.ship, 'guns'), [null]);
+    const empty = play(client(g), [{ on: 'mouse', x: 300, y: 200 }, key('Space')]);
+    check('Space does nothing at all at the helm of a ship with no tube fitted', empty.outputs.length === 0 && none.outputs.length === 0, `with an empty tube mount: ${JSON.stringify(empty.outputs)}; with no tube mount: ${JSON.stringify(none.outputs)}`);
+  } finally {
+    mounts[0].type = 'gun';
+  }
 
   check('the marks over each ship are off until asked for, and asking changes nothing else', !s.marks && showMarks(s).marks && showMarks(s).hand === s.hand && showMarks(s).selected === s.selected, `off: ${s.marks}; asked for: ${showMarks(s).marks}`);
 

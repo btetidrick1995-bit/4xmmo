@@ -1,6 +1,6 @@
 import type { Button } from '../buttons.ts';
-import { fitBlock, sideOf } from '../sim/components/guns.ts';
-import type { Mount } from '../sim/components/guns.ts';
+import { batteryOf, fitBlock, sideOf } from '../sim/components/guns.ts';
+import type { Battery, Mount } from '../sim/components/guns.ts';
 import { becomeBlock } from '../sim/components/hull.ts';
 import type { Ship } from '../sim/components/hull.ts';
 import type { Player } from '../sim/game.ts';
@@ -57,6 +57,8 @@ const SECTION_GAP = 10;
 /** How far apart the sailcloths and the rudders stand, side by side. */
 const PARTS_GAP = 12;
 
+/** The order her mounts are listed in, a battery at a time. */
+const BATTERY_ORDER: Battery[] = ['port', 'starboard', 'centre', 'tubes'];
 const SIDE_NAMES = ['Port', 'Starboard'];
 const SIZE_NAMES: Record<GunSize, string> = { 1: 'small', 2: 'medium', 3: 'large' };
 
@@ -67,25 +69,30 @@ interface Row {
 }
 
 /**
- * Her mounts in the order they are listed: the port side from the bow, then the starboard side,
- * then any on her middle line. Each is named for its side and its place along it, as "Port 2".
+ * Her mounts in the order they are listed: the guns of the port side from the bow, then those of
+ * the starboard side, then any on her middle line, and last her torpedo tubes, port side first.
+ * Each is named for its side and its place along it, as "Port 2", and a tube as "Port tube 1".
  */
 function rows(mounts: Mount[]): Row[] {
-  const group = (m: Mount): number => sideOf(m) ?? 2;
+  // A tube is listed with the tubes, and is named for the side it is on as well.
+  const side = (m: Mount): number => sideOf(m) ?? 2;
+  const group = (m: Mount): number => BATTERY_ORDER.indexOf(batteryOf(m)) * 3 + (m.type === 'tube' ? side(m) : 0);
   return mounts
     .map((m, i) => ({ m, i }))
     .sort((a, b) => group(a.m) - group(b.m) || b.m.x - a.m.x || a.i - b.i)
     .map(({ m, i }, at, all) => {
       const first = all.findIndex((o) => group(o.m) === group(m));
-      return { i, name: `${SIDE_NAMES[group(m)] ?? 'Centre'} ${at - first + 1}` };
+      return { i, name: `${SIDE_NAMES[side(m)] ?? 'Centre'}${m.type === 'tube' ? ' tube' : ''} ${at - first + 1}` };
     });
 }
 
-/** What to say of a gun under its name: how hard it hits, how far it throws and how long it takes to load. */
+/** What to say of a gun under its name: how hard it hits, how far it throws and how long it takes to load. Of a torpedo tube it also says how fast the torpedo runs, since that is slow enough to matter. */
 function numbers(gun: GunDef): string {
-  const shot = kindDef(gun.shot as KindId).cannonball;
-  const hits = shot ? `Hits for ${+(shot.damage * gun.power).toFixed(1)} · ` : '';
-  return `${hits}${gun.range} m · ${gun.reload} s to load`;
+  const shot = kindDef(gun.shot as KindId);
+  const damage = shot.cannonball?.damage ?? shot.torpedo?.damage;
+  const hits = damage !== undefined ? `Hits for ${+(damage * gun.power).toFixed(1)} · ` : '';
+  const runs = shot.torpedo ? `${gun.range} m at ${gun.speed} m/s` : `${gun.range} m`;
+  return `${hits}${runs} · ${gun.reload} s to load`;
 }
 
 /**

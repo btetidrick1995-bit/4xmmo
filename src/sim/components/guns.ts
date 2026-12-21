@@ -64,21 +64,28 @@ export type Side = 0 | 1; // 0 = port, 1 = starboard
 /** Seconds from one gun of a side to the next, as they go off. */
 const RIPPLE = 0.09;
 
-/** The rows of the guns that stand on her mounts now, bow to stern as her kind lists them. An empty mount adds nothing. */
-function fitted(ship: Ship): GunDef[] {
-  return ship.guns.mounts.flatMap((g) => (g.gun === null ? [] : [GUNS[g.gun]]));
+/** The rows of the guns that stand now on her mounts of one sort, bow to stern as her kind lists them. An empty mount adds nothing. */
+function fitted(ship: Ship, type: MountType): GunDef[] {
+  const { mounts } = def(ship, 'guns');
+  return ship.guns.mounts.flatMap((g, i) => (g.gun === null || mounts[i].type !== type ? [] : [GUNS[g.gun]]));
 }
 
-// The two below take the least of every gun on her, of whatever sort. No ship carries a torpedo tube yet. One that did would have her shot reckoned at the speed of a torpedo, until these are asked one sort of gun at a time.
-/** How far off she can hit with every gun she has: the reach of the one that throws least far. Nearer than this, none of her shot falls short. 0 for a ship with no gun on any mount. */
-export function gunReach(ship: Ship): number {
-  const guns = fitted(ship);
+// Her guns and her tubes are fired apart, each by its own order, so every question below is asked of one sort of mount at a time: her guns, unless it is told her tubes. A torpedo is far slower than shot and runs far further, and reckoning the two together would spoil the aim of both.
+
+/** Does she have a gun standing on any mount of this sort? */
+export function hasFitted(ship: Ship, type: MountType): boolean {
+  return fitted(ship, type).length > 0;
+}
+
+/** How far off she can hit with every gun she has of one sort: the reach of the one that throws least far. Nearer than this, none of her shot falls short. 0 for a ship with no gun on any mount of that sort. */
+export function gunReach(ship: Ship, type: MountType = 'gun'): number {
+  const guns = fitted(ship, type);
   return guns.length ? Math.min(...guns.map((gun) => gun.range)) : 0;
 }
 
-/** The speed to reckon her shot at when aiming ahead of a ship that is moving: that of her slowest gun, whose shot is longest on the way. 0 for a ship with no gun on any mount. */
-export function shotSpeed(ship: Ship): number {
-  const guns = fitted(ship);
+/** The speed to reckon her shot at when aiming ahead of a ship that is moving: that of her slowest gun of one sort, whose shot is longest on the way. 0 for a ship with no gun on any mount of that sort. */
+export function shotSpeed(ship: Ship, type: MountType = 'gun'): number {
+  const guns = fitted(ship, type);
   return guns.length ? Math.min(...guns.map((gun) => gun.speed)) : 0;
 }
 
@@ -139,22 +146,46 @@ export function fit(ship: Ship, i: number, gun: GunId): void {
   g.reload = GUNS[gun].reload;
 }
 
-/** Which side a mount is on: port if it faces to port, starboard if to starboard. Nothing for one that faces fore or aft. */
+/** A mount that faces within this of dead ahead or dead astern is on her middle line and on neither side. It is the sine of the angle, so about half a degree. */
+const FORE_AND_AFT = 0.01;
+
+/** Which side a mount is on: port if it faces to port of her middle line, however little, and starboard if to starboard. Nothing for one that faces fore or aft. */
 export function sideOf(m: Mount): Side | null {
-  return m.face < 0 ? 0 : m.face > 0 ? 1 : null;
+  // How far to starboard it faces: 1 straight out to starboard, -1 straight out to port, and 0 both dead ahead and dead astern.
+  const across = Math.sin(m.face);
+  return Math.abs(across) < FORE_AND_AFT ? null : across < 0 ? 0 : 1;
 }
 
-/** The indexes of a ship's mounts that are on a side, bow first. */
-function onSide(ship: Ship, side: Side): number[] {
+/**
+ * A group of her mounts that load and are shown together: the guns on her port side, those on
+ * her starboard side, those on her middle line that face fore or aft, and her torpedo tubes
+ * wherever they stand. Every mount is in exactly one.
+ */
+export type Battery = 'port' | 'starboard' | 'centre' | 'tubes';
+
+/** Which battery a mount is in. */
+export function batteryOf(m: Mount): Battery {
+  if (m.type === 'tube') return 'tubes';
+  const side = sideOf(m);
+  return side === null ? 'centre' : side === 0 ? 'port' : 'starboard';
+}
+
+/** The indexes of a ship's mounts that are in a battery, bow first. */
+function inBattery(ship: Ship, battery: Battery): number[] {
   const { mounts } = def(ship, 'guns');
-  return mounts.flatMap((m, i) => (sideOf(m) === side ? [i] : [])).sort((a, b) => mounts[b].x - mounts[a].x);
+  return mounts.flatMap((m, i) => (batteryOf(m) === battery ? [i] : [])).sort((a, b) => mounts[b].x - mounts[a].x);
 }
 
-/** How ready a side is to fire, 0 to 1: the average of its guns, each as far loaded as it is. 0 for a side with no gun on it. */
-export function sideLoaded(ship: Ship, side: Side): number {
+/** Does she have any mount in this battery, with a gun on it or without? */
+export function hasBattery(ship: Ship, battery: Battery): boolean {
+  return inBattery(ship, battery).length > 0;
+}
+
+/** How ready a battery is to fire, 0 to 1: the average of its guns, each as far loaded as it is. 0 for a battery with no gun in it. */
+export function batteryLoaded(ship: Ship, battery: Battery): number {
   let total = 0;
   let guns = 0;
-  for (const i of onSide(ship, side)) {
+  for (const i of inBattery(ship, battery)) {
     const g = ship.guns.mounts[i];
     if (g.gun === null) continue;
     total += g.fireIn >= 0 ? 0 : 1 - g.reload / GUNS[g.gun].reload;
@@ -198,17 +229,25 @@ export function gunReady(g: Gun): boolean {
   return g.gun !== null && g.reload <= 0 && g.fireIn < 0;
 }
 
-/** Can any gun of hers that is loaded bear on this point? For showing the player whether a shot would go. */
-export function canFire(ship: Ship, x: number, y: number): boolean {
+/** Can any gun of hers that is loaded bear on this point? Asked of her guns, or of her tubes if `type` says so. For showing the player whether a shot would go. */
+export function canFire(ship: Ship, x: number, y: number, type: MountType = 'gun'): boolean {
   const { mounts } = def(ship, 'guns');
-  return ship.hull.sinking === 0 && mounts.some((m, i) => gunReady(ship.guns.mounts[i]) && bears(ship, m, x, y));
+  return ship.hull.sinking === 0 && mounts.some((m, i) => m.type === type && gunReady(ship.guns.mounts[i]) && bears(ship, m, x, y));
 }
 
-/** Order her to fire at a point: every gun that is loaded and can bear on it goes off in turn, bow first. Returns false if there was none to. */
-export function orderFire(ship: Ship, x: number, y: number): boolean {
+/**
+ * Order her to fire at a point: every gun that is loaded and can bear on it goes off in turn, bow first.
+ * Only the mounts of one sort are fired: her guns, or her tubes if `type` says so, and the other sort is
+ * left as it is. Returns false if there was none to fire.
+ *
+ * She has one aim, which the guns already ordered to fire are still to go off at. So an order to one
+ * sort, given in the fraction of a second while the other is still going off, turns what is left of
+ * that one to the new point as well.
+ */
+export function orderFire(ship: Ship, x: number, y: number, type: MountType = 'gun'): boolean {
   if (ship.hull.sinking > 0) return false;
   const { mounts } = def(ship, 'guns');
-  const ready = mounts.flatMap((m, i) => (gunReady(ship.guns.mounts[i]) && bears(ship, m, x, y) ? [i] : [])).sort((a, b) => mounts[b].x - mounts[a].x);
+  const ready = mounts.flatMap((m, i) => (m.type === type && gunReady(ship.guns.mounts[i]) && bears(ship, m, x, y) ? [i] : [])).sort((a, b) => mounts[b].x - mounts[a].x);
   if (!ready.length) return false;
   ship.guns.aim.x = x;
   ship.guns.aim.y = y;

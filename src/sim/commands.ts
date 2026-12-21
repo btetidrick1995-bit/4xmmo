@@ -2,6 +2,7 @@ import { transfer } from './items.ts';
 import type { ItemId } from './items.ts';
 import { ITEMS } from './items.ts';
 import { fit, fitBlock, orderFire } from './components/guns.ts';
+import type { MountType } from './components/guns.ts';
 import { becomeBlock, rebuild } from './components/hull.ts';
 import type { Ship } from './components/hull.ts';
 import { GUNS } from './kinds/guns.ts';
@@ -29,8 +30,8 @@ import { isAtHelm } from './components/place.ts';
 
 export type Command =
   | { c: 'sail'; d: 1 | -1 }
-  /** Fire the guns that can bear on a point in the world. */
-  | { c: 'fire'; x: number; y: number }
+  /** Fire at a point in the world with whatever can bear on it: her guns, or her torpedo tubes if `type` is 'tube'. */
+  | { c: 'fire'; x: number; y: number; type?: MountType }
   /** Stand another gun on one of the mounts of a ship of yours, in place of the one there. `mount` is its place in her kind's list of mounts. */
   | { c: 'fit'; ship: number; mount: number; gun: GunId }
   /** Change a ship of yours for one of another kind, where she lies, for that kind's price in gold. 'upgrade' is a building's. */
@@ -86,7 +87,8 @@ export function applyCommand(game: Game, who: Player, raw: unknown): void {
       if (cmd.d === -1) orderSail(ship.sails, ship.sails.notch - 1);
       return;
     case 'fire':
-      if (atHelm && num(cmd.x) && num(cmd.y)) orderFire(ship, cmd.x, cmd.y);
+      // Anything but a plain 'tube' is taken as her guns, as a command with no type is.
+      if (atHelm && num(cmd.x) && num(cmd.y)) orderFire(ship, cmd.x, cmd.y, cmd.type === 'tube' ? 'tube' : 'gun');
       return;
     case 'fit': {
       const s = num(cmd.ship) ? byId(game, cmd.ship) : undefined;

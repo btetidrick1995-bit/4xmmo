@@ -15,6 +15,8 @@ import { orderSail, SAIL_NOTCHES, topSpeed } from '../components/sails.ts';
 // the other ship on her beam and shortens sail. Her guns fire when the other ship is in
 // range and can be swung to bear on it. The order is done when the other ship goes down or is gone.
 // A ship with no gun on any of her mounts cannot carry it out, and for her it is done at once.
+// It is fought with her guns alone. Her torpedo tubes, if she has any, are never fired by it and
+// count for nothing in it: a ship with tubes and no gun cannot carry it out either.
 //
 // She does not keep clear of ships in her line of fire, does not give up a chase she is
 // losing, and like the move order does not find her way round an island.
@@ -46,8 +48,8 @@ export function attackTarget(world: World, e: Entity, order: AttackOrder): Ship 
 
 /** May this be ordered at all? Checked when the order is given, and again each tick it is carried out. */
 export function canAttack(world: World, e: Entity, order: AttackOrder): boolean {
-  // Every range below is measured in reaches of her guns, so she must have one fitted.
-  return !!e.sails && !!e.hull && !!e.guns && gunReach(e as Ship) > 0 && attackTarget(world, e, order) !== null;
+  // Every range below is measured in reaches of her guns, so she must have one fitted. A torpedo tube is not one.
+  return !!e.sails && !!e.hull && !!e.guns && gunReach(e as Ship, 'gun') > 0 && attackTarget(world, e, order) !== null;
 }
 
 /** Carry the order out for one tick, by writing the unit's intent and firing what bears. True when there is no more to do. */
@@ -58,9 +60,9 @@ export function stepAttack(game: Game, e: Entity & { intent: Intent }, order: At
   if (ship.mooring) castOff(ship);
 
   // Aim at where the other ship will be when shot gets there. Shot leaves at the speed of the gun whatever way she is going.
-  const reach = gunReach(ship);
+  const reach = gunReach(ship, 'gun');
   const gap = Math.hypot(target.pos.x - ship.pos.x, target.pos.y - ship.pos.y);
-  const flight = gap / shotSpeed(ship);
+  const flight = gap / shotSpeed(ship, 'gun');
   const dx = target.pos.x + target.motion.vx * flight - ship.pos.x;
   const dy = target.pos.y + target.motion.vy * flight - ship.pos.y;
   const range = Math.hypot(dx, dy) / reach;
@@ -68,7 +70,7 @@ export function stepAttack(game: Game, e: Entity & { intent: Intent }, order: At
   // In the ship's own frame: how far out to starboard the aim point lies, which side she turns to face it.
   const abeam = -dx * Math.sin(ship.heading) + dy * Math.cos(ship.heading);
   // Within range, whatever guns can bear on it fire.
-  if (range < FIRE) orderFire(ship, ship.pos.x + dx, ship.pos.y + dy);
+  if (range < FIRE) orderFire(ship, ship.pos.x + dx, ship.pos.y + dy, 'gun');
 
   // Chasing, all the sail she has. In range, the least that keeps up with the other ship, so she neither runs past nor is left behind.
   let notch = SAIL_NOTCHES;

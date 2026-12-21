@@ -213,7 +213,7 @@ export function drawShip(f: Frame, ship: Ship, whose: keyof typeof PALETTES): vo
   ctx.restore();
 }
 
-/** Faint fans showing what her loaded guns can reach: one for each lot of guns that face the same way and throw as far, once all of that lot are loaded. */
+/** Faint fans showing what her loaded guns can reach: one for each lot of guns of a sort that face the same way and throw as far, once all of that lot are loaded. Her torpedo tubes have fans of their own, as far as a torpedo runs. */
 export function drawFiringArcs(f: Frame, ship: Ship): void {
   const { ctx } = f;
   if (ship.hull.sinking > 0) return;
@@ -226,7 +226,7 @@ export function drawFiringArcs(f: Frame, ship: Ship): void {
   const lots = new Map<string, number[]>();
   mounts.forEach((m, i) => {
     if (ship.guns.mounts[i].gun === null) return;
-    const lot = `${m.face} ${reachOf(i)}`;
+    const lot = `${m.type} ${m.face} ${reachOf(i)}`;
     lots.set(lot, [...(lots.get(lot) ?? []), i]);
   });
   ctx.save();
@@ -258,14 +258,18 @@ export function drawFiringArcs(f: Frame, ship: Ship): void {
 const AIM_READY = 'rgba(255, 255, 255, 0.85)';
 const AIM_NOT = 'rgba(255, 120, 110, 0.7)';
 
-/** Where the player is aiming: a mark at the point, and a line to it from each gun that would fire there. The mark is red where no loaded gun bears. */
+/**
+ * Where the player is aiming: a mark at the point, and a line to it from each gun that would fire there.
+ * The mark is red where no loaded gun bears. It speaks for her guns only, which a click fires. Her torpedo
+ * tubes are fired by another key and are left out: what they can reach is shown by their fans in `drawFiringArcs`.
+ */
 export function drawAim(f: Frame, ship: Ship, x: number, y: number): void {
   const { ctx, zoom } = f;
   if (ship.hull.sinking > 0) return;
   const { mounts } = def(ship, 'guns');
   const firing = mounts.flatMap((m, i) => {
     const g = ship.guns.mounts[i];
-    return g.gun !== null && gunReady(g) && bears(ship, m, x, y) ? [{ m, g, reach: GUNS[g.gun].range }] : [];
+    return m.type === 'gun' && g.gun !== null && gunReady(g) && bears(ship, m, x, y) ? [{ m, g, reach: GUNS[g.gun].range }] : [];
   });
   ctx.save();
   ctx.lineCap = 'round';
