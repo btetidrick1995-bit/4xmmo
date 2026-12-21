@@ -1,5 +1,5 @@
 import { helmPosition } from '../../sim/components/place.ts';
-import { bears, muzzle } from '../../sim/components/guns.ts';
+import { bears, muzzle, muzzleOn } from '../../sim/components/guns.ts';
 import { GUNS } from '../../sim/kinds/guns.ts';
 import { hullShape, SINK_TIME } from '../../sim/components/hull.ts';
 import { TAU } from '../../sim/math.ts';
@@ -204,9 +204,9 @@ export function drawFiringArcs(f: Frame, ship: Ship): void {
   ctx.rotate(ship.heading);
   for (const lot of lots.values()) {
     if (!lot.every((i) => ship.guns.mounts[i].reload <= 0 && ship.guns.mounts[i].fireIn < 0)) continue;
-    // From the middle of the lot, as far as the gun throws and as wide as it swings.
-    const x = lot.reduce((sum, i) => sum + mounts[i].x, 0) / lot.length;
-    const y = lot.reduce((sum, i) => sum + mounts[i].y, 0) / lot.length;
+    // From the middle of the lot's muzzles, as far as the gun throws and as wide as it swings.
+    const x = lot.reduce((sum, i) => sum + muzzleOn(mounts[i], ship.guns.mounts[i]).x, 0) / lot.length;
+    const y = lot.reduce((sum, i) => sum + muzzleOn(mounts[i], ship.guns.mounts[i]).y, 0) / lot.length;
     const first = mounts[lot[0]];
     const { face } = first;
     const reach = reachOf(lot[0]);
@@ -235,16 +235,16 @@ export function drawAim(f: Frame, ship: Ship, x: number, y: number): void {
   const { mounts } = def(ship, 'guns');
   const firing = mounts.flatMap((m, i) => {
     const g = ship.guns.mounts[i];
-    return g.reload <= 0 && g.fireIn < 0 && bears(ship, m, x, y) ? [{ m, reach: GUNS[g.gun].range }] : [];
+    return g.reload <= 0 && g.fireIn < 0 && bears(ship, m, x, y) ? [{ m, g, reach: GUNS[g.gun].range }] : [];
   });
   ctx.save();
   ctx.lineCap = 'round';
   ctx.strokeStyle = 'rgba(255, 255, 255, 0.22)';
   ctx.lineWidth = 1 / zoom;
   ctx.beginPath();
-  for (const { m, reach } of firing) {
+  for (const { m, g, reach } of firing) {
     // Each line stops where its gun's shot would come down.
-    const from = muzzle(ship, m);
+    const from = muzzle(ship, m, g);
     const far = Math.hypot(x - from.x, y - from.y) || 1;
     const k = Math.min(1, reach / far);
     ctx.moveTo(from.x, from.y);
@@ -276,7 +276,8 @@ const MARK_HELM = 'rgba(255, 120, 220, 0.95)';
 
 /**
  * What the rules take a ship for, drawn over her (debug): the circles of her hull and how far
- * they reach, each gun with the way it faces and how far it swings, and where her wheel is.
+ * they reach, each mount with the gun on it, the way it faces and how far it swings, and where
+ * her wheel is.
  * For seeing whether her row agrees with her drawing.
  */
 export function drawMarks(f: Frame, ship: Ship): void {
@@ -296,19 +297,26 @@ export function drawMarks(f: Frame, ship: Ship): void {
     ctx.arc(x, y, r, 0, TAU);
     ctx.stroke();
   }
-  // Each gun: a dot where it stands, and a short fan for the way it faces and how far it swings.
+  // Each mount: a dot where its gun turns, a line out to the muzzle with a ring there, and a short fan for the way it faces and how far it swings.
   ctx.strokeStyle = MARK_GUN;
   ctx.fillStyle = MARK_GUN;
-  for (const m of def(ship, 'guns').mounts) {
+  def(ship, 'guns').mounts.forEach((m, i) => {
+    const at = muzzleOn(m, ship.guns.mounts[i]);
     ctx.beginPath();
     ctx.arc(m.x, m.y, 2.5 / zoom, 0, TAU);
     ctx.fill();
     ctx.beginPath();
     ctx.moveTo(m.x, m.y);
+    ctx.lineTo(at.x, at.y);
+    ctx.moveTo(at.x + 2.5 / zoom, at.y);
+    ctx.arc(at.x, at.y, 2.5 / zoom, 0, TAU);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(m.x, m.y);
     ctx.arc(m.x, m.y, 5, m.face - m.arc, m.face + m.arc);
     ctx.closePath();
     ctx.stroke();
-  }
+  });
   const helm = helmPosition(ship);
   const k = 5 / zoom;
   ctx.strokeStyle = MARK_HELM;

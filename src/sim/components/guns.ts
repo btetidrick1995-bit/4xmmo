@@ -10,14 +10,15 @@ import { fireCannonball } from './cannonball.ts';
 import { ships } from './hull.ts';
 import type { Ship } from './hull.ts';
 
-// Guns: a ship's guns. Each stands at a place on her, faces a way and can swing a little
-// either side of it, and loads on its own. What a gun is (how long it takes to load, how far it
+// Guns: a ship's guns. Each stands on a mount, a place on her that it turns about, faces a way
+// and can swing a little either side of it, and loads on its own. Its muzzle is its own length
+// out from the mount. What a gun is (how long it takes to load, how far it
 // throws, what it fires) is its row in `kinds/guns.ts`. A ship is ordered to fire at a point:
 // every gun that can bear on it and is loaded goes off, one after another from the bow.
 
 /** Where one gun stands on a ship, and which it is. */
 export interface Mount {
-  /** Where it stands, in metres forward of midships and to starboard of her middle line. */
+  /** The place the gun turns about, in metres forward of midships and to starboard of her middle line. The muzzle is out from here by the length of the gun: see `muzzleOn`. */
   x: number;
   y: number;
   /** The way it fires when it is not swung, in radians clockwise from her bow: negative to port, positive to starboard. */
@@ -142,16 +143,33 @@ export function sideLoaded(ship: Ship, side: Side): number {
   return total / mine.length;
 }
 
-/** Where in the world a gun's muzzle is. */
-export function muzzle(ship: Ship, m: Mount): { x: number; y: number } {
+/** Where in the world a point on a ship is, given in her own frame: metres forward of midships and to starboard. */
+function inWorld(ship: Ship, x: number, y: number): { x: number; y: number } {
   const fx = Math.cos(ship.heading);
   const fy = Math.sin(ship.heading);
-  return { x: ship.pos.x + fx * m.x - fy * m.y, y: ship.pos.y + fy * m.x + fx * m.y };
+  return { x: ship.pos.x + fx * x - fy * y, y: ship.pos.y + fy * x + fx * y };
 }
 
-/** Can this gun be swung to bear on a point in the world? */
+/** Where in the world a mount is: the place its gun turns about. */
+export function pivot(ship: Ship, m: Mount): { x: number; y: number } {
+  return inWorld(ship, m.x, m.y);
+}
+
+/** Where on the ship the muzzle of the gun on a mount is, in her own frame: out from the mount, the way it faces, by the length of the gun. For drawing on her. */
+export function muzzleOn(m: Mount, g: Gun): { x: number; y: number } {
+  const { length } = GUNS[g.gun];
+  return { x: m.x + Math.cos(m.face) * length, y: m.y + Math.sin(m.face) * length };
+}
+
+/** Where in the world the muzzle of the gun on a mount is. Shot leaves from here. */
+export function muzzle(ship: Ship, m: Mount, g: Gun): { x: number; y: number } {
+  const at = muzzleOn(m, g);
+  return inWorld(ship, at.x, at.y);
+}
+
+/** Can the gun on this mount be swung to bear on a point in the world? The angle is taken from the mount, which is what it swings about. */
 export function bears(ship: Ship, m: Mount, x: number, y: number): boolean {
-  const at = muzzle(ship, m);
+  const at = pivot(ship, m);
   return Math.abs(wrapAngle(Math.atan2(y - at.y, x - at.x) - (ship.heading + m.face))) <= m.arc;
 }
 
@@ -183,17 +201,23 @@ export function stepGuns(game: Game, dt: number): void {
       if (g.fireIn < 0) continue;
       g.fireIn -= dt;
       if (g.fireIn > 0) continue;
-      fireGun(game, s, mounts[i], g.gun);
+      fireGun(game, s, mounts[i], g);
       g.fireIn = -1;
       g.reload = GUNS[g.gun].reload;
     }
   }
 }
 
-/** A gun goes off toward the aim of the ship, from the mount it stands on. Shot leaves at the speed of the gun, whatever way the ship is going, and flies as far as the aim is, or as far as the gun throws if that is less. */
-function fireGun(game: Game, ship: Ship, m: Mount, id: GunId): void {
-  const gun = GUNS[id];
-  const at = muzzle(ship, m);
+/**
+ * A gun goes off toward the aim of the ship. Shot leaves from its muzzle, at the speed of the
+ * gun whatever way the ship is going, and flies as far as the aim is, or as far as the gun
+ * throws if that is less. Which way it fires is worked out from the muzzle, so that the shot
+ * goes through the aim: the muzzle does not yet move as the gun swings. Once it does, this is
+ * to be worked out from the mount, as `bears` is.
+ */
+function fireGun(game: Game, ship: Ship, m: Mount, g: Gun): void {
+  const gun = GUNS[g.gun];
+  const at = muzzle(ship, m, g);
   const dx = ship.guns.aim.x - at.x;
   const dy = ship.guns.aim.y - at.y;
   // The ship may have turned since the order was given: the gun swings only as far as it can.

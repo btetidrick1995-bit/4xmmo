@@ -13,6 +13,8 @@ export interface GunDef {
   name: string;
   /** How big it is. It goes only on a mount that takes a gun this big or bigger. */
   size: GunSize;
+  /** How long it is, in metres from the place it turns about on its mount to its muzzle. */
+  length: number;
   /** The materials it takes to have one fitted, out of the hold of the ship it goes on. */
   cost: Cost;
   /** How much it makes of its shot: what a hit takes off a hull is the shot's damage times this. 1 for a plain gun, more for a better one. */
@@ -41,25 +43,27 @@ const SPEED = 120;
  * of it, throws it further and loads sooner, and it costs bronze.
  */
 export const GUNS = {
-  'light-cannon': { name: 'Iron light cannon', size: 1, cost: { iron: 2 }, upgradeTo: 'bronze-light-cannon', power: 1, reload: 4, speed: SPEED, range: 170, spread: 0.035, shot: 'light-cannonball' },
-  cannon: { name: 'Iron cannon', size: 2, cost: { iron: 4, timber: 2 }, upgradeTo: 'bronze-cannon', power: 1, reload: 6, speed: SPEED, range: 228, spread: 0.035, shot: 'cannonball' },
-  'heavy-cannon': { name: 'Iron heavy cannon', size: 3, cost: { iron: 8, timber: 4 }, upgradeTo: 'bronze-heavy-cannon', power: 1, reload: 9, speed: SPEED, range: 260, spread: 0.035, shot: 'heavy-cannonball' },
-  'bronze-light-cannon': { name: 'Bronze light cannon', size: 1, cost: { bronze: 2, timber: 2 }, power: 1.25, reload: 3.4, speed: SPEED, range: 185, spread: 0.035, shot: 'light-cannonball' },
-  'bronze-cannon': { name: 'Bronze cannon', size: 2, cost: { bronze: 4, timber: 4 }, power: 1.25, reload: 5, speed: SPEED, range: 250, spread: 0.035, shot: 'cannonball' },
-  'bronze-heavy-cannon': { name: 'Bronze heavy cannon', size: 3, cost: { bronze: 8, timber: 8 }, power: 1.25, reload: 7.6, speed: SPEED, range: 285, spread: 0.035, shot: 'heavy-cannonball' },
+  'light-cannon': { name: 'Iron light cannon', size: 1, length: 1.5, cost: { iron: 2 }, upgradeTo: 'bronze-light-cannon', power: 1, reload: 4, speed: SPEED, range: 170, spread: 0.035, shot: 'light-cannonball' },
+  cannon: { name: 'Iron cannon', size: 2, length: 2, cost: { iron: 4, timber: 2 }, upgradeTo: 'bronze-cannon', power: 1, reload: 6, speed: SPEED, range: 228, spread: 0.035, shot: 'cannonball' },
+  'heavy-cannon': { name: 'Iron heavy cannon', size: 3, length: 2.5, cost: { iron: 8, timber: 4 }, upgradeTo: 'bronze-heavy-cannon', power: 1, reload: 9, speed: SPEED, range: 260, spread: 0.035, shot: 'heavy-cannonball' },
+  'bronze-light-cannon': { name: 'Bronze light cannon', size: 1, length: 1.5, cost: { bronze: 2, timber: 2 }, power: 1.25, reload: 3.4, speed: SPEED, range: 185, spread: 0.035, shot: 'light-cannonball' },
+  'bronze-cannon': { name: 'Bronze cannon', size: 2, length: 2, cost: { bronze: 4, timber: 4 }, power: 1.25, reload: 5, speed: SPEED, range: 250, spread: 0.035, shot: 'cannonball' },
+  'bronze-heavy-cannon': { name: 'Bronze heavy cannon', size: 3, length: 2.5, cost: { bronze: 8, timber: 8 }, power: 1.25, reload: 7.6, speed: SPEED, range: 285, spread: 0.035, shot: 'heavy-cannonball' },
 } satisfies Record<string, GunDef>;
 
 export type GunId = keyof typeof GUNS;
 
 /**
- * A broadside: one gun at each place along the ship, on the rail of each side, facing
- * straight out and able to swing about 35 degrees either way. `at` is how far forward of
- * midships each stands, and `beam` is how wide the ship is where they stand. Each mount has
- * room for the gun named and for any smaller, and for none bigger.
+ * A broadside: one gun at each place along the ship, on each side, facing straight out and
+ * able to swing about 35 degrees either way. `at` is how far forward of midships each stands,
+ * and `beam` is how wide the ship is where they stand. Each mount is as far in from the rail
+ * as the gun named is long, so that the muzzle of that gun is at the rail. Each has room for
+ * the gun named and for any smaller, and for none bigger.
  */
 export function broadside(gun: GunId, at: number[], beam: number): Mount[] {
+  const y = beam / 2 - GUNS[gun].length;
   return at.flatMap((x) => [
-    { x, y: -beam / 2, face: -Math.PI / 2, arc: 0.6, takes: GUNS[gun].size, standard: gun },
-    { x, y: beam / 2, face: Math.PI / 2, arc: 0.6, takes: GUNS[gun].size, standard: gun },
+    { x, y: -y, face: -Math.PI / 2, arc: 0.6, takes: GUNS[gun].size, standard: gun },
+    { x, y, face: Math.PI / 2, arc: 0.6, takes: GUNS[gun].size, standard: gun },
   ]);
 }

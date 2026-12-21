@@ -182,6 +182,7 @@ export function checkKinds(): string[] {
   for (const [id, gun] of Object.entries(GUNS)) {
     if (!gun.name) wrong.push(`gun ${id}: it needs a name`);
     if (![1, 2, 3].includes(gun.size)) wrong.push(`gun ${id}: its size must be 1, 2 or 3`);
+    if (!(Number.isFinite(gun.length) && gun.length > 0)) wrong.push(`gun ${id}: its length must be a number above 0`);
     const better = 'upgradeTo' in gun ? (GUNS as Record<string, GunDef>)[gun.upgradeTo] : undefined;
     if ('upgradeTo' in gun && (!better || better.size !== gun.size || gun.upgradeTo === id)) wrong.push(`gun ${id}: what it is changed for must be another gun of the same size: ${gun.upgradeTo}`);
     for (const [item, n] of Object.entries(gun.cost)) {

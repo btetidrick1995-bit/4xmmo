@@ -1,4 +1,5 @@
 import type { Ship } from '../../../sim/components/hull.ts';
+import { muzzleOn } from '../../../sim/components/guns.ts';
 import { def } from '../../../sim/kinds.ts';
 import { TAU } from '../../../sim/math.ts';
 import { capstan, cornered, curved, fillHull, glow, gun, hatch, inset, ladder, planks, seeded, step, wheel, widthAt } from './kit.ts';
@@ -134,7 +135,10 @@ export const reaver: ShipDrawing = {
       glow(c, x, 0, '255, 150, 60', 1.0);
     }
 
-    // A gun in each bastion, its muzzle where her row says it is.
-    for (const m of def(ship, 'guns').mounts) gun(c, m.x, m.y, m.y > 0 ? 1 : -1);
+    // A gun in each bastion, its muzzle as far out from its mount as the gun there is long.
+    def(ship, 'guns').mounts.forEach((m, i) => {
+      const at = muzzleOn(m, ship.guns.mounts[i]);
+      gun(c, at.x, at.y, m.y > 0 ? 1 : -1);
+    });
   },
 };

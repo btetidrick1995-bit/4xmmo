@@ -31,7 +31,7 @@ import { between, decode, encode } from '../src/net/wire.ts';
 import { BUILD_REACH, WORK_TIME, cancelJob, checkPlacement, demolishBlock, jobProgress, markDemolish, markUpgrade, placeGhost as place, upgradeBlock } from '../src/sim/components/building.ts';
 import { fireCannonball } from '../src/sim/components/cannonball.ts';
 import { GUNS } from '../src/sim/kinds/guns.ts';
-import { canFire, fit, fitBlock, gunReach, restoreGuns, orderFire, sideLoaded } from '../src/sim/components/guns.ts';
+import { canFire, fit, fitBlock, gunReach, muzzleOn, restoreGuns, orderFire, sideLoaded } from '../src/sim/components/guns.ts';
 import { collideShip, hullMetBetween, hullShape, pointInHull, separateShips, SINK_TIME } from '../src/sim/components/hull.ts';
 import type { Ship } from '../src/sim/components/hull.ts';
 import { drive, speed } from '../src/sim/components/motion.ts';
@@ -275,7 +275,10 @@ function gunnery(dist: number, side: 0 | 1) {
   check('a point in a bastion, outside her beam, is in her hull', pointInHull(reaver, beam / 2 + 0.8, 0, 0) && !pointInHull(reaver, beam / 2 + 0.8, 2.25, 0), `${beam / 2 + 0.8} m off her middle line: at a bastion, and between two`);
   check('a run across her ram, ahead of her bow, meets it', !!hullMetBetween(reaver, -20, -17, 20, -17, 0) && !hullMetBetween(reaver, -20, -21, 20, -21, 0), '');
   check('her guns swing wider than a broadside gun', mounts.every((m) => m.arc > KINDS.brig.guns.mounts[0].arc), `${mounts[0].arc} against ${KINDS.brig.guns.mounts[0].arc}`);
-  check('every muzzle is at the outside of its bastion', mounts.every((m) => pointInHull(reaver, m.y, -m.x, 0.2) && !pointInHull(reaver, m.y * 1.15, -m.x, 0)), '');
+  // A mount is where its gun turns; the muzzle is out from it by the length of the gun.
+  const muzzles = mounts.map((m, i) => muzzleOn(m, reaver.guns.mounts[i]));
+  check('every muzzle is at the outside of its bastion', muzzles.every((at) => pointInHull(reaver, at.y, -at.x, 0.2) && !pointInHull(reaver, at.y * 1.15, -at.x, 0)), '');
+  check('every mount is as far in from its muzzle as its gun is long, and inside her hull', mounts.every((m, i) => Math.abs(Math.hypot(muzzles[i].x - m.x, muzzles[i].y - m.y) - GUNS[m.standard].length) < 1e-9 && pointInHull(reaver, m.y, -m.x, 0)), mounts.map((m) => m.y.toFixed(2)).join(' '));
 }
 
 const stbd = gunnery(100, 1);

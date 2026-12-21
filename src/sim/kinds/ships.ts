@@ -1,9 +1,9 @@
 import type { KindDef } from '../kinds.ts';
-import { broadside } from './guns.ts';
+import { broadside, GUNS } from './guns.ts';
 
 // What sails. Add a ship by adding a row.
 
-/** Where the Reaver's gun bastions stand: how far forward of midships, how far out from her middle line the bastion is, and how far out the muzzle of its gun. */
+/** Where the Reaver's gun bastions stand: how far forward of midships, how far out from her middle line the bastion is, and how far out the muzzle of the cannon she carries there as standard. */
 const REAVER_BASTIONS = [
   [9, 3.5, 4.5],
   [4.5, 3.7, 4.8],
@@ -92,9 +92,10 @@ export const SHIPS = {
     },
     health: { max: 120 },
     guns: {
+      // Each gun turns about a place as far in from its muzzle as a cannon is long.
       mounts: REAVER_BASTIONS.flatMap(([x, , muzzle]) => [
-        { x, y: -muzzle, face: -Math.PI / 2, arc: 0.9, takes: 2 as const, standard: 'cannon' as const },
-        { x, y: muzzle, face: Math.PI / 2, arc: 0.9, takes: 2 as const, standard: 'cannon' as const },
+        { x, y: -(muzzle - GUNS.cannon.length), face: -Math.PI / 2, arc: 0.9, takes: 2 as const, standard: 'cannon' as const },
+        { x, y: muzzle - GUNS.cannon.length, face: Math.PI / 2, arc: 0.9, takes: 2 as const, standard: 'cannon' as const },
       ]),
     },
     storage: { capacity: 2000 },
