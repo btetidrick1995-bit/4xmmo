@@ -5,11 +5,12 @@ import { inspect } from './sim/inspect.ts';
 import type { Ref } from './sim/inspect.ts';
 import { clamp } from './sim/math.ts';
 import { nearContainer } from './sim/components/storage.ts';
+import { def } from './sim/kinds.ts';
 import type { KindId } from './sim/kinds.ts';
 import type { Hand, HoldKey, State } from './state.ts';
 import { MAX_TOASTS, TOAST_MS, textToast, toastFor } from './toasts.ts';
 import type { Toast } from './toasts.ts';
-import { dueHolds, handsFree, hasGrenade, mode } from './view.ts';
+import { dueHolds, handsFree, hasGrenade, mode, refitting } from './view.ts';
 import { isAtHelm } from './sim/components/place.ts';
 
 // Every change to the client's state is one of these. Each takes a state and returns the
@@ -31,7 +32,8 @@ export function takeWorld(s: State, world: World, you: number): State {
 /**
  * What is open has to still be there: walk away from a container, or lose it, and it closes,
  * and something that no longer exists deselects itself. What is in hand is put
- * away when it can no longer be held.
+ * away when it can no longer be held. The refit screen shuts when the player leaves the helm
+ * or the ship begins to sink.
  */
 export function closeStale(s: State): State {
   const at = nearContainer(s.world, s.me);
@@ -43,6 +45,7 @@ export function closeStale(s: State): State {
     selected: s.selected && inspect(s.world, s.selected, s.me) ? s.selected : null,
     hand,
     menu: s.menu && hand === 'hammer',
+    refit: refitting(s) ? s.refit : null,
   };
 }
 
@@ -90,6 +93,23 @@ export function closeContainer(s: State): State {
 /** Open the detail view on something, or put it away. */
 export function select(s: State, ref: Ref | null): State {
   return { ...s, selected: ref };
+}
+
+/**
+ * Open the refit screen, or put it away. It only opens for a player steering a ship that is not
+ * sinking, and it opens on her first mount, so that there is always a list of guns to look at.
+ */
+export function showRefit(s: State, open: boolean): State {
+  const ship = open ? refitting(s) : null;
+  if (!ship) return { ...s, refit: null };
+  return { ...s, refit: { mount: def(ship, 'guns').mounts.length ? 0 : null } };
+}
+
+/** Choose the mount whose guns the refit screen lists. Nothing happens if the screen is shut or she has no such mount. */
+export function chooseMount(s: State, i: number): State {
+  const ship = refitting(s);
+  if (!s.refit || !ship || !def(ship, 'guns').mounts[i]) return s;
+  return { ...s, refit: { mount: i } };
 }
 
 // --- Keys and buttons -----------------------------------------------------------

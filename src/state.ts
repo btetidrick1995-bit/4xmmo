@@ -50,6 +50,8 @@ export interface State {
   readonly container: Container | null;
   /** The thing whose detail view is open. */
   readonly selected: Ref | null;
+  /** The refit screen is open, and `mount` is the mount whose guns it lists, counted as the ship's kind lists them. Null while it is shut. */
+  readonly refit: Readonly<{ mount: number | null }> | null;
 
   /** What is in hand. */
   readonly hand: Hand;
@@ -89,6 +91,7 @@ export function defaults(world: World, you: number, viewport: Viewport, now: num
     marks: false,
     container: null,
     selected: null,
+    refit: null,
     holds: new Map(),
     hand: 'weapon',
     piece: 'chest',

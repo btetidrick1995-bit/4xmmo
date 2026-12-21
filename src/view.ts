@@ -76,6 +76,14 @@ export function orderable(s: State): Ship | null {
   return ship;
 }
 
+/**
+ * The ship the refit screen is for: the one the player is steering, unless she is sinking. None
+ * if they are not at a helm, and then the screen cannot be open.
+ */
+export function refitting(s: State): Ship | null {
+  return isAtHelm(s.me.person) && s.me.ship.hull.sinking === 0 ? s.me.ship : null;
+}
+
 /** Are the player's hands their own? Not at the wheel, and not swimming. */
 export function handsFree(s: State): boolean {
   const c = s.me.person;

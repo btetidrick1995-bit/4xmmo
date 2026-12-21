@@ -33,7 +33,7 @@ const VIEW = { width: 1280, height: 800, dpr: 1 };
  * it was given would throw. The world is left alone: the checks set it up as they go.
  */
 function frozen(s: State): State {
-  for (const v of [s.viewport, s.toasts, s.cam, s.zoom, s.mouse, s.pinned]) if (v) Object.freeze(v);
+  for (const v of [s.viewport, s.toasts, s.cam, s.zoom, s.mouse, s.pinned, s.refit]) if (v) Object.freeze(v);
   return Object.freeze(s);
 }
 
@@ -259,6 +259,47 @@ const frame = (s: State, now: number, keyPresses: Press[] = [], events: GameEven
   const round = play(wall, Array.from({ length: 12 }, () => [key('KeyR'), { on: 'keyup' as const, code: 'KeyR' }]).flat()).state;
   const unarmed = play(ashore(), [key('KeyR')]).state;
   check('R turns the piece in the hammer a step at a time, and a click sets it out facing that way', straight?.kind === 'wall' && straight.rot === 0 && straight.x === there.x && Math.abs((turned?.rot ?? 0) - Math.PI / 6) < 1e-9 && Math.abs(round.pieceRot) < 1e-9 && unarmed.pieceRot === 0, `unturned: rot ${straight?.rot}; after two presses: ${((turned?.rot ?? 0) * 180 / Math.PI).toFixed(0)} degrees; after twelve: ${(round.pieceRot * 180 / Math.PI).toFixed(0)}; without the hammer R does nothing: ${unarmed.pieceRot === 0}`);
+}
+
+// --- The refit screen ----------------------------------------------------------------------
+{
+  const cutter = (): State => client(soloGame(1, SEA, 'cutter'));
+  const s = cutter();
+  const up: Press = { on: 'keyup', code: 'KeyR' };
+  const opened = play(s, [key('KeyR')]);
+  const again = play(opened.state, [up, key('KeyR')]);
+  const escaped = play(opened.state, [key('Escape')]);
+  const beach = play(ashore(), [key('KeyR')]);
+  check('R at the helm opens the refit screen on her first mount, R or Escape shuts it, and R does nothing ashore', opened.state.refit?.mount === 0 && played(opened)[0] === 'open' && again.state.refit === null && escaped.state.refit === null && beach.state.refit === null && beach.outputs.length === 0, `R: ${JSON.stringify(opened.state.refit)}; R again: ${JSON.stringify(again.state.refit)}; Escape: ${JSON.stringify(escaped.state.refit)}; R ashore: ${JSON.stringify(beach.state.refit)}, ${beach.outputs.length} outputs`);
+
+  // The buttons as the screen lays them out: its backing over the whole view, a row for a mount, and a gun.
+  const ship = s.me.ship;
+  const screen: Button[] = [
+    { x: 0, y: 0, w: VIEW.width, h: VIEW.height, press: { do: 'nothing' } },
+    { x: 30, y: 100, w: 200, h: 20, press: { do: 'choose-mount', mount: 3 } },
+    { x: 300, y: 100, w: 200, h: 40, press: { do: 'fit', ship: ship.id, mount: 3, gun: 'bronze-light-cannon' } },
+  ];
+  const chose = play(opened.state, [{ on: 'mouse', x: 40, y: 110 }, click()], screen);
+  const none = play(opened.state, [{ on: 'mouse', x: 40, y: 110 }, click()], [{ ...screen[1], press: { do: 'choose-mount', mount: 99 } }]);
+  const bought = play(chose.state, [{ on: 'mouse', x: 310, y: 110 }, click()], screen);
+  const fitted = sent(bought)[0] as Extract<Command, { c: 'fit' }> | undefined;
+  check('a click on a mount chooses it, and a click on a gun asks for it to be fitted there', chose.state.refit?.mount === 3 && sent(chose).length === 0 && none.state.refit?.mount === 0 && sent(bought).length === 1 && fitted?.c === 'fit' && fitted.ship === ship.id && fitted.mount === 3 && fitted.gun === 'bronze-light-cannon' && bought.state.refit?.mount === 3, `mount row: ${JSON.stringify(chose.state.refit)}; a mount she has not: ${JSON.stringify(none.state.refit)}; gun: sent ${JSON.stringify(fitted)}, still open on ${bought.state.refit?.mount}`);
+
+  // A click beside the panel, on the ship herself, which would fire her guns or, with Shift, select her.
+  const beside = at(opened.state, ship.pos.x, ship.pos.y);
+  const stray = play(beside, [{ on: 'mouse', x: 900, y: 600 }, click(), click(0, true)], screen);
+  const bare = play(beside, [{ on: 'mouse', x: 900, y: 600 }, click(), click(0, true)]);
+  const clear = (st: Step): boolean => sent(st).length === 0 && st.state.selected === null && !st.state.attacking && st.state.refit !== null;
+  const sailed = play(opened.state, [key('KeyW')]);
+  check('with the screen open a click elsewhere neither fires nor selects, and she can still be sailed', clear(stray) && clear(bare) && sent(sailed)[0]?.c === 'sail' && sailed.state.refit !== null, `click and shift-click beside the panel: ${sent(stray).length} sent, selected ${JSON.stringify(stray.state.selected)}; with no buttons drawn: ${sent(bare).length} sent, selected ${JSON.stringify(bare.state.selected)}; W: sent ${sent(sailed)[0]?.c}`);
+
+  const both = play(frozen({ ...opened.state, selected: { kind: 'ship', id: ship.id } }), [key('Escape')]);
+  const left = closeStale(frozen({ ...ashore(), refit: { mount: 0 } }));
+  const sinking = cutter();
+  const open = play(sinking, [key('KeyR')]).state;
+  sinking.me.ship.hull.sinking = 1;
+  const refused = play(sinking, [key('KeyR')]);
+  check('Escape shuts the refit screen before the detail view, and it shuts itself off the helm or on a sinking ship', both.state.refit === null && both.state.selected !== null && left.refit === null && closeStale(s).refit === null && closeStale(opened.state).refit?.mount === 0 && closeStale(open).refit === null && refused.state.refit === null && played(refused)[0] === 'error', `Escape with both open: refit ${JSON.stringify(both.state.refit)}, details ${both.state.selected ? 'open' : 'shut'}; off the helm: ${JSON.stringify(left.refit)}; at the helm: ${JSON.stringify(closeStale(opened.state).refit)}; sinking: ${JSON.stringify(closeStale(open).refit)}, R heard "${played(refused)[0]}"`);
 }
 
 // --- An admin puts themselves somewhere ---------------------------------------------------

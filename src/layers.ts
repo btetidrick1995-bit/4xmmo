@@ -1,4 +1,4 @@
-import { attack, closeContainer, openContainer, select, showMenu, startHold, takeInHand, turnPiece } from './actions.ts';
+import { attack, closeContainer, openContainer, select, showMenu, showRefit, startHold, takeInHand, turnPiece } from './actions.ts';
 import { step } from './outputs.ts';
 import type { Output, Step } from './outputs.ts';
 import { action as keyAction } from './sim/game.ts';
@@ -25,6 +25,15 @@ export function offer(s: State, take: (layer: Layer) => Step | null | undefined)
   }
   return step(s);
 }
+
+// With the refit screen open, R or Escape puts it away, and the mouse works the screen: a click
+// that lands on none of its buttons (see handle.ts) does nothing. Every other key goes on to the
+// layers beneath, so she can still be steered and her sails set while it is open.
+const refitLayer: Layer = {
+  active: (s) => s.refit !== null,
+  key: (s, code) => (code === 'Escape' || code === 'KeyR' ? step(showRefit(s, false), { play: 'click' }) : null),
+  click: (s) => step(s),
+};
 
 const containerLayer: Layer = {
   active: (s) => s.container !== null,
@@ -73,8 +82,15 @@ const grenadeLayer: Layer = {
 
 // At the helm, a click fires the guns at the point under the mouse: every gun of the ship's
 // that is loaded and can bear on it. With Shift held it selects, as it does anywhere else.
+// R opens the refit screen, where her guns are changed.
 const helmLayer: Layer = {
   active: (s) => isAtHelm(s.me.person),
+  key(s, code) {
+    if (code !== 'KeyR') return null;
+    const opened = showRefit(s, true);
+    // A ship that is sinking cannot be refitted, and the sound says so.
+    return step(opened, { play: opened.refit ? 'open' : 'error' });
+  },
   click(s, shift) {
     if (shift) return null;
     const { x, y } = pointerWorld(s);
@@ -127,4 +143,4 @@ const worldLayer: Layer = {
   },
 };
 
-const LAYERS = [containerLayer, detailLayer, hammerLayer, grenadeLayer, helmLayer, worldLayer];
+const LAYERS = [refitLayer, containerLayer, detailLayer, hammerLayer, grenadeLayer, helmLayer, worldLayer];

@@ -1,4 +1,4 @@
-import { fixZoom, openContainer, pickPiece, pinPointer, select, showMarks, showMenu, takeInHand } from './actions.ts';
+import { fixZoom, openContainer, pickPiece, pinPointer, select, showMarks, showMenu, showRefit, takeInHand } from './actions.ts';
 import { BUILDABLE } from './sim/components/building.ts';
 import type { KindId } from './sim/kinds.ts';
 import { soundCheck } from './audio/sound.ts';
@@ -47,6 +47,8 @@ export function debugJoin(s: State, params: URLSearchParams): State {
   }
   // &menu=1 opens the hammer's list of pieces.
   if (params.has('menu')) s = showMenu(s, true);
+  // &refit=1 opens the refit screen, if the player starts at the helm of a ship. It opens as R opens it, on her first mount.
+  if (params.has('refit')) s = showRefit(s, true);
   // &grenade=1 starts with a grenade in hand.
   if (params.has('grenade')) s = takeInHand(s, 'grenade');
   if (params.has('cursor') && (params.has('build') || params.has('grenade'))) {

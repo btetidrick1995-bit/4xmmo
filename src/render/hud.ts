@@ -30,6 +30,7 @@ import { speed } from '../sim/components/motion.ts';
 import { SAIL_NOTCHES } from '../sim/components/sails.ts';
 import type { Camera } from './frame.ts';
 import { isAboard, isAtHelm, isSwimming } from '../sim/components/place.ts';
+import { drawRefit } from './refit.ts';
 
 const KNOTS = 1.944;
 const PANEL = 'rgba(8, 24, 36, 0.55)';
@@ -116,7 +117,8 @@ export function drawHud(ctx: CanvasRenderingContext2D, state: State): Button[] {
   if (box && !container && !(action && action !== 'leave-helm')) drawPrompt(ctx, w / 2, h - 72, 'F', `Open ${kindDef(box.kind).name.toLowerCase()}`);
   // The panels say where their buttons are as they draw them.
   const buttons: Button[] = [];
-  if (detail) drawDetail(ctx, 16, 60, detail, container === null, buttons);
+  // The refit screen stands where the detail view does, so the detail view waits until it is shut.
+  if (detail && !state.refit) drawDetail(ctx, 16, 60, detail, container === null, buttons);
   if (container) drawTransfer(ctx, w, h, world, me, container, buttons);
 
   drawJobs(ctx, w / 2, 30, world);
@@ -142,6 +144,8 @@ export function drawHud(ctx: CanvasRenderingContext2D, state: State): Button[] {
   ctx.fill();
   ctx.fillStyle = TEXT;
   ctx.fillText(gold, 134, 32);
+  // The refit screen goes over everything else, and its buttons over every other button.
+  if (state.refit) buttons.push(...drawRefit(ctx, state));
   return buttons;
 }
 
