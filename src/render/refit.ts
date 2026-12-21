@@ -99,8 +99,8 @@ export function drawRefit(ctx: CanvasRenderingContext2D, s: State): Button[] {
   const { mounts } = def(ship, 'guns');
   const list = rows(mounts);
   const chosen = s.refit.mount !== null && mounts[s.refit.mount] ? s.refit.mount : null;
-  // Only the guns there is room for on the chosen mount are listed: the smallest first, and of a size the cheapest first.
-  const guns = chosen === null ? [] : (Object.keys(GUNS) as GunId[]).filter((id) => GUNS[id].size <= mounts[chosen].takes).sort((a, b) => GUNS[a].size - GUNS[b].size || GUNS[a].price - GUNS[b].price);
+  // Only the guns of the sort the chosen mount takes, and that there is room for on it, are listed: the smallest first, and of a size the cheapest first.
+  const guns = chosen === null ? [] : (Object.keys(GUNS) as GunId[]).filter((id) => (GUNS[id] as GunDef).type === mounts[chosen].type && GUNS[id].size <= mounts[chosen].takes).sort((a, b) => GUNS[a].size - GUNS[b].size || GUNS[a].price - GUNS[b].price);
 
   // The kinds of ship she can be changed for, and how much of the panel's height they take at its foot: none if there are none.
   const kinds = (def(ship, 'hull').upgradeTo ?? []) as KindId[];

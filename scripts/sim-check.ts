@@ -31,7 +31,9 @@ import { between, decode, encode } from '../src/net/wire.ts';
 import { BUILD_REACH, WORK_TIME, cancelJob, checkPlacement, demolishBlock, jobProgress, markDemolish, markUpgrade, placeGhost as place, upgradeBlock } from '../src/sim/components/building.ts';
 import { fireCannonball } from '../src/sim/components/cannonball.ts';
 import { GUNS } from '../src/sim/kinds/guns.ts';
-import { canFire, fit, fitBlock, gunReach, muzzleOn, restoreGuns, orderFire, sideLoaded } from '../src/sim/components/guns.ts';
+import type { GunDef } from '../src/sim/kinds/guns.ts';
+import { canFire, fit, fitBlock, gunReach, muzzle, muzzleOn, restoreGuns, orderFire, sideLoaded } from '../src/sim/components/guns.ts';
+import type { Mount } from '../src/sim/components/guns.ts';
 import { becomeBlock, collideShip, hullMetBetween, hullShape, pointInHull, separateShips, SINK_TIME } from '../src/sim/components/hull.ts';
 import type { Ship } from '../src/sim/components/hull.ts';
 import { drive, speed } from '../src/sim/components/motion.ts';
@@ -822,6 +824,84 @@ check('out of range falls short', far.hulk.health.hp === def(far.hulk, 'health')
   for (let i = 0; i < 3 / STEP; i++) tick(inland.g, { turn: 0 }, STEP);
   const ashore = downs(inland.g).filter((e) => e.surface === 'land' && spot && Math.hypot(e.x - spot.x, e.y - spot.y) < 12);
   check('shot aimed inland flies over the beach and comes down on the land', !!spot && ashore.length > 0, spot ? `aimed ${Math.hypot(spot.x - inland.ship.pos.x, spot.y - inland.ship.pos.y).toFixed(0)} m off, ${(-distanceToNearestShoreline(spot.x, spot.y)).toFixed(0)} m inland; ${ashore.length} came down there, ${downs(inland.g).filter((e) => e.surface === 'structure').length} met something first` : `no land her guns bear on: ${toShore.toFixed(0)} m off the shore`);
+}
+
+// A mount takes one sort of gun. No ship has a mount for a torpedo tube yet, so a galleon's first mount is made one while this is checked, and put back after.
+{
+  const g = soloGame(1, 'home', 'galleon');
+  const ship = g.player;
+  const me = g.local;
+  earn(me, 1000);
+  const mount = def(ship, 'guns').mounts[0] as Mount;
+  const gunsOf = () => ship.guns.mounts.map((gun) => gun.gun).join(' ');
+  mount.type = 'tube';
+  try {
+    const gold = me.gold;
+    const asBuilt = gunsOf();
+    const why = fitBlock(ship, 0, 'light-cannon', me);
+    const next = fitBlock(ship, 1, 'light-cannon', me);
+    applyCommand(g, me, { c: 'fit', ship: ship.id, mount: 0, gun: 'light-cannon' });
+    check('a gun does not go on a mount of another sort, and nothing is paid for asking', why === 'Wrong sort of mount' && next === '' && gunsOf() === asBuilt && me.gold === gold, `a light cannon on a tube mount with room for it: ${why}; on the mount beside it: ${next || 'fits'}; gold ${gold} → ${me.gold}`);
+    restoreGuns(ship.guns, def(ship, 'guns'), ['light-cannon', 'light-cannon']);
+    const [first, second] = ship.guns.mounts;
+    check('a save that names a gun of the wrong sort for a mount leaves the mount as it was', first.gun === 'heavy-cannon' && second.gun === 'light-cannon', `the tube mount: ${first.gun}; the mount beside it: ${second.gun}`);
+    const wrong = checkKinds();
+    check('a mount that carries as standard a gun of another sort is found when the kinds are checked', wrong.length === 1 && wrong[0] === 'galleon: a mount carries as standard a gun that is not the sort it takes: heavy-cannon', wrong.join('; ') || 'nothing wrong');
+  } finally {
+    mount.type = 'gun';
+  }
+  check('with the mount put back, every kind is well formed again', checkKinds().length === 0, checkKinds().join('; ') || 'nothing wrong');
+}
+
+// A gun with more than one barrel fires them together. No gun has more than one yet, so the heavy cannon is given three while this is checked, and put back after.
+{
+  const g = soloGame(1, SPAWN);
+  const ship = shipAt(g, SPAWN.x, SPAWN.y, 'galleon', 0);
+  g.ships = [ship];
+  g.player = ship;
+  ship.sails.notch = 0;
+  // One gun only, on her first mount to starboard, aimed straight out from it so that it does not swing.
+  const mounts = def(ship, 'guns').mounts;
+  const i = mounts.findIndex((m) => m.face > 0);
+  restoreGuns(ship.guns, def(ship, 'guns'), mounts.map((_, n) => (n === i ? 'heavy-cannon' : null)));
+  const gun = ship.guns.mounts[i];
+  const from = muzzle(ship, mounts[i], gun);
+  const out = ship.heading + mounts[i].face;
+  const balls = () => [...each(g, 'pos', 'cannonball')];
+  const fires = () => g.events.filter((e) => e.type === 'fire').length;
+  const row = GUNS['heavy-cannon'] as GunDef;
+  row.barrels = 3;
+  try {
+    const sound = checkKinds().length === 0;
+    row.barrels = 2.5;
+    const half = checkKinds();
+    row.barrels = 3;
+    check('a gun may have any whole number of barrels, 1 or more', sound && half.length === 1 && half[0].startsWith('gun heavy-cannon: its barrels'), half.join('; ') || 'nothing wrong with two and a half');
+    orderFire(ship, from.x + Math.cos(out) * 150, from.y + Math.sin(out) * 150);
+    tick(g, { turn: 0 }, STEP);
+    // How far each ball is to the side of the muzzle, across the way the gun points, and how far out from it.
+    const aside = balls().map((b) => -(b.pos.x - from.x) * Math.sin(out) + (b.pos.y - from.y) * Math.cos(out)).sort((a, b) => a - b);
+    const along = balls().map((b) => (b.pos.x - from.x) * Math.cos(out) + (b.pos.y - from.y) * Math.sin(out));
+    const abreast = aside.length === 3 && [-0.6, 0, 0.6].every((want, n) => Math.abs(aside[n] - want) < 0.15) && along.every((d) => d >= 0 && d < 3);
+    const heard = fires();
+    const loading = gun.reload;
+    for (let n = 0; n < 2 / STEP; n++) tick(g, { turn: 0 }, STEP);
+    check('a gun with three barrels fires three shots in one go, side by side, and is one gun to see and hear', abreast && heard === 1, `${aside.length} balls, ${aside.map((d) => d.toFixed(2)).join(', ')} m to the side of the muzzle; ${heard} gun reported`);
+    check('and then it loads once, for all three', Math.abs(loading - 9) < 0.05 && fires() === 1 && Math.abs(gun.reload - 7) < 0.1 && !canFire(ship, from.x + Math.cos(out) * 150, from.y + Math.sin(out) * 150), `${loading.toFixed(2)} s to load when it had fired, ${gun.reload.toFixed(2)} s two seconds on; ${fires()} gun reported in all`);
+  } finally {
+    delete row.barrels;
+  }
+  // The same gun with its one barrel again: one ball, from the muzzle itself.
+  const single = soloGame(1, SPAWN);
+  const plain = shipAt(single, SPAWN.x, SPAWN.y, 'galleon', 0);
+  single.ships = [plain];
+  single.player = plain;
+  plain.sails.notch = 0;
+  restoreGuns(plain.guns, def(plain, 'guns'), mounts.map((_, n) => (n === i ? 'heavy-cannon' : null)));
+  orderFire(plain, from.x + Math.cos(out) * 150, from.y + Math.sin(out) * 150);
+  tick(single, { turn: 0 }, STEP);
+  const one = [...each(single, 'pos', 'cannonball')].map((b) => -(b.pos.x - from.x) * Math.sin(out) + (b.pos.y - from.y) * Math.cos(out));
+  check('a gun with one barrel fires one shot from its muzzle, as before', one.length === 1 && Math.abs(one[0]) < 0.15, `${one.length} ball, ${one.map((d) => d.toFixed(2)).join(', ')} m to the side of the muzzle`);
 }
 
 // Let the AI patrol for 10 minutes: every class should keep moving and stay in touch.

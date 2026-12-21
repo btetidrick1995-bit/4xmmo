@@ -6,7 +6,7 @@ import type { CreatureDef } from './components/creature.ts';
 import type { DriftDef } from './components/drift.ts';
 import { LAYERS } from './components/footprint.ts';
 import type { FootprintDef } from './components/footprint.ts';
-import type { GunsDef } from './components/guns.ts';
+import type { GunsDef, MountType } from './components/guns.ts';
 import type { HullDef } from './components/hull.ts';
 import type { HealthDef } from './components/health.ts';
 import type { LootDef } from './components/loot.ts';
@@ -98,6 +98,9 @@ export function* eachOf<K extends Component>(world: World, family: Family, ...ha
   for (const e of each(world, ...has)) if ((KINDS[e.kind] as KindDef).family === family) yield e;
 }
 
+/** Every sort of mount and of gun there is, for `checkKinds` to hold a row against. */
+const MOUNT_TYPES: readonly MountType[] = ['gun', 'tube'];
+
 /**
  * What is wrong with the kinds as written, one line each; nothing if all is well. The server
  * will not start with a kind that fails, so a mistake is found then and not when one first appears.
@@ -159,8 +162,10 @@ export function checkKinds(): string[] {
         // A mount that names no standard gun is empty on a new ship, and there is nothing of it to check.
         if (m.standard !== undefined) {
           if (!(m.standard in GUNS)) say(`a mount names a gun that does not exist: ${m.standard}`);
+          else if ((GUNS[m.standard] as GunDef).type !== m.type) say(`a mount carries as standard a gun that is not the sort it takes: ${m.standard}`);
           else if (GUNS[m.standard].size > m.takes) say(`a mount has no room for the gun it carries as standard: ${m.standard}`);
         }
+        if (!MOUNT_TYPES.includes(m.type)) say(`every mount takes a gun or a tube: ${m.type}`);
         if (![1, 2, 3].includes(m.takes)) say('every mount takes a gun of size 1, 2 or 3');
         if (![m.x, m.y, m.face].every(Number.isFinite) || !(m.arc > 0 && m.arc <= Math.PI)) say('every mount needs a place, a way it faces, and an arc of more than 0 and at most half a turn');
       }
@@ -191,12 +196,14 @@ export function checkKinds(): string[] {
       if (!(Number.isInteger(bundle) && bundle >= 1)) say('stack.bundle must be a whole number, 1 or more');
     }
   }
-  for (const [id, gun] of Object.entries(GUNS)) {
+  for (const [id, gun] of Object.entries(GUNS) as [string, GunDef][]) {
     if (!gun.name) wrong.push(`gun ${id}: it needs a name`);
+    if (!MOUNT_TYPES.includes(gun.type)) wrong.push(`gun ${id}: it must be a gun or a tube: ${gun.type}`);
+    if (gun.barrels !== undefined && !(Number.isInteger(gun.barrels) && gun.barrels >= 1)) wrong.push(`gun ${id}: its barrels must be a whole number, 1 or more: ${gun.barrels}`);
     if (![1, 2, 3].includes(gun.size)) wrong.push(`gun ${id}: its size must be 1, 2 or 3`);
     if (!(Number.isFinite(gun.length) && gun.length > 0)) wrong.push(`gun ${id}: its length must be a number above 0`);
-    const better = 'upgradeTo' in gun ? (GUNS as Record<string, GunDef>)[gun.upgradeTo] : undefined;
-    if ('upgradeTo' in gun && (!better || better.size !== gun.size || gun.upgradeTo === id)) wrong.push(`gun ${id}: what it is changed for must be another gun of the same size: ${gun.upgradeTo}`);
+    const better = gun.upgradeTo !== undefined ? (GUNS as Record<string, GunDef>)[gun.upgradeTo] : undefined;
+    if (gun.upgradeTo !== undefined && (!better || better.size !== gun.size || gun.upgradeTo === id)) wrong.push(`gun ${id}: what it is changed for must be another gun of the same size: ${gun.upgradeTo}`);
     if (!(Number.isFinite(gun.price) && gun.price >= 0)) wrong.push(`gun ${id}: its price must be a number, 0 or more: ${gun.price}`);
     if (!(gun.reload > 0 && gun.speed > 0 && gun.range > 0 && gun.power > 0 && gun.spread >= 0)) wrong.push(`gun ${id}: reload, speed, range and power must be more than 0, and spread 0 or more`);
     if (!(KINDS as Record<string, KindDef>)[gun.shot]?.cannonball) wrong.push(`gun ${id}: it fires a kind that is not a cannonball: ${gun.shot}`);

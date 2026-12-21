@@ -106,8 +106,8 @@ export const SHIPS = {
     guns: {
       // Each gun turns about a place as far in from its muzzle as a cannon is long.
       mounts: REAVER_BASTIONS.flatMap(([x, , muzzle]) => [
-        { x, y: -(muzzle - GUNS.cannon.length), face: -Math.PI / 2, arc: 0.9, takes: 2 as const, standard: 'cannon' as const },
-        { x, y: muzzle - GUNS.cannon.length, face: Math.PI / 2, arc: 0.9, takes: 2 as const, standard: 'cannon' as const },
+        { x, y: -(muzzle - GUNS.cannon.length), face: -Math.PI / 2, arc: 0.9, type: 'gun' as const, takes: 2 as const, standard: 'cannon' as const },
+        { x, y: muzzle - GUNS.cannon.length, face: Math.PI / 2, arc: 0.9, type: 'gun' as const, takes: 2 as const, standard: 'cannon' as const },
       ]),
     },
     storage: { capacity: 2000 },

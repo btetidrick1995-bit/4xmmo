@@ -15,6 +15,9 @@ import type { Ship } from './hull.ts';
 // throws, what it fires) is its row in `kinds/guns.ts`. A ship is ordered to fire at a point:
 // every gun that can bear on it and is loaded goes off, one after another from the bow.
 
+/** The sorts of mount there are, and so the sorts of gun: a `gun` throws shot, and a `tube` launches a torpedo. A gun goes only on a mount of its own sort. */
+export type MountType = 'gun' | 'tube';
+
 /** A place on a ship where a gun may stand, and which she carries there as standard. */
 export interface Mount {
   /** The place the gun turns about, in metres forward of midships and to starboard of her middle line. The muzzle is out from here by the length of the gun: see `muzzleOn`. */
@@ -24,6 +27,8 @@ export interface Mount {
   face: number;
   /** How far it can swing either side of that, in radians. */
   arc: number;
+  /** Which sort of gun goes here. One of another sort does not, whatever its size. */
+  type: MountType;
   /** The biggest gun there is room for here. A smaller one goes here too. */
   takes: GunSize;
   /** The gun she carries here as standard, or left out for a mount that is empty when she is new. Which gun stands here now is the ship's own: see `Gun`. */
@@ -84,14 +89,16 @@ export function loaded(d: GunsDef): Guns {
  * Put back the guns a ship had when she was saved: `saved` is the id of the gun on each mount, in
  * the order of her kind's mounts, with null for a mount that was empty. A mount is left as her
  * kind has it where the save says nothing of it, names a gun that no longer exists, or names
- * one there is no longer room for.
+ * one that is not the sort the mount takes or that there is no longer room for.
  */
 export function restoreGuns(guns: Guns, d: GunsDef, saved: unknown): void {
   if (!Array.isArray(saved)) return;
   d.mounts.forEach((m, i) => {
     const id: unknown = saved[i];
     if (id === null) guns.mounts[i].gun = null;
-    if (typeof id === 'string' && Object.hasOwn(GUNS, id) && GUNS[id as GunId].size <= m.takes) guns.mounts[i].gun = id as GunId;
+    if (typeof id !== 'string' || !Object.hasOwn(GUNS, id)) return;
+    const gun: GunDef = GUNS[id as GunId];
+    if (gun.type === m.type && gun.size <= m.takes) guns.mounts[i].gun = id as GunId;
   });
 }
 
@@ -110,7 +117,10 @@ export function fitBlock(ship: Ship, i: number, gun: GunId, by: Player): string 
   const m = def(ship, 'guns').mounts[i];
   if (!m) return 'She has no such mount';
   if (ship.guns.mounts[i].gun === gun) return 'That gun is there already';
-  if (GUNS[gun].size > m.takes) return 'Too big for this mount';
+  // Asked of the row as a `GunDef`, since every gun there is today is of the one sort and the compiler would take the question as settled.
+  const row: GunDef = GUNS[gun];
+  if (row.type !== m.type) return 'Wrong sort of mount';
+  if (row.size > m.takes) return 'Too big for this mount';
   if (by.gold < GUNS[gun].price) return 'Not enough gold';
   return '';
 }
@@ -222,12 +232,20 @@ export function stepGuns(game: Game, dt: number): void {
   }
 }
 
+/** How far apart the barrels of a gun with more than one are, in metres from the middle of one to the middle of the next. */
+const BARREL_GAP = 0.6;
+
 /**
  * A gun goes off toward the aim of the ship: `gun` is the row of the one on the mount. Shot leaves from its muzzle, at the speed of the
  * gun whatever way the ship is going, and flies as far as the aim is, or as far as the gun
  * throws if that is less. Which way it fires is worked out from the muzzle, so that the shot
  * goes through the aim: the muzzle does not yet move as the gun swings. Once it does, this is
  * to be worked out from the mount, as `bears` is.
+ *
+ * A gun with more than one barrel fires them all at once: the shots leave side by side, across
+ * the way the gun points and evenly either side of the muzzle, and each strays, flies as fast
+ * and flies as far on its own. The one event says the gun has fired, however many barrels it
+ * has, so that it is seen and heard as one gun: it is at the muzzle, the way the first shot went.
  */
 function fireGun(game: Game, ship: Ship, m: Mount, g: Gun, gun: GunDef): void {
   const at = muzzle(ship, m, g);
@@ -236,9 +254,17 @@ function fireGun(game: Game, ship: Ship, m: Mount, g: Gun, gun: GunDef): void {
   // The ship may have turned since the order was given: the gun swings only as far as it can.
   const face = ship.heading + m.face;
   const swing = clamp(wrapAngle(Math.atan2(dy, dx) - face), -m.arc, m.arc);
-  const dir = face + swing + (game.rng() * 2 - 1) * gun.spread;
-  const speed = gun.speed * (1 + (game.rng() - 0.5) * 0.04);
-  const flight = (Math.min(Math.max(Math.hypot(dx, dy), 1), gun.range) / speed) * (1 + (game.rng() - 0.5) * 0.04);
-  fireCannonball(game, ship, at.x, at.y, Math.cos(dir) * speed, Math.sin(dir) * speed, flight, gun.shot as KindId, gun.power);
-  game.events.push({ type: 'fire', x: at.x, y: at.y, dir });
+  const points = face + swing;
+  const barrels = gun.barrels ?? 1;
+  let first = points;
+  for (let b = 0; b < barrels; b++) {
+    // How far to the side of the muzzle this barrel is: nothing for a gun with one.
+    const aside = (b - (barrels - 1) / 2) * BARREL_GAP;
+    const dir = points + (game.rng() * 2 - 1) * gun.spread;
+    const speed = gun.speed * (1 + (game.rng() - 0.5) * 0.04);
+    const flight = (Math.min(Math.max(Math.hypot(dx, dy), 1), gun.range) / speed) * (1 + (game.rng() - 0.5) * 0.04);
+    fireCannonball(game, ship, at.x - Math.sin(points) * aside, at.y + Math.cos(points) * aside, Math.cos(dir) * speed, Math.sin(dir) * speed, flight, gun.shot as KindId, gun.power);
+    if (b === 0) first = dir;
+  }
+  game.events.push({ type: 'fire', x: at.x, y: at.y, dir: first });
 }
