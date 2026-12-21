@@ -1,4 +1,5 @@
 import type { Ship } from '../../../sim/components/hull.ts';
+import type { GunSize } from '../../../sim/kinds/guns.ts';
 import { TAU } from '../../../sim/math.ts';
 
 // The kit: the parts a ship's own drawing is put together from. Outlines from a few points,
@@ -8,9 +9,10 @@ import { TAU } from '../../../sim/math.ts';
 type Ctx = CanvasRenderingContext2D;
 
 /**
- * A ship's own drawing: what she looks like from above, apart from what moves. Her sails, her
- * rudder and her pennant are drawn over it by `drawShip`, the same for every ship. Where her
- * guns and her masts stand is read from her row, so that the drawing cannot disagree with it.
+ * A ship's own drawing: what she looks like from above, apart from what moves and what can be
+ * changed. Her guns, her sails, her rudder and her pennant are drawn over it by `drawShip`, the
+ * same for every ship. Where her guns and her masts stand is read from her row, so that the
+ * drawing cannot disagree with it.
  */
 export interface ShipDrawing {
   /** Her outline, for the shadow she throws on the water. */
@@ -157,24 +159,35 @@ export function ladder(c: Ctx, x: number, y: number, low: 1 | -1): void {
   c.stroke();
 }
 
-/** A gun on its carriage, pointing straight out from her side with its muzzle at (x, y). `side` is -1 to port, 1 to starboard. */
-export function gun(c: Ctx, x: number, y: number, side: 1 | -1, size = 1): void {
+/** The colours of a gun's barrel and of the bands round it, by the metal it is cast in. */
+const GUN_METAL = {
+  iron: { barrel: '#1b1c20', band: '#2f3138' },
+  bronze: { barrel: '#96692a', band: '#d9ac55' },
+};
+
+/**
+ * A gun on its carriage, drawn about the place it turns: it points along +x, with its muzzle
+ * at (length, 0). The caller moves to the mount and turns to the way the gun points first.
+ * It is drawn as long as `length` says, so the muzzle is where the rules have it, and as broad
+ * as its `size`: the medium gun, two metres long, is the one the numbers below are written for.
+ */
+export function gun(c: Ctx, length: number, size: GunSize, metal: keyof typeof GUN_METAL): void {
+  const { barrel, band } = GUN_METAL[metal];
   c.save();
-  c.translate(x, y);
-  c.scale(size, side * size);
-  // Drawn pointing toward +y, with the muzzle at the origin.
-  c.translate(0, -0.4);
+  // From here x is metres back from the muzzle, for a gun two metres long, and y is across it.
+  c.translate(length, 0);
+  c.scale(length / 2, (size + 1) / 3);
   c.fillStyle = 'rgba(20, 10, 4, 0.25)';
-  c.fillRect(-0.5, -1.55, 1.1, 1.35);
+  c.fillRect(-1.95, -0.6, 1.35, 1.1);
   c.fillStyle = '#7a2e22';
-  c.fillRect(-0.48, -1.6, 0.96, 1.25);
+  c.fillRect(-2, -0.48, 1.25, 0.96);
   c.fillStyle = '#3c1711';
-  for (const [wx, wy] of [[-0.58, -1.45], [0.44, -1.45], [-0.58, -0.85], [0.44, -0.85]]) c.fillRect(wx, wy, 0.14, 0.34);
-  c.fillStyle = '#1b1c20';
-  c.fillRect(-0.2, -1.75, 0.4, 2.15);
-  c.fillStyle = '#2f3138';
-  c.fillRect(-0.24, 0.22, 0.48, 0.16);
-  c.fillRect(-0.24, -1.2, 0.48, 0.12);
+  for (const [wx, wy] of [[-1.85, -0.58], [-1.85, 0.44], [-1.25, -0.58], [-1.25, 0.44]]) c.fillRect(wx, wy, 0.34, 0.14);
+  c.fillStyle = barrel;
+  c.fillRect(-2.15, -0.2, 2.15, 0.4);
+  c.fillStyle = band;
+  c.fillRect(-0.18, -0.24, 0.16, 0.48);
+  c.fillRect(-1.6, -0.24, 0.12, 0.48);
   c.restore();
 }
 

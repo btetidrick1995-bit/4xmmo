@@ -1,12 +1,14 @@
 import { helmPosition } from '../../sim/components/place.ts';
 import { bears, muzzle, muzzleOn } from '../../sim/components/guns.ts';
 import { GUNS } from '../../sim/kinds/guns.ts';
+import type { GunId } from '../../sim/kinds/guns.ts';
 import { hullShape, SINK_TIME } from '../../sim/components/hull.ts';
 import { TAU } from '../../sim/math.ts';
 import type { Ship } from '../../sim/components/hull.ts';
 import type { Frame } from '../frame.ts';
 import { def } from '../../sim/kinds.ts';
 import type { KindId } from '../../sim/kinds.ts';
+import { gun } from './ships/kit.ts';
 import type { ShipDrawing } from './ships/kit.ts';
 import { reaver } from './ships/reaver.ts';
 
@@ -42,6 +44,16 @@ function hullPath(ctx: CanvasRenderingContext2D, L: number, B: number): void {
  * plain hull of her length and beam. A new drawing is a file in ./ships and a line here.
  */
 const DRAWINGS: Partial<Record<KindId, ShipDrawing>> = { reaver };
+
+/** What each gun is cast in, which is the colour its barrel is drawn. */
+const METAL: Record<GunId, 'iron' | 'bronze'> = {
+  'light-cannon': 'iron',
+  cannon: 'iron',
+  'heavy-cannon': 'iron',
+  'bronze-light-cannon': 'bronze',
+  'bronze-cannon': 'bronze',
+  'bronze-heavy-cannon': 'bronze',
+};
 
 /** From this many pixels to the metre, the small things on a deck are drawn: planks, gratings, studs. */
 const FINE = 5;
@@ -132,6 +144,16 @@ export function drawShip(f: Frame, ship: Ship, whose: keyof typeof PALETTES): vo
     }
     ctx.stroke();
   }
+
+  // Her guns, over her deck and under her sails: on each mount the gun that stands there now, pointing the way the mount faces.
+  def(ship, 'guns').mounts.forEach((m, i) => {
+    const fitted = ship.guns.mounts[i].gun;
+    ctx.save();
+    ctx.translate(m.x, m.y);
+    ctx.rotate(m.face);
+    gun(ctx, GUNS[fitted].length, GUNS[fitted].size, METAL[fitted]);
+    ctx.restore();
+  });
 
   // Masts, yards and sails.
   for (let i = 0; i < masts.length; i++) {
