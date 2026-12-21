@@ -21,6 +21,12 @@ export const PROJECTILES = {
     family: 'cannonball',
     cannonball: { damage: 12 },
   },
+  /** What a deck gun fires. It flies and is drawn as a cannonball is. */
+  shell: {
+    name: 'Shell',
+    family: 'cannonball',
+    cannonball: { damage: 9 },
+  },
   /** What a torpedo tube launches. It runs through the water, where the others fly. */
   torpedo: {
     name: 'Torpedo',

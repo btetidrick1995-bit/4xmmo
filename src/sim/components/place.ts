@@ -93,9 +93,10 @@ export function createPerson(game: Game, owner: number, ship: Ship): Person {
   return c;
 }
 
-/** Where the wheel is, in the ship's frame. */
+/** Where the wheel is, in the ship's frame: where her kind says, or well aft where it says nothing. */
 export function helmPosition(ship: Ship): { x: number; y: number } {
-  return { x: -def(ship, 'hull').length * 0.3, y: 0 };
+  const { length, wheel } = def(ship, 'hull');
+  return { x: wheel ?? -length * 0.3, y: 0 };
 }
 
 /** Half-length and half-width of the deck area a person can stand on. */

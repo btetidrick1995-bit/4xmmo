@@ -231,6 +231,96 @@ export function gunport(c: Ctx, size: GunSize): void {
   c.restore();
 }
 
+/** The colours of what a steel ship's guns are made of: the plate of a gunhouse or a mounting, its edges and its shade, and a barrel. */
+const STEEL = { plate: '#8d969c', light: '#aeb6bb', edge: '#262b30', barrel: '#33383d' };
+
+/** How far apart the barrels of a turret with more than one are drawn, in metres from the middle of one to the middle of the next. It is what the rules part their shots by. */
+const BARREL_GAP = 0.6;
+
+/**
+ * A gun turret: a gunhouse with slanted cheeks that turns about the mount, and its barrels
+ * reaching out of the front of it side by side. Drawn as `gun` is, about the place it turns,
+ * pointing along +x, with its muzzles at (length, ...). The gunhouse is as big as the `size` of
+ * the gun, and broad enough for all its barrels.
+ */
+export function turret(c: Ctx, length: number, size: GunSize, barrels: number): void {
+  const k = (size + 1) / 3;
+  // Half the breadth of the gunhouse, and how far its back and its front are from the pivot.
+  const half = Math.max(1.45 * k, (barrels * BARREL_GAP) / 2 + 0.75);
+  const back = -1.7 * k;
+  const front = 1.35 * k;
+  const house = new Path2D();
+  house.moveTo(back, -half * 0.8);
+  for (const [x, y] of [[back + 0.5, -half], [front - 0.75, -half], [front, -half * 0.55], [front, half * 0.55], [front - 0.75, half], [back + 0.5, half], [back, half * 0.8]]) house.lineTo(x, y);
+  house.closePath();
+  // The ring it turns on, a little of which shows round it.
+  c.fillStyle = 'rgba(10, 14, 18, 0.35)';
+  c.beginPath();
+  c.arc(0, 0, half + 0.25, 0, TAU);
+  c.fill();
+  // The barrels, under the roof of the gunhouse.
+  for (let b = 0; b < barrels; b++) {
+    const y = (b - (barrels - 1) / 2) * BARREL_GAP;
+    c.fillStyle = STEEL.barrel;
+    c.fillRect(front - 0.3, y - 0.19, length - front + 0.3, 0.38);
+    // The thicker part of the barrel where it leaves the gunhouse.
+    c.fillRect(front - 0.3, y - 0.26, 0.8, 0.52);
+    c.fillStyle = '#0c0e10';
+    c.fillRect(length - 0.14, y - 0.19, 0.14, 0.38);
+  }
+  c.fillStyle = STEEL.plate;
+  c.fill(house);
+  c.strokeStyle = STEEL.edge;
+  c.lineWidth = 0.14;
+  c.stroke(house);
+  // The roof, lighter, and the sighting hood on it.
+  c.fillStyle = STEEL.light;
+  c.fillRect(back + 0.5, -half * 0.62, front - back - 1.2, half * 1.24);
+  c.fillStyle = STEEL.edge;
+  c.fillRect(back + 0.8, -0.25, 0.5, 0.5);
+}
+
+/**
+ * A torpedo tube mounting: a pair of long tubes side by side on a turntable. Drawn as `gun` is,
+ * about the place it turns, pointing along +x, with the mouths of the tubes at (length, ...).
+ * Nothing of it is behind the pivot, so that two can stand back to back across a narrow deck.
+ */
+export function tube(c: Ctx, length: number, size: GunSize): void {
+  const k = (size + 1) / 3;
+  // The turntable under the tubes.
+  c.fillStyle = 'rgba(10, 14, 18, 0.35)';
+  c.beginPath();
+  c.arc(1.1 * k, 0, 1.2 * k, 0, TAU);
+  c.fill();
+  c.fillStyle = STEEL.plate;
+  c.beginPath();
+  c.arc(1.1 * k, 0, 1.0 * k, 0, TAU);
+  c.fill();
+  for (const s of [-1, 1]) {
+    const y = s * 0.4 * k;
+    const w = 0.62 * k;
+    c.fillStyle = '#5b646b';
+    c.beginPath();
+    c.roundRect(0, y - w / 2, length, w, w / 2);
+    c.fill();
+    c.strokeStyle = STEEL.edge;
+    c.lineWidth = 0.07;
+    c.stroke();
+    // A light line along the top of the tube, the bands round it, and its dark mouth.
+    c.fillStyle = STEEL.light;
+    c.fillRect(0.3, y - w * 0.14, length - 0.7, w * 0.22);
+    c.fillStyle = STEEL.edge;
+    for (const x of [length * 0.3, length * 0.62]) c.fillRect(x, y - w / 2, 0.1, w);
+    c.fillStyle = '#0c0e10';
+    c.beginPath();
+    c.arc(length - w * 0.3, y, w * 0.3, 0, TAU);
+    c.fill();
+  }
+  // The seat of the man who trains it, between the tubes at their inboard end.
+  c.fillStyle = STEEL.edge;
+  c.fillRect(0.1, -0.09 * k, 0.5, 0.18 * k);
+}
+
 /** A hatch with a grating over it, across her middle line from `aft` to `fore`. */
 export function hatch(c: Ctx, fore: number, aft: number, width: number, fine: boolean): void {
   c.fillStyle = 'rgba(20, 10, 4, 0.25)';

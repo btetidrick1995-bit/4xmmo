@@ -7,6 +7,7 @@ import { creatures, spawnCreature } from '../src/sim/components/creature.ts';
 import type { CreatureEntity } from '../src/sim/components/creature.ts';
 import { remove } from '../src/sim/entities.ts';
 import { createWorld } from '../src/sim/game.ts';
+import { wrapAngle } from '../src/sim/math.ts';
 import { CHUNK } from '../src/sim/chunks.ts';
 import { looseBullet } from '../src/sim/components/bullet.ts';
 import { lob } from '../src/sim/components/burst.ts';
@@ -33,7 +34,7 @@ import { fireCannonball } from '../src/sim/components/cannonball.ts';
 import { fireTorpedo } from '../src/sim/components/torpedo.ts';
 import { GUNS } from '../src/sim/kinds/guns.ts';
 import type { GunDef } from '../src/sim/kinds/guns.ts';
-import { batteryLoaded, batteryOf, canFire, fit, fitBlock, gunReach, hasBattery, muzzle, muzzleOn, restoreGuns, orderFire, shotSpeed, sideOf } from '../src/sim/components/guns.ts';
+import { batteryLoaded, batteryOf, bears, canFire, fit, fitBlock, gunReach, hasBattery, muzzle, muzzleOn, restoreGuns, orderFire, shotSpeed, sideOf } from '../src/sim/components/guns.ts';
 import type { Mount } from '../src/sim/components/guns.ts';
 import { becomeBlock, collideShip, hullMetBetween, hullShape, pointInHull, separateShips, SINK_TIME } from '../src/sim/components/hull.ts';
 import type { Ship } from '../src/sim/components/hull.ts';
@@ -563,7 +564,7 @@ check('out of range falls short', far.hulk.health.hp === def(far.hulk, 'health')
     check('a ship is not changed for a kind hers is not changed for, with too little gold, while she is sinking, or if she is another\'s, and none of it costs anything', whys.join('|') === '|Not enough gold|She cannot be changed for that|She cannot be changed for that|Not your ship' && short === 'Not enough gold' && sinking === 'She is sinking' && ship.kind === 'brig' && stranger.kind === 'brig' && me.gold === 1000, `with 1000 gold: reaver ${whys[0] || 'allowed'}, galleon ${whys[1]}, sloop ${whys[2]}, another's ${whys[4]}; with 999: ${short}; going down: ${sinking}; ${me.gold} gold, still a ${ship.kind}`);
     // What each kind may be changed for, and that each of those has a price.
     const lines = (Object.keys(KINDS) as KindId[]).filter((id) => kindDef(id).hull).map((id) => `${id} → ${(kindDef(id).hull!.upgradeTo ?? []).map((to) => `${to} ${kindDef(to as KindId).hull!.price}`).join(', ') || 'nothing'}`);
-    check('every kind of ship names the kinds it may be changed for, each with a price', lines.join('; ') === 'sloop → brig 600; cutter → sloop 300, brig 600; brig → reaver 1000, galleon 1500; galleon → nothing; reaver → nothing' && checkKinds().length === 0, lines.join('; '));
+    check('every kind of ship names the kinds it may be changed for, each with a price', lines.join('; ') === 'sloop → brig 600; cutter → sloop 300, brig 600; brig → reaver 1000, galleon 1500; galleon → destroyer 3000; reaver → destroyer 3000; destroyer → nothing' && checkKinds().length === 0, lines.join('; '));
   }
   {
     // Sails and rudder are parts. A new ship has her kind's standard ones, which change nothing.
@@ -1128,6 +1129,167 @@ check('out of range falls short', far.hulk.health.hp === def(far.hulk, 'health')
     mounts.forEach((m, n) => Object.assign(m, asBuilt[n]));
   }
   check('with the galleon put back again, every kind is well formed and she has no centre and no tubes', checkKinds().length === 0 && !hasBattery(plain, 'centre') && !hasBattery(plain, 'tubes'), checkKinds().join('; ') || 'nothing wrong');
+}
+
+// The destroyer: the first ship with no masts, with a gun turret on her middle line forward and aft and a torpedo tube on each side.
+{
+  const row = KINDS.destroyer;
+  const mounts: Mount[] = row.guns.mounts;
+  const turrets = mounts.flatMap((m, n) => (m.type === 'turret' ? [n] : []));
+  const tubes = mounts.flatMap((m, n) => (m.type === 'tube' ? [n] : []));
+  const [fore, aft] = turrets;
+  /** A destroyer with the player at her helm in open water, heading east and stopped, with nothing else afloat. */
+  const steel = () => {
+    const g = soloGame(1, SPAWN, 'destroyer');
+    g.ships = [g.player];
+    g.maxEnemies = 0;
+    g.player.sails.notch = 0;
+    g.player.heading = 0;
+    return { g, ship: g.player };
+  };
+  /** A point `far` metres from her middle, `round` radians clockwise from her bow. */
+  const off = (ship: Ship, round: number, far = 150) => ({ x: ship.pos.x + Math.cos(ship.heading + round) * far, y: ship.pos.y + Math.sin(ship.heading + round) * far });
+  /** Which of her mounts have been ordered to fire and have not yet, by the sort of each, in the order of her kind's mounts. */
+  const ordered = (ship: Ship) => ship.guns.mounts.flatMap((gun, n) => (gun.fireIn >= 0 ? [mounts[n].type] : [])).join(' ');
+
+  const a = steel();
+  const carried = a.ship.guns.mounts.map((gun) => gun.gun).join(' ');
+  check('the kinds are well formed with a destroyer among them, and she has no masts', checkKinds().length === 0 && row.sails.masts.length === 0, checkKinds().join('; ') || 'nothing wrong');
+  check('a destroyer starts with a deck gun forward and aft and a torpedo tube on each side', turrets.length === 2 && tubes.length === 2 && turrets.every((n) => a.ship.guns.mounts[n].gun === 'deck-gun') && tubes.every((n) => a.ship.guns.mounts[n].gun === 'torpedo-tube') && mounts[fore].x > mounts[aft].x, `her mounts carry: ${carried}`);
+
+  // Fired with the guns: an order that names no sort fires her turrets, and one to her tubes fires only those. A point on her starboard beam is in reach of both turrets and of the starboard tube.
+  const beam = off(a.ship, Math.PI / 2, 80);
+  const guns = orderFire(a.ship, beam.x, beam.y);
+  const gunsOrdered = ordered(a.ship);
+  const b = steel();
+  const tube = orderFire(b.ship, beam.x, beam.y, 'tube');
+  const tubeOrdered = ordered(b.ship);
+  const c = steel();
+  applyCommand(c.g, c.g.local, { c: 'fire', x: beam.x, y: beam.y });
+  check('an order to fire that names no sort fires her turrets and not her tubes, an order to her tubes the reverse, and the fire command fires her turrets', guns && gunsOrdered === 'turret turret' && tube && tubeOrdered === 'tube' && ordered(c.ship) === 'turret turret', `no sort: ${gunsOrdered || 'none'}; to her tubes: ${tubeOrdered || 'none'}; the fire command: ${ordered(c.ship) || 'none'}`);
+  check('her reach and the speed of her shot are those of her deck guns, and she can fire where a turret bears', gunReach(c.ship) === GUNS['deck-gun'].range && shotSpeed(c.ship) === GUNS['deck-gun'].speed && gunReach(c.ship, 'tube') === GUNS['torpedo-tube'].range && canFire(steel().ship, beam.x, beam.y), `guns reach ${gunReach(c.ship)} m at ${shotSpeed(c.ship)} m/s; tubes reach ${gunReach(c.ship, 'tube')} m`);
+
+  // Where each turret bears: the forward one ahead and well round on either bow, the after one astern and well round on either quarter, and both on either beam.
+  const d = steel().ship;
+  const bearsAt = (n: number, round: number) => { const at = off(d, round); return bears(d, mounts[n], at.x, at.y); };
+  // A bow and a quarter are taken as 0.6 of a radian, about 34 degrees, off her bow and off her stern.
+  const rounds = { ahead: 0, 'starboard bow': 0.6, 'starboard beam': Math.PI / 2, 'starboard quarter': Math.PI - 0.6, astern: Math.PI, 'port quarter': -(Math.PI - 0.6), 'port beam': -Math.PI / 2, 'port bow': -0.6 };
+  const where = (n: number) => Object.entries(rounds).flatMap(([name, round]) => (bearsAt(n, round) ? [name] : [])).join(', ');
+  check('the forward turret bears ahead, on either bow and on either beam, and not astern or on a quarter', where(fore) === 'ahead, starboard bow, starboard beam, port beam, port bow', where(fore));
+  check('the after turret bears astern, on either quarter and on either beam, and not ahead or on a bow', where(aft) === 'starboard beam, starboard quarter, astern, port quarter, port beam', where(aft));
+
+  // Her batteries: her turrets are of the centre and her tubes are the tubes, and she has no mount of either broadside.
+  const has = (['port', 'starboard', 'centre', 'tubes'] as const).filter((id) => hasBattery(d, id)).join(' ');
+  check('a destroyer has guns on her middle line and tubes, and no broadside', has === 'centre tubes' && turrets.every((n) => batteryOf(mounts[n]) === 'centre' && sideOf(mounts[n]) === null) && tubes.map((n) => sideOf(mounts[n])).join() === '0,1', `her batteries: ${has}; her tubes are on sides ${tubes.map((n) => sideOf(mounts[n])).join()}`);
+
+  // A twin gun on the forward turret fires two shells at a point ahead, where the after turret does not bear.
+  const e = steel();
+  e.g.local.gold = 5000;
+  const wrongOnTurret = fitBlock(e.ship, fore, 'cannon', e.g.local);
+  const tubeOnTurret = fitBlock(e.ship, fore, 'torpedo-tube', e.g.local);
+  const gunOnTube = fitBlock(e.ship, tubes[0], 'deck-gun', e.g.local);
+  applyCommand(e.g, e.g.local, { c: 'fit', ship: e.ship.id, mount: fore, gun: 'twin-deck-gun' });
+  const paid = 5000 - e.g.local.gold;
+  for (let n = 0; n < (GUNS['twin-deck-gun'].reload + 0.1) / STEP; n++) tick(e.g, { turn: 0 }, STEP);
+  const ahead = off(e.ship, 0, 200);
+  orderFire(e.ship, ahead.x, ahead.y);
+  tick(e.g, { turn: 0 }, STEP);
+  const shells = [...each(e.g, 'cannonball')].filter((s) => s.kind === 'shell').length;
+  const fires = e.g.events.filter((ev) => ev.type === 'fire').length;
+  check('a twin gun bought for a turret mount fires two shells at once, as one gun', e.ship.guns.mounts[fore].gun === 'twin-deck-gun' && paid === GUNS['twin-deck-gun'].price && shells === 2 && fires === 1, `fitted: ${e.ship.guns.mounts[fore].gun}, for ${paid} gold; shells in the air after one tick: ${shells}; guns heard to fire: ${fires}`);
+
+  // Each sort of gun goes only on its own sort of mount.
+  const g = soloGame(1, SPAWN, 'galleon');
+  g.local.gold = 5000;
+  const turretOnGalleon = fitBlock(g.player, 0, 'deck-gun', g.local);
+  applyCommand(g, g.local, { c: 'fit', ship: g.player.id, mount: 0, gun: 'deck-gun' });
+  check('a cannon is refused on a turret mount, and a deck gun on a galleon\'s mount or a tube\'s, as the wrong sort', wrongOnTurret === 'Wrong sort of mount' && tubeOnTurret === 'Wrong sort of mount' && gunOnTube === 'Wrong sort of mount' && turretOnGalleon === 'Wrong sort of mount' && g.player.guns.mounts[0].gun === 'heavy-cannon' && g.local.gold === 5000, `a cannon on her turret: ${wrongOnTurret}; a tube on her turret: ${tubeOnTurret}; a deck gun on her tube mount: ${gunOnTube}; a deck gun on a galleon: ${turretOnGalleon}`);
+
+  // A galleon and a reaver are each changed for a destroyer for 3000 gold, and she then steams, turns and fires both sorts of gun without anything going wrong.
+  for (const from of ['galleon', 'reaver'] as const) {
+    const w = soloGame(1, SPAWN, from);
+    w.ships = [w.player];
+    w.maxEnemies = 0;
+    w.local.gold = 3500;
+    const ship = w.player;
+    const short = (() => { w.local.gold = 2999; const why = becomeBlock(ship, 'destroyer', w.local); w.local.gold = 3500; return why; })();
+    applyCommand(w, w.local, { c: 'upgrade-ship', ship: ship.id, to: 'destroyer' });
+    orderSail(ship.sails, 4);
+    let wrong = '';
+    let fired = 0;
+    let launched = 0;
+    let fastest = 0;
+    let turned = 0;
+    const before = w.events.length;
+    try {
+      for (let n = 0; n < 30 / STEP; n++) {
+        const at = off(ship, Math.PI / 2, 120);
+        if (n % 120 === 0) applyCommand(w, w.local, { c: 'fire', x: at.x, y: at.y });
+        if (n % 600 === 60) applyCommand(w, w.local, { c: 'fire', x: at.x, y: at.y, type: 'tube' });
+        const heading = ship.heading;
+        tick(w, { turn: n * STEP > 15 ? 1 : 0 }, STEP);
+        turned += Math.abs(wrapAngle(ship.heading - heading));
+        launched = Math.max(launched, [...each(w, 'torpedo')].length);
+        fastest = Math.max(fastest, speed(ship.motion));
+      }
+    } catch (err) {
+      wrong = String(err);
+    }
+    fired = w.events.slice(before).filter((ev) => ev.type === 'fire').length;
+    check(`a ${from} is changed for a destroyer for 3000 gold, and she then steams, turns and fires her turrets and her tubes`, short === 'Not enough gold' && ship.kind === 'destroyer' && w.local.gold === 500 && wrong === '' && fastest > topSpeed(ship, 1) * 0.9 && turned > 0.5 && fired >= 10 && launched > 0 && isAtHelm(w.person) && Math.abs(helmPosition(ship).x - row.hull.wheel) < 1e-9, `with 2999 gold: ${short}; now a ${ship.kind} with ${w.local.gold} gold left; ${wrong || 'nothing thrown'}; fastest ${fastest.toFixed(1)} of ${topSpeed(ship, 1).toFixed(1)} m/s; turned ${turned.toFixed(2)} rad; guns fired ${fired} times; torpedoes in the water at once: ${launched}`);
+  }
+
+  // Someone at her helm is on her bridge, and someone walking her deck from end to end is kept aboard and within her hull.
+  {
+    const w = steel();
+    const { g: world, ship } = w;
+    const person = world.person;
+    orderSail(ship.sails, 4);
+    for (let n = 0; n < 5 / STEP; n++) tick(world, { turn: 0.5 }, STEP);
+    const local = () => { const dx = person.pos.x - ship.pos.x, dy = person.pos.y - ship.pos.y, fx = Math.cos(ship.heading), fy = Math.sin(ship.heading); return { x: dx * fx + dy * fy, y: -dx * fy + dy * fx }; };
+    const atWheel = local();
+    const steering = isAtHelm(person) && pointInHull(ship, person.pos.x, person.pos.y, 0);
+    interact(world, world.local);
+    let outside = 0;
+    let foremost = -99;
+    let aftmost = 99;
+    // Forward along her for 15 s, then aft for 25 s, then across her for 5 s, with her turning under them the whole time.
+    for (let n = 0; n < 45 / STEP; n++) {
+      const t = n * STEP;
+      const [lx, ly] = t < 15 ? [1, 0] : t < 40 ? [-1, 0] : [0, 1];
+      const fx = Math.cos(ship.heading), fy = Math.sin(ship.heading);
+      tick(world, { turn: 0.5, moveX: lx * fx - ly * fy, moveY: lx * fy + ly * fx }, STEP);
+      if (!isAboard(person) || !pointInHull(ship, person.pos.x, person.pos.y, 0)) outside++;
+      foremost = Math.max(foremost, local().x);
+      aftmost = Math.min(aftmost, local().x);
+    }
+    check('at a destroyer\'s helm you stand on her bridge, and walking her deck from end to end you stay aboard and inside her hull', steering && Math.abs(atWheel.x - row.hull.wheel) < 0.01 && Math.abs(atWheel.y) < 0.01 && outside === 0 && isAboard(person) && foremost > 20 && aftmost < -20, `at the helm ${atWheel.x.toFixed(1)} m forward of midships; walked from ${foremost.toFixed(1)} m forward to ${(-aftmost).toFixed(1)} m aft; ticks outside her hull: ${outside}`);
+  }
+
+  // The attack order: a destroyer with nobody aboard closes with a sloop and sinks her with her turrets, launching nothing.
+  {
+    const home = soloGame();
+    home.maxEnemies = 0; home.ships = [home.player];
+    const escort = addShip(home, home.local, 'destroyer');
+    const out = HOME.spawn.facing;
+    const prey = shipAt(home, HOME.pier.x1 + Math.cos(out) * 420 - Math.sin(out) * 80, HOME.pier.y1 + Math.sin(out) * 420 + Math.cos(out) * 80, 'sloop');
+    orderSail(prey.sails, 0);
+    const began = Math.hypot(prey.pos.x - escort.pos.x, prey.pos.y - escort.pos.y);
+    applyCommand(home, home.local, { c: 'order', unit: escort.id, order: { do: 'attack', target: prey.id } });
+    const took = escort.orders!.length;
+    let nearest = began;
+    let shells = 0;
+    let launched = 0;
+    let t = 0;
+    while (t < 200 && prey.hull.sinking === 0) {
+      tick(home, { turn: 0 }, STEP);
+      t += STEP;
+      nearest = Math.min(nearest, Math.hypot(prey.pos.x - escort.pos.x, prey.pos.y - escort.pos.y));
+      launched += [...each(home, 'torpedo')].length;
+    }
+    shells = home.events.filter((ev) => ev.type === 'fire').length;
+    check('a destroyer ordered to attack closes and sinks the other ship with her turrets, and launches no torpedo', took === 1 && prey.hull.sinking > 0 && nearest < began && nearest < GUNS['deck-gun'].range && shells > 0 && launched === 0, `order taken: ${took}; began ${began.toFixed(0)} m off and came to ${nearest.toFixed(0)} m; guns fired ${shells} times; the sloop sunk: ${prey.hull.sinking > 0} after ${t.toFixed(0)} s; torpedoes seen: ${launched}`);
+  }
 }
 
 // Let the AI patrol for 10 minutes: every class should keep moving and stay in touch.

@@ -58,7 +58,7 @@ export const SHIPS = {
   galleon: {
     name: 'Galleon',
     family: 'ship',
-    hull: { length: 42, beam: 12, price: 1500 },
+    hull: { length: 42, beam: 12, price: 1500, upgradeTo: ['destroyer'] },
     sails: {
       speed: 0.7,
       accel: 0.6,
@@ -82,6 +82,7 @@ export const SHIPS = {
       length: 30,
       beam: 7.4,
       price: 1000,
+      upgradeTo: ['destroyer'],
       // Her body, a bastion on each side for every gun, and her ram. Her horns are for show.
       circles: [
         [11, 0, 2.8],
@@ -111,5 +112,53 @@ export const SHIPS = {
       ]),
     },
     storage: { capacity: 2000 },
+  },
+  /**
+   * A steel ship of the 1900s, and the first with no masts: long, narrow and fast, and slow to turn.
+   * A gun turret stands on her middle line forward and another aft, each swinging well round on
+   * either side, and a torpedo tube looks out of each side amidships. Her engine is her `sails` row
+   * for now: how much sail she has set is how hard she is steaming. Nobody sails one but a player.
+   */
+  destroyer: {
+    name: 'Destroyer',
+    family: 'ship',
+    hull: {
+      length: 56,
+      beam: 7,
+      price: 3000,
+      // She is eight times as long as she is wide, which the oval of a hull left to itself would leave gaps in: these follow her sides, bow first.
+      circles: [
+        [27, 0, 0.8],
+        [25.4, 0, 1.1],
+        [23.3, 0, 1.5],
+        [20.6, 0, 2],
+        [17.3, 0, 2.6],
+        [13.5, 0, 3.1],
+        [9.5, 0, 3.4],
+        [5.5, 0, 3.5],
+        [1.5, 0, 3.5],
+        [-2.5, 0, 3.5],
+        [-6.5, 0, 3.5],
+        [-10.5, 0, 3.5],
+        [-14.5, 0, 3.4],
+        [-18.5, 0, 3.2],
+        [-22.5, 0, 2.8],
+        [-25.8, 0, 2.1],
+      ],
+      // Her wheel is on her bridge, forward of her funnels.
+      wheel: 9,
+    },
+    sails: { speed: 1.5, accel: 1.3, turn: 0.75, masts: [] },
+    health: { max: 180 },
+    guns: {
+      mounts: [
+        { x: 17, y: 0, face: 0, arc: 2.3, type: 'turret', takes: 2, standard: 'deck-gun' },
+        // Each tube turns about a place near her middle line, so that the mouth of a tube three metres long is at her rail. One stands ahead of the other, each with the breadth of her deck to itself.
+        { x: -0.5, y: -0.5, face: -Math.PI / 2, arc: 0.5, type: 'tube', takes: 2, standard: 'torpedo-tube' },
+        { x: -3.5, y: 0.5, face: Math.PI / 2, arc: 0.5, type: 'tube', takes: 2, standard: 'torpedo-tube' },
+        { x: -17, y: 0, face: Math.PI, arc: 2.3, type: 'turret', takes: 2, standard: 'deck-gun' },
+      ],
+    },
+    storage: { capacity: 2500 },
   },
 } satisfies Record<string, KindDef>;

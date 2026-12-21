@@ -101,7 +101,7 @@ export function* eachOf<K extends Component>(world: World, family: Family, ...ha
 }
 
 /** Every sort of mount and of gun there is, for `checkKinds` to hold a row against. */
-const MOUNT_TYPES: readonly MountType[] = ['gun', 'tube'];
+const MOUNT_TYPES: readonly MountType[] = ['gun', 'turret', 'tube'];
 
 /**
  * What is wrong with the kinds as written, one line each; nothing if all is well. The server
@@ -143,6 +143,7 @@ export function checkKinds(): string[] {
       if (!circles.length || circles.length > MAX_HULL_CIRCLES) say(`hull.circles must have from 1 to ${MAX_HULL_CIRCLES} circles`);
       if (!circles.every(([x, y, r]) => Number.isFinite(x) && Number.isFinite(y) && r > 0)) say('every circle of a hull needs a place and a radius of more than 0');
     }
+    if (kind.hull?.wheel !== undefined && !(Math.abs(kind.hull.wheel) < kind.hull.length / 2)) say(`hull.wheel must be within her length: ${kind.hull.wheel}`);
     if (kind.hull?.price !== undefined && !(Number.isFinite(kind.hull.price) && kind.hull.price >= 0)) say(`hull.price must be a number, 0 or more: ${kind.hull.price}`);
     for (const better of kind.hull?.upgradeTo ?? []) {
       const to = (KINDS as Record<string, KindDef>)[better];
@@ -153,7 +154,8 @@ export function checkKinds(): string[] {
       if (!kind.hull) say('sails need a hull');
       const { speed, accel, turn, masts } = kind.sails;
       if (![speed, accel, turn].every((n) => n > 0)) say('sails.speed, sails.accel and sails.turn must be more than 0');
-      if (!masts.length || !masts.every((m) => m.yard > 0)) say('sails need a mast, and every yard a width of more than 0');
+      // A ship with no masts is one that is driven by an engine: her sails row is then how she steams.
+      if (!masts.every((m) => m.yard > 0)) say('every yard needs a width of more than 0');
       const { standard } = kind.sails;
       if (standard && !partDef('cloth', standard.cloth)) say(`sails.standard names a cloth that does not exist: ${standard.cloth}`);
       if (standard && !partDef('rudder', standard.rudder)) say(`sails.standard names a rudder that does not exist: ${standard.rudder}`);
@@ -167,7 +169,7 @@ export function checkKinds(): string[] {
           else if ((GUNS[m.standard] as GunDef).type !== m.type) say(`a mount carries as standard a gun that is not the sort it takes: ${m.standard}`);
           else if (GUNS[m.standard].size > m.takes) say(`a mount has no room for the gun it carries as standard: ${m.standard}`);
         }
-        if (!MOUNT_TYPES.includes(m.type)) say(`every mount takes a gun or a tube: ${m.type}`);
+        if (!MOUNT_TYPES.includes(m.type)) say(`every mount takes a gun, a turret or a tube: ${m.type}`);
         if (![1, 2, 3].includes(m.takes)) say('every mount takes a gun of size 1, 2 or 3');
         if (![m.x, m.y, m.face].every(Number.isFinite) || !(m.arc > 0 && m.arc <= Math.PI)) say('every mount needs a place, a way it faces, and an arc of more than 0 and at most half a turn');
       }
@@ -201,7 +203,7 @@ export function checkKinds(): string[] {
   }
   for (const [id, gun] of Object.entries(GUNS) as [string, GunDef][]) {
     if (!gun.name) wrong.push(`gun ${id}: it needs a name`);
-    if (!MOUNT_TYPES.includes(gun.type)) wrong.push(`gun ${id}: it must be a gun or a tube: ${gun.type}`);
+    if (!MOUNT_TYPES.includes(gun.type)) wrong.push(`gun ${id}: it must be a gun, a turret or a tube: ${gun.type}`);
     if (gun.barrels !== undefined && !(Number.isInteger(gun.barrels) && gun.barrels >= 1)) wrong.push(`gun ${id}: its barrels must be a whole number, 1 or more: ${gun.barrels}`);
     if (![1, 2, 3].includes(gun.size)) wrong.push(`gun ${id}: its size must be 1, 2 or 3`);
     if (!(Number.isFinite(gun.length) && gun.length > 0)) wrong.push(`gun ${id}: its length must be a number above 0`);

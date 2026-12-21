@@ -16,8 +16,8 @@ import type { Ship } from './hull.ts';
 // throws, what it fires) is its row in `kinds/guns.ts`. A ship is ordered to fire at a point:
 // every gun that can bear on it and is loaded goes off, one after another from the bow.
 
-/** The sorts of mount there are, and so the sorts of gun: a `gun` throws shot, and a `tube` launches a torpedo. A gun goes only on a mount of its own sort. */
-export type MountType = 'gun' | 'tube';
+/** The sorts of mount there are, and so the sorts of gun: a `gun` is a cannon on its carriage, a `turret` is a gun in a gunhouse that turns on the deck of a steel ship, and a `tube` launches a torpedo. A gun goes only on a mount of its own sort. */
+export type MountType = 'gun' | 'turret' | 'tube';
 
 /** A place on a ship where a gun may stand, and which she carries there as standard. */
 export interface Mount {
@@ -64,13 +64,23 @@ export type Side = 0 | 1; // 0 = port, 1 = starboard
 /** Seconds from one gun of a side to the next, as they go off. */
 const RIPPLE = 0.09;
 
+// Her guns and her tubes are fired apart, each by its own order, so every question below is asked of one sort of mount at a time: her guns, unless it is told her tubes. A torpedo is far slower than shot and runs far further, and reckoning the two together would spoil the aim of both.
+
+/**
+ * Is a mount of one sort among those that are fired, and asked about, as `asked`? There are two
+ * lots: her tubes, and everything else. A turret is fired with her guns, so asking for her guns
+ * answers for her turrets as well, and asking for her turrets is the same as asking for her guns.
+ * Everything that fires or measures one sort of mount goes by this.
+ */
+export function firedWith(type: MountType, asked: MountType): boolean {
+  return (type === 'tube') === (asked === 'tube');
+}
+
 /** The rows of the guns that stand now on her mounts of one sort, bow to stern as her kind lists them. An empty mount adds nothing. */
 function fitted(ship: Ship, type: MountType): GunDef[] {
   const { mounts } = def(ship, 'guns');
-  return ship.guns.mounts.flatMap((g, i) => (g.gun === null || mounts[i].type !== type ? [] : [GUNS[g.gun]]));
+  return ship.guns.mounts.flatMap((g, i) => (g.gun === null || !firedWith(mounts[i].type, type) ? [] : [GUNS[g.gun]]));
 }
-
-// Her guns and her tubes are fired apart, each by its own order, so every question below is asked of one sort of mount at a time: her guns, unless it is told her tubes. A torpedo is far slower than shot and runs far further, and reckoning the two together would spoil the aim of both.
 
 /** Does she have a gun standing on any mount of this sort? */
 export function hasFitted(ship: Ship, type: MountType): boolean {
@@ -126,7 +136,7 @@ export function fitBlock(ship: Ship, i: number, gun: GunId, by: Player): string 
   const m = def(ship, 'guns').mounts[i];
   if (!m) return 'She has no such mount';
   if (ship.guns.mounts[i].gun === gun) return 'That gun is there already';
-  // Asked of the row as a `GunDef`, since every gun there is today is of the one sort and the compiler would take the question as settled.
+  // Asked of the row as a `GunDef`, so that its sort is compared as any sort of mount there is.
   const row: GunDef = GUNS[gun];
   if (row.type !== m.type) return 'Wrong sort of mount';
   if (row.size > m.takes) return 'Too big for this mount';
@@ -159,7 +169,8 @@ export function sideOf(m: Mount): Side | null {
 /**
  * A group of her mounts that load and are shown together: the guns on her port side, those on
  * her starboard side, those on her middle line that face fore or aft, and her torpedo tubes
- * wherever they stand. Every mount is in exactly one.
+ * wherever they stand. A turret is with the guns: it is of the side it faces, or of the centre.
+ * Every mount is in exactly one.
  */
 export type Battery = 'port' | 'starboard' | 'centre' | 'tubes';
 
@@ -232,7 +243,7 @@ export function gunReady(g: Gun): boolean {
 /** Can any gun of hers that is loaded bear on this point? Asked of her guns, or of her tubes if `type` says so. For showing the player whether a shot would go. */
 export function canFire(ship: Ship, x: number, y: number, type: MountType = 'gun'): boolean {
   const { mounts } = def(ship, 'guns');
-  return ship.hull.sinking === 0 && mounts.some((m, i) => m.type === type && gunReady(ship.guns.mounts[i]) && bears(ship, m, x, y));
+  return ship.hull.sinking === 0 && mounts.some((m, i) => firedWith(m.type, type) && gunReady(ship.guns.mounts[i]) && bears(ship, m, x, y));
 }
 
 /**
@@ -247,7 +258,7 @@ export function canFire(ship: Ship, x: number, y: number, type: MountType = 'gun
 export function orderFire(ship: Ship, x: number, y: number, type: MountType = 'gun'): boolean {
   if (ship.hull.sinking > 0) return false;
   const { mounts } = def(ship, 'guns');
-  const ready = mounts.flatMap((m, i) => (m.type === type && gunReady(ship.guns.mounts[i]) && bears(ship, m, x, y) ? [i] : [])).sort((a, b) => mounts[b].x - mounts[a].x);
+  const ready = mounts.flatMap((m, i) => (firedWith(m.type, type) && gunReady(ship.guns.mounts[i]) && bears(ship, m, x, y) ? [i] : [])).sort((a, b) => mounts[b].x - mounts[a].x);
   if (!ready.length) return false;
   ship.guns.aim.x = x;
   ship.guns.aim.y = y;

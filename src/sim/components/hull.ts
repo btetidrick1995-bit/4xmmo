@@ -32,6 +32,8 @@ export interface HullDef {
    * ram, gives the circles that cover it.
    */
   circles?: [number, number, number][];
+  /** Where her wheel stands on her middle line, in metres forward of midships. Left out, it is three tenths of her length aft of midships, where a sailing ship has it. */
+  wheel?: number;
   /** What a player pays, in gold, to change their ship for one of this kind. Left out for a kind that nothing is changed for. */
   price?: number;
   /** The kinds of ship one of this kind may be changed for, by id. Each must have a price. Left out for a kind that is changed for nothing. */

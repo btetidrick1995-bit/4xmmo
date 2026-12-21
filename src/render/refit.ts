@@ -1,6 +1,6 @@
 import type { Button } from '../buttons.ts';
 import { batteryOf, fitBlock, sideOf } from '../sim/components/guns.ts';
-import type { Battery, Mount } from '../sim/components/guns.ts';
+import type { Battery, Mount, MountType } from '../sim/components/guns.ts';
 import { becomeBlock } from '../sim/components/hull.ts';
 import type { Ship } from '../sim/components/hull.ts';
 import type { Player } from '../sim/game.ts';
@@ -61,6 +61,8 @@ const PARTS_GAP = 12;
 const BATTERY_ORDER: Battery[] = ['port', 'starboard', 'centre', 'tubes'];
 const SIDE_NAMES = ['Port', 'Starboard'];
 const SIZE_NAMES: Record<GunSize, string> = { 1: 'small', 2: 'medium', 3: 'large' };
+/** What a mount is called after its side, by the sort it is: nothing for a plain gun's. */
+const SORT_NAMES: Record<MountType, string> = { gun: '', turret: ' turret', tube: ' tube' };
 
 /** One mount as the screen lists it: its place in her kind's list, and what it is called. */
 interface Row {
@@ -71,7 +73,8 @@ interface Row {
 /**
  * Her mounts in the order they are listed: the guns of the port side from the bow, then those of
  * the starboard side, then any on her middle line, and last her torpedo tubes, port side first.
- * Each is named for its side and its place along it, as "Port 2", and a tube as "Port tube 1".
+ * Each is named for its side and its place along it, as "Port 2", a turret as "Centre turret 1",
+ * and a tube as "Port tube 1".
  */
 function rows(mounts: Mount[]): Row[] {
   // A tube is listed with the tubes, and is named for the side it is on as well.
@@ -82,17 +85,17 @@ function rows(mounts: Mount[]): Row[] {
     .sort((a, b) => group(a.m) - group(b.m) || b.m.x - a.m.x || a.i - b.i)
     .map(({ m, i }, at, all) => {
       const first = all.findIndex((o) => group(o.m) === group(m));
-      return { i, name: `${SIDE_NAMES[side(m)] ?? 'Centre'}${m.type === 'tube' ? ' tube' : ''} ${at - first + 1}` };
+      return { i, name: `${SIDE_NAMES[side(m)] ?? 'Centre'}${SORT_NAMES[m.type]} ${at - first + 1}` };
     });
 }
 
-/** What to say of a gun under its name: how hard it hits, how far it throws and how long it takes to load. Of a torpedo tube it also says how fast the torpedo runs, since that is slow enough to matter. */
+/** What to say of a gun under its name: how hard it hits, with how many shots at once if it has more than one barrel, how far it throws and how long it takes to load. It is kept short, since the reason a gun cannot be bought is written on the same line at the right. */
 function numbers(gun: GunDef): string {
   const shot = kindDef(gun.shot as KindId);
   const damage = shot.cannonball?.damage ?? shot.torpedo?.damage;
-  const hits = damage !== undefined ? `Hits for ${+(damage * gun.power).toFixed(1)} · ` : '';
-  const runs = shot.torpedo ? `${gun.range} m at ${gun.speed} m/s` : `${gun.range} m`;
-  return `${hits}${runs} · ${gun.reload} s to load`;
+  const barrels = gun.barrels ?? 1;
+  const hits = damage !== undefined ? `Hits for ${+(damage * gun.power).toFixed(1)}${barrels > 1 ? ` × ${barrels}` : ''} · ` : '';
+  return `${hits}${gun.range} m · ${gun.reload} s to load`;
 }
 
 /**

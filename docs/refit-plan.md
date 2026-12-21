@@ -32,7 +32,7 @@ gold, in the battle royale build. Each step below is one change, made and checke
 
 ```ts
 // components/guns.ts
-type MountType = 'gun' | 'tube';
+type MountType = 'gun' | 'turret' | 'tube';                                             // a turret is fired with the guns
 interface Mount { x; y; face; arc; type: MountType; takes: GunSize; standard?: GunId }   // x, y is the pivot
 interface Gun   { gun: GunId | null; reload; fireIn; train }                             // train: radians swung from `face`
 // kinds/guns.ts

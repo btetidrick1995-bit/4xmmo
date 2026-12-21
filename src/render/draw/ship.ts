@@ -1,15 +1,16 @@
 import { helmPosition } from '../../sim/components/place.ts';
-import { bears, muzzle, muzzleOn, gunReady } from '../../sim/components/guns.ts';
+import { bears, firedWith, muzzle, muzzleOn, gunReady } from '../../sim/components/guns.ts';
 import { GUNS } from '../../sim/kinds/guns.ts';
-import type { GunId } from '../../sim/kinds/guns.ts';
+import type { GunDef, GunId } from '../../sim/kinds/guns.ts';
 import { hullShape, SINK_TIME } from '../../sim/components/hull.ts';
 import { TAU } from '../../sim/math.ts';
 import type { Ship } from '../../sim/components/hull.ts';
 import type { Frame } from '../frame.ts';
 import { def } from '../../sim/kinds.ts';
 import type { KindId } from '../../sim/kinds.ts';
-import { gun, gunport } from './ships/kit.ts';
+import { gun, gunport, tube, turret } from './ships/kit.ts';
 import type { ShipDrawing } from './ships/kit.ts';
+import { destroyer } from './ships/destroyer.ts';
 import { reaver } from './ships/reaver.ts';
 
 interface Palette {
@@ -43,19 +44,21 @@ function hullPath(ctx: CanvasRenderingContext2D, L: number, B: number): void {
  * The ships that have a drawing of their own, by kind. One that is not here is drawn as a
  * plain hull of her length and beam. A new drawing is a file in ./ships and a line here.
  */
-const DRAWINGS: Partial<Record<KindId, ShipDrawing>> = { reaver };
+const DRAWINGS: Partial<Record<KindId, ShipDrawing>> = { reaver, destroyer };
 
-/** What each gun is cast in, which is the colour its barrel is drawn. */
-const METAL: Record<GunId, 'iron' | 'bronze'> = {
-  'light-cannon': 'iron',
-  cannon: 'iron',
-  'heavy-cannon': 'iron',
-  'bronze-light-cannon': 'bronze',
-  'bronze-cannon': 'bronze',
-  'bronze-heavy-cannon': 'bronze',
-  // A torpedo tube is drawn as an iron cannon until it has a drawing of its own.
-  'torpedo-tube': 'iron',
-};
+/** The cannon that are cast in bronze, which is the colour their barrels are drawn. Every other cannon is of iron. */
+const BRONZE: GunId[] = ['bronze-light-cannon', 'bronze-cannon', 'bronze-heavy-cannon'];
+
+/** A gun as it stands on its mount, by the sort it is: a cannon on its carriage, a turret with its barrels, or a torpedo tube. Drawn about the mount, pointing along +x. */
+function drawGun(ctx: CanvasRenderingContext2D, id: GunId): void {
+  const row: GunDef = GUNS[id];
+  if (row.type === 'turret') turret(ctx, row.length, row.size, row.barrels ?? 1);
+  else if (row.type === 'tube') tube(ctx, row.length, row.size);
+  else gun(ctx, row.length, row.size, BRONZE.includes(id) ? 'bronze' : 'iron');
+}
+
+/** How far forward of her stern the staff stands that a ship with no mast flies her pennant from, in metres. */
+const STAFF = 1.2;
 
 /** From this many pixels to the metre, the small things on a deck are drawn: planks, gratings, studs. */
 const FINE = 5;
@@ -153,7 +156,7 @@ export function drawShip(f: Frame, ship: Ship, whose: keyof typeof PALETTES): vo
     ctx.save();
     ctx.translate(m.x, m.y);
     ctx.rotate(m.face);
-    if (fitted !== null) gun(ctx, GUNS[fitted].length, GUNS[fitted].size, METAL[fitted]);
+    if (fitted !== null) drawGun(ctx, fitted);
     else if (art?.port) art.port(ctx, m);
     else gunport(ctx, m.takes);
     ctx.restore();
@@ -193,11 +196,11 @@ export function drawShip(f: Frame, ship: Ship, whose: keyof typeof PALETTES): vo
     ctx.fill();
   }
 
-  // Pennant on the mainmast streams aft, swinging out a little in a turn.
+  // Pennant on the mainmast streams aft, swinging out a little in a turn. A ship with no mast flies it from a staff at her stern.
   const rel = Math.PI + ship.sails.turning * 0.9;
   ctx.save();
-  const main = masts.reduce((a, b) => (b.yard > a.yard ? b : a));
-  ctx.translate(main.x, 0);
+  const flown = masts.length ? masts.reduce((a, b) => (b.yard > a.yard ? b : a)).x : -L / 2 + STAFF;
+  ctx.translate(flown, 0);
   ctx.rotate(rel);
   ctx.strokeStyle = pal.pennant;
   ctx.lineWidth = 0.55;
@@ -260,7 +263,7 @@ const AIM_NOT = 'rgba(255, 120, 110, 0.7)';
 
 /**
  * Where the player is aiming: a mark at the point, and a line to it from each gun that would fire there.
- * The mark is red where no loaded gun bears. It speaks for her guns only, which a click fires. Her torpedo
+ * The mark is red where no loaded gun bears. It speaks for her guns and her turrets only, which a click fires. Her torpedo
  * tubes are fired by another key and are left out: what they can reach is shown by their fans in `drawFiringArcs`.
  */
 export function drawAim(f: Frame, ship: Ship, x: number, y: number): void {
@@ -269,7 +272,7 @@ export function drawAim(f: Frame, ship: Ship, x: number, y: number): void {
   const { mounts } = def(ship, 'guns');
   const firing = mounts.flatMap((m, i) => {
     const g = ship.guns.mounts[i];
-    return m.type === 'gun' && g.gun !== null && gunReady(g) && bears(ship, m, x, y) ? [{ m, g, reach: GUNS[g.gun].range }] : [];
+    return firedWith(m.type, 'gun') && g.gun !== null && gunReady(g) && bears(ship, m, x, y) ? [{ m, g, reach: GUNS[g.gun].range }] : [];
   });
   ctx.save();
   ctx.lineCap = 'round';

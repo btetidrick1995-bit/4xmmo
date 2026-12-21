@@ -693,9 +693,10 @@ function drawCompass(
 }
 
 /**
- * The batteries the ship's panel has a reload bar for, in the order they stand across it. The two
- * broadsides are always shown. The others are shown only for a ship with mounts for them. `short`
- * is the name used when there are more than two bars and no room for the whole word.
+ * The batteries the ship's panel has a reload bar for, in the order they stand across it. A ship
+ * is shown the ones she has mounts for: a destroyer, whose guns are all on her middle line, has
+ * no bar for either broadside. A ship with no mount at all is shown the two marked `always`.
+ * `short` is the name used when there are more than two bars and no room for the whole word.
  */
 const BATTERIES: { id: Battery; name: string; short: string; always?: true }[] = [
   { id: 'port', name: 'Port', short: 'Port', always: true },
@@ -767,11 +768,12 @@ function drawPanel(ctx: CanvasRenderingContext2D, x: number, y: number, ship: Sh
   ctx.arc(px + rw / 2 + (ship.sails.rudder * rw) / 2, y + 116, 4, 0, TAU);
   ctx.fill();
 
-  // Guns: one reload bar for each battery. Every ship is shown her two broadsides. The guns on her middle line and her torpedo tubes are shown only for a ship that has mounts for them, and the bars are narrower to make room.
+  // Guns: one reload bar for each battery she has mounts for, the bars narrower the more there are. A ship with no mounts is shown her two broadsides, empty.
   ctx.fillStyle = DIM;
   ctx.font = `600 10px ${FONT}`;
   ctx.fillText('GUNS', px, y + 138);
-  const shown = BATTERIES.filter((b) => b.always || hasBattery(ship, b.id));
+  const hers = BATTERIES.filter((b) => hasBattery(ship, b.id));
+  const shown = hers.length ? hers : BATTERIES.filter((b) => b.always);
   const gw = (rw - 8 * (shown.length - 1)) / shown.length;
   for (const [n, { id, name, short }] of shown.entries()) {
     const gx = px + n * (gw + 8);

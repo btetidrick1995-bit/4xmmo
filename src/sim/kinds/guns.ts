@@ -45,8 +45,12 @@ const SPEED = 120;
  * of bronze is the better gun of its size: it fires the same shot as the iron one, makes more
  * of it, throws it further and loads sooner, and it costs twice the gold.
  *
- * A torpedo tube is the one gun here that is not a cannon. It goes only on a mount for a tube,
- * and what it launches is slow, runs a long way and hits very hard, and it is long in loading.
+ * A torpedo tube goes only on a mount for a tube, and what it launches is slow, runs a long way
+ * and hits very hard, and it is long in loading.
+ *
+ * A deck gun is a steel ship's gun, in a gunhouse that goes only on a mount for a turret. It
+ * throws a shell faster, further and straighter than any cannon and loads in half the time. The
+ * twin has two barrels and fires both at once, and takes a little longer to load.
  */
 export const GUNS = {
   'light-cannon': { name: 'Iron light cannon', type: 'gun', size: 1, length: 1.5, price: 50, upgradeTo: 'bronze-light-cannon', power: 1, reload: 4, speed: SPEED, range: 170, spread: 0.035, shot: 'light-cannonball' },
@@ -55,6 +59,8 @@ export const GUNS = {
   'bronze-light-cannon': { name: 'Bronze light cannon', type: 'gun', size: 1, length: 1.5, price: 100, power: 1.25, reload: 3.4, speed: SPEED, range: 185, spread: 0.035, shot: 'light-cannonball' },
   'bronze-cannon': { name: 'Bronze cannon', type: 'gun', size: 2, length: 2, price: 200, power: 1.25, reload: 5, speed: SPEED, range: 250, spread: 0.035, shot: 'cannonball' },
   'bronze-heavy-cannon': { name: 'Bronze heavy cannon', type: 'gun', size: 3, length: 2.5, price: 400, power: 1.25, reload: 7.6, speed: SPEED, range: 285, spread: 0.035, shot: 'heavy-cannonball' },
+  'deck-gun': { name: '4-inch gun', type: 'turret', size: 2, length: 3, price: 300, upgradeTo: 'twin-deck-gun', power: 1, reload: 3, speed: 160, range: 320, spread: 0.02, shot: 'shell' },
+  'twin-deck-gun': { name: 'Twin 4-inch gun', type: 'turret', size: 2, length: 3, barrels: 2, price: 700, power: 1, reload: 3.5, speed: 160, range: 320, spread: 0.02, shot: 'shell' },
   'torpedo-tube': { name: 'Torpedo tube', type: 'tube', size: 2, length: 3, price: 300, power: 1, reload: 20, speed: 25, range: 400, spread: 0.01, shot: 'torpedo' },
 } satisfies Record<string, GunDef>;
 
