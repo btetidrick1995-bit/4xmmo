@@ -109,6 +109,9 @@ function pressButton(s: State, shift: boolean, buttons: readonly Button[]): Step
     case 'upgrade-ship':
       // The screen stays open here too, and shows her as she now is once the server has changed her.
       return step(s, { send: { c: 'upgrade-ship', ship: press.ship, to: press.to } });
+    case 'fit-part':
+      // The screen stays open, and shows the part as fitted once the server has fitted it.
+      return step(s, { send: { c: 'fit-part', ship: press.ship, slot: press.slot, part: press.part } });
   }
 }
 

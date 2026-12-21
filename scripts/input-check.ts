@@ -297,6 +297,17 @@ const frame = (s: State, now: number, keyPresses: Press[] = [], events: GameEven
   const after = closeStale(five);
   check('a click on a kind of ship asks for her to be changed for it, and a mount she no longer has is not left chosen', sent(changed).length === 1 && asked?.c === 'upgrade-ship' && asked.ship === ship.id && asked.to === 'sloop' && played(changed).includes('click') && changed.state.refit?.mount === 3 && five.refit?.mount === 5 && kept?.mount === 5 && after.refit?.mount === 0, `sent ${JSON.stringify(asked)}, still open on ${changed.state.refit?.mount}; mount 5 of a cutter chosen: ${JSON.stringify(kept)}, and once she is a sloop: ${JSON.stringify(after.refit)}`);
 
+  // A sailcloth and a rudder, as the screen lays them out side by side under the guns. A click on one asks for it to be fitted, and the screen stays open on the mount it was on.
+  const parts: Button[] = [
+    ...screen,
+    { x: 30, y: 240, w: 270, h: 40, press: { do: 'fit-part', ship: ship.id, slot: 'cloth', part: 'fine' } },
+    { x: 310, y: 240, w: 270, h: 40, press: { do: 'fit-part', ship: ship.id, slot: 'rudder', part: 'balanced' } },
+  ];
+  const cloth = play(chose.state, [{ on: 'mouse', x: 40, y: 250 }, click()], parts);
+  const rudder = play(chose.state, [{ on: 'mouse', x: 320, y: 250 }, click()], parts);
+  const part = (st: Step) => sent(st)[0] as Extract<Command, { c: 'fit-part' }> | undefined;
+  check('a click on a sailcloth or a rudder asks for it to be fitted, and the screen stays open', sent(cloth).length === 1 && part(cloth)?.c === 'fit-part' && part(cloth)?.ship === ship.id && part(cloth)?.slot === 'cloth' && part(cloth)?.part === 'fine' && sent(rudder).length === 1 && part(rudder)?.slot === 'rudder' && part(rudder)?.part === 'balanced' && played(cloth).includes('click') && cloth.state.refit?.mount === 3 && rudder.state.refit?.mount === 3, `sent ${JSON.stringify(part(cloth))} and ${JSON.stringify(part(rudder))}, still open on ${cloth.state.refit?.mount}`);
+
   // A click beside the panel, on the ship herself, which would fire her guns or, with Shift, select her.
   const beside = at(opened.state, ship.pos.x, ship.pos.y);
   const stray = play(beside, [{ on: 'mouse', x: 900, y: 600 }, click(), click(0, true)], screen);

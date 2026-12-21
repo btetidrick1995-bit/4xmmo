@@ -8,7 +8,9 @@ import { GUNS } from './kinds/guns.ts';
 import type { GunId } from './kinds/guns.ts';
 import { canOrder, giveOrder, readOrder } from './components/orders.ts';
 import type { Order } from './components/orders.ts';
-import { orderSail } from './components/sails.ts';
+import { fitPart, orderSail, partBlock } from './components/sails.ts';
+import { partDef } from './kinds/parts.ts';
+import type { PartSlot } from './kinds/parts.ts';
 import { byId } from './entities.ts';
 import { holdInteract, interact, spend, teleport } from './game.ts';
 import { throwGrenade } from './components/thrower.ts';
@@ -33,6 +35,8 @@ export type Command =
   | { c: 'fit'; ship: number; mount: number; gun: GunId }
   /** Change a ship of yours for one of another kind, where she lies, for that kind's price in gold. 'upgrade' is a building's. */
   | { c: 'upgrade-ship'; ship: number; to: KindId }
+  /** Have a part fitted to a ship of yours, in place of the one she has in that slot, for its price in gold: a row of SAILCLOTH for `cloth`, of RUDDERS for `rudder`. */
+  | { c: 'fit-part'; ship: number; slot: PartSlot; part: string }
   /** The F key: take or leave the helm, climb aboard. */
   | { c: 'interact' }
   /** Hold F: dock, cast off, or jump overboard. */
@@ -103,6 +107,18 @@ export function applyCommand(game: Game, who: Player, raw: unknown): void {
       // becomeBlock has seen that her kind may be changed for this one, so it is a ship with a price, and that the player has the gold.
       spend(who, kindDef(to).hull!.price!);
       rebuild(s as Ship, to);
+      return;
+    }
+    case 'fit-part': {
+      const s = num(cmd.ship) ? byId(game, cmd.ship) : undefined;
+      const row = partDef(cmd.slot, cmd.part);
+      if (!s?.hull || !s.guns || !s.sails || !row) return;
+      const slot = cmd.slot as PartSlot;
+      const part = cmd.part as string;
+      if (partBlock(s as Ship, slot, part, who) !== '') return;
+      // The part is paid for in the player's gold, which partBlock has seen is enough. The one taken off is given up, and nothing is paid back for it.
+      spend(who, row.price);
+      fitPart(s.sails, slot, part);
       return;
     }
     case 'interact':

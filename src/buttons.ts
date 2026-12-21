@@ -2,6 +2,7 @@ import type { Ref } from './sim/inspect.ts';
 import type { ItemId } from './sim/items.ts';
 import type { KindId } from './sim/kinds.ts';
 import type { GunId } from './sim/kinds/guns.ts';
+import type { PartSlot } from './sim/kinds/parts.ts';
 
 // Buttons: the parts of the HUD that take a click. The HUD says where each one is and
 // what pressing it means as it draws them; main.ts keeps them from one frame to the next, and
@@ -35,7 +36,9 @@ export type Press =
   /** A gun on the refit screen: has that gun stood on that mount of that ship, for its price in gold. */
   | { do: 'fit'; ship: number; mount: number; gun: GunId }
   /** A kind of ship on the refit screen: has that ship changed for one of that kind, for its price in gold. */
-  | { do: 'upgrade-ship'; ship: number; to: KindId };
+  | { do: 'upgrade-ship'; ship: number; to: KindId }
+  /** A sailcloth or a rudder on the refit screen: has that part fitted to that ship, for its price in gold. */
+  | { do: 'fit-part'; ship: number; slot: PartSlot; part: string };
 
 /** The button at a point on screen, if there is one. Later ones are drawn on top, so they come first. */
 export function buttonAt(buttons: readonly Button[], x: number, y: number): Button | null {

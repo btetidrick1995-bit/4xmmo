@@ -8,6 +8,9 @@ import { def, kindDef } from '../sim/kinds.ts';
 import type { KindId } from '../sim/kinds.ts';
 import { GUNS } from '../sim/kinds/guns.ts';
 import type { GunDef, GunId, GunSize } from '../sim/kinds/guns.ts';
+import { partBlock } from '../sim/components/sails.ts';
+import { PART_SLOTS, partDef, partsFor, RUDDERS, SAILCLOTH } from '../sim/kinds/parts.ts';
+import type { ClothId, PartSlot, RudderId } from '../sim/kinds/parts.ts';
 import type { State } from '../state.ts';
 import { refitting } from '../view.ts';
 
@@ -15,11 +18,11 @@ import { refitting } from '../view.ts';
 // It is a panel of two columns. The left column is everything about the ship that can be changed,
 // a section at a time, one row for each thing: today that is one section, her guns, with a row
 // for each mount. The right column lists what could go where the chosen row is, each with its
-// price, and greyed with the reason when it cannot be bought. A new section of things fitted to
-// her (her sails and rudder) is another heading and its rows in the left column, and its choices
-// in the right. Across the foot of the panel, under both columns, are the kinds of ship she can be
-// changed for, each with its price. That is not something fitted to a part of her, so it has no
-// row to choose first: a click on a kind changes her for it at once.
+// price, and greyed with the reason when it cannot be bought. Under both columns, across the
+// panel, are her sails and rudder: the sailcloths that can be bought on the left and the rudders
+// on the right. She has one of each and there is nowhere to choose first, so a click on one has
+// it fitted at once. Across the foot of the panel are the kinds of ship she can be changed for,
+// each with its price, and a click on a kind changes her for it at once.
 
 const BACK = 'rgba(8, 24, 36, 0.92)';
 const TEXT = '#e8f3f8';
@@ -49,8 +52,10 @@ const CHOICE = 44;
 /** The panel keeps this far above the foot of the view, clear of the ship's panel there. Its rows are made shorter to fit, down to `MIN_ROW`. */
 const BELOW = 224;
 const MIN_ROW = 18;
-/** How far the kinds of ship she can be changed for stand below the two columns. */
+/** How far each section across the panel stands below what is above it. */
 const SECTION_GAP = 10;
+/** How far apart the sailcloths and the rudders stand, side by side. */
+const PARTS_GAP = 12;
 
 const SIDE_NAMES = ['Port', 'Starboard'];
 const SIZE_NAMES: Record<GunSize, string> = { 1: 'small', 2: 'medium', 3: 'large' };
@@ -101,12 +106,16 @@ export function drawRefit(ctx: CanvasRenderingContext2D, s: State): Button[] {
   const kinds = (def(ship, 'hull').upgradeTo ?? []) as KindId[];
   const kindsHeight = kinds.length ? SECTION_GAP + HEAD + kinds.length * CHOICE : 0;
 
+  // The sailcloths and rudders listed, and how much of the panel's height they take under the two columns: as much as the longer list.
+  const parts = PART_SLOTS.map((slot) => ({ slot, ids: bought(slot) }));
+  const partsHeight = SECTION_GAP + HEAD + Math.max(...parts.map((p) => p.ids.length)) * CHOICE;
+
   // The size of the panel: as tall as the longer of its columns and what is under them, with the rows shortened if the view is not tall enough.
   const W = Math.min(WIDTH, w - LEFT * 2);
-  const room = h - TOP - BELOW - TITLE - HEAD - FOOT - kindsHeight;
+  const room = h - TOP - BELOW - TITLE - HEAD - FOOT - partsHeight - kindsHeight;
   const row = Math.max(MIN_ROW, Math.min(ROW, Math.floor(room / Math.max(1, list.length))));
   const columns = Math.max(list.length * row, guns.length * CHOICE, CHOICE);
-  const H = TITLE + HEAD + columns + kindsHeight + FOOT;
+  const H = TITLE + HEAD + columns + partsHeight + kindsHeight + FOOT;
   const x0 = LEFT;
   const y0 = TOP;
 
@@ -133,12 +142,13 @@ export function drawRefit(ctx: CanvasRenderingContext2D, s: State): Button[] {
   drawMounts(ctx, x0 + PAD, y0 + TITLE, row, ship, list, chosen, buttons);
   const rx = x0 + PAD + LIST + GAP;
   drawGuns(ctx, rx, y0 + TITLE, x0 + W - PAD - rx, ship, s.me, list, chosen, guns, buttons);
-  if (kinds.length) drawKinds(ctx, x0 + PAD, y0 + TITLE + HEAD + columns + SECTION_GAP, W - PAD * 2, ship, s.me, kinds, buttons);
+  drawParts(ctx, x0 + PAD, y0 + TITLE + HEAD + columns + SECTION_GAP, W - PAD * 2, ship, s.me, parts, buttons);
+  if (kinds.length) drawKinds(ctx, x0 + PAD, y0 + TITLE + HEAD + columns + partsHeight + SECTION_GAP, W - PAD * 2, ship, s.me, kinds, buttons);
 
   ctx.textAlign = 'center';
   ctx.fillStyle = DIM;
   ctx.font = `12px ${FONT}`;
-  ctx.fillText('Click a mount, then a gun to buy it · The gun taken off is given up · R or Esc to close', x0 + W / 2, y0 + H - 16);
+  ctx.fillText('Click a mount, then a gun to buy it · What is taken off is given up · R or Esc to close', x0 + W / 2, y0 + H - 16);
   return buttons;
 }
 
@@ -208,6 +218,65 @@ function drawGuns(ctx: CanvasRenderingContext2D, x: number, y0: number, width: n
       ctx.fillStyle = DIM;
       ctx.fillText(block, x + width - 10, y + 29);
     } else buttons.push({ x, y, w: width, h: CHOICE - 4, press: { do: 'fit', ship: ship.id, mount: chosen, gun: id } });
+  });
+}
+
+/** The parts for a slot that the screen lists: those that are paid for. One that costs nothing is what a ship has anyway, and there is nothing to buy. */
+function bought(slot: PartSlot): string[] {
+  return partsFor(slot).filter((id) => partDef(slot, id)!.price > 0);
+}
+
+/** How much more a part makes of one of her kind's numbers, as "+10% speed". */
+function more(times: number, of: string): string {
+  const percent = Math.round((times - 1) * 100);
+  return `${percent < 0 ? '−' : '+'}${Math.abs(percent)}% ${of}`;
+}
+
+/** What to say of a part under its name: what it makes of how she sails. */
+function partNumbers(slot: PartSlot, id: string): string {
+  if (slot === 'rudder') return more(RUDDERS[id as RudderId].turn, 'turning');
+  const cloth = SAILCLOTH[id as ClothId];
+  return `${more(cloth.speed, 'speed')} · ${more(cloth.accel, 'acceleration')}`;
+}
+
+/**
+ * Across the panel, under the guns: the sailcloths that can be bought on the left, and the rudders
+ * on the right, each with its price. One that can be bought is a button, and a click on it has it
+ * fitted at once; the one she has is marked as fitted; one that cannot be bought is greyed, with
+ * the reason the rules give.
+ */
+function drawParts(ctx: CanvasRenderingContext2D, x0: number, y0: number, width: number, ship: Ship, me: Player, parts: { slot: PartSlot; ids: string[] }[], buttons: Button[]): void {
+  const { cloth, rudder } = ship.sails.fitted;
+  heading(ctx, x0, y0, `Sails and rudder · she has ${SAILCLOTH[cloth].name} and a ${RUDDERS[rudder].name}`);
+  const each = (width - PARTS_GAP * (parts.length - 1)) / parts.length;
+  parts.forEach(({ slot, ids }, column) => {
+    const x = x0 + column * (each + PARTS_GAP);
+    ids.forEach((id, r) => {
+      const part = partDef(slot, id)!;
+      const y = y0 + HEAD + r * CHOICE;
+      const has = ship.sails.fitted[slot] === id;
+      const block = partBlock(ship, slot, id, me);
+      ctx.fillStyle = has ? CHOSEN_FILL : block ? ROW_FILL : BUY_FILL;
+      ctx.beginPath();
+      ctx.roundRect(x, y, each, CHOICE - 4, 6);
+      ctx.fill();
+      ctx.textAlign = 'left';
+      ctx.font = `600 13px ${FONT}`;
+      ctx.fillStyle = block && !has ? DIM : TEXT;
+      ctx.fillText(part.name, x + 10, y + 13);
+      ctx.font = `11px ${FONT}`;
+      ctx.fillStyle = block && !has ? FAINT : DIM;
+      ctx.fillText(partNumbers(slot, id), x + 10, y + 29);
+      ctx.textAlign = 'right';
+      ctx.font = `600 13px ${FONT}`;
+      ctx.fillStyle = has ? TEXT : block ? FAINT : GOLD;
+      ctx.fillText(has ? 'Fitted' : `${part.price} gold`, x + each - 10, y + 13);
+      if (block && !has) {
+        ctx.font = `11px ${FONT}`;
+        ctx.fillStyle = DIM;
+        ctx.fillText(block, x + each - 10, y + 29);
+      } else if (!block) buttons.push({ x, y, w: each, h: CHOICE - 4, press: { do: 'fit-part', ship: ship.id, slot, part: id } });
+    });
   });
 }
 

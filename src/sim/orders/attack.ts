@@ -1,7 +1,6 @@
 import { byId } from '../entities.ts';
 import type { Entity } from '../entities.ts';
 import type { Game, World } from '../game.ts';
-import { def } from '../kinds.ts';
 import { clamp, wrapAngle } from '../math.ts';
 import { gunReach, orderFire, shotSpeed } from '../components/guns.ts';
 import type { Ship } from '../components/hull.ts';
@@ -76,7 +75,7 @@ export function stepAttack(game: Game, e: Entity & { intent: Intent }, order: At
   if (range <= CLOSE) {
     const pace = speed(target.motion) + KEEP_UP;
     notch = 1;
-    while (notch < SAIL_NOTCHES && topSpeed(def(ship, 'sails'), notch / SAIL_NOTCHES) < pace) notch++;
+    while (notch < SAIL_NOTCHES && topSpeed(ship, notch / SAIL_NOTCHES) < pace) notch++;
   }
   orderSail(ship.sails, notch);
   e.intent.anchor = false;

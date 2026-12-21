@@ -37,7 +37,7 @@ import type { Ship } from '../src/sim/components/hull.ts';
 import { drive, speed } from '../src/sim/components/motion.ts';
 import { ARRIVE } from '../src/sim/orders/move.ts';
 import { ENEMY_KINDS } from '../src/sim/components/patrol.ts';
-import { orderSail, sail, stow, topSpeed } from '../src/sim/components/sails.ts';
+import { orderSail, partBlock, restoreParts, sail, stow, topSpeed } from '../src/sim/components/sails.ts';
 import { blobRadius, directionAwayFromShape, distanceToShape } from '../src/sim/shapes.ts';
 import type { Shape } from '../src/sim/shapes.ts';
 import { measure, traceWithin } from '../src/render/contour.ts';
@@ -140,14 +140,14 @@ function run(seconds: number, setup: (s: Ship) => void, turn = 0) {
 }
 
 const full = run(40, (s) => { s.sails.notch = 3; });
-check('full sail reaches top speed and holds it', Math.abs(speed(full.motion) - topSpeed(KINDS.brig.sails)) < 0.01, `${speed(full.motion).toFixed(2)} m/s`);
+check('full sail reaches top speed and holds it', Math.abs(speed(full.motion) - topSpeed(full)) < 0.01, `${speed(full.motion).toFixed(2)} m/s`);
 
 // Speed depends only on sail set: the same on every heading, and in proportion to the sail raised.
 {
   const speeds = [0, 1, 2, 3, 4, 5].map((i) => speed(run(40, (s) => { s.sails.notch = 3; s.heading = i; }).motion));
   const notches = [1, 2, 3].map((n) => speed(run(40, (s) => { s.sails.notch = n; }).motion));
   check('speed is the same on every heading', Math.max(...speeds) - Math.min(...speeds) < 0.01, speeds.map((v) => v.toFixed(2)).join(', '));
-  check('speed is in proportion to sail raised', notches.every((v, i) => Math.abs(v - (topSpeed(KINDS.brig.sails) * (i + 1)) / 3) < 0.01), notches.map((v) => v.toFixed(2)).join(', ') + ' m/s at 1/3, 2/3, full');
+  check('speed is in proportion to sail raised', notches.every((v, i) => Math.abs(v - (topSpeed(full) * (i + 1)) / 3) < 0.01), notches.map((v) => v.toFixed(2)).join(', ') + ' m/s at 1/3, 2/3, full');
 }
 
 // Acceleration and deceleration are constant: equal speed gained or lost in equal times.
@@ -528,7 +528,7 @@ check('out of range falls short', far.hulk.health.hp === def(far.hulk, 'health')
     const fired = orderFire(ship, ship.pos.x + 80 * Math.cos(ship.heading + Math.PI / 2), ship.pos.y + 80 * Math.sin(ship.heading + Math.PI / 2));
     for (let i = 0; i < 2 / STEP; i++) tick(g, { turn: 0 }, STEP);
     const loading = ship.guns.mounts.filter((gun) => gun.reload > 0).length;
-    check('a ship that has been changed still sails and fires', fired && loading === 5 && speed(ship.motion) > topSpeed(def(ship, 'sails')) * 0.9 && isAtHelm(g.person), `${speed(ship.motion).toFixed(1)} m/s of ${topSpeed(def(ship, 'sails')).toFixed(1)}; ${loading} guns of a side fired`);
+    check('a ship that has been changed still sails and fires', fired && loading === 5 && speed(ship.motion) > topSpeed(ship) * 0.9 && isAtHelm(g.person), `${speed(ship.motion).toFixed(1)} m/s of ${topSpeed(ship).toFixed(1)}; ${loading} guns of a side fired`);
   }
   {
     // What is refused costs nothing and changes nothing: too little gold, a kind hers is not changed for, what is not a kind of ship or not a kind at all, a ship going down, and somebody else's.
@@ -561,6 +561,75 @@ check('out of range falls short', far.hulk.health.hp === def(far.hulk, 'health')
     // What each kind may be changed for, and that each of those has a price.
     const lines = (Object.keys(KINDS) as KindId[]).filter((id) => kindDef(id).hull).map((id) => `${id} → ${(kindDef(id).hull!.upgradeTo ?? []).map((to) => `${to} ${kindDef(to as KindId).hull!.price}`).join(', ') || 'nothing'}`);
     check('every kind of ship names the kinds it may be changed for, each with a price', lines.join('; ') === 'sloop → brig 600; cutter → sloop 300, brig 600; brig → reaver 1000, galleon 1500; galleon → nothing; reaver → nothing' && checkKinds().length === 0, lines.join('; '));
+  }
+  {
+    // Sails and rudder are parts. A new ship has her kind's standard ones, which change nothing.
+    const plain = soloGame(1, SPAWN);
+    const better = soloGame(1, SPAWN);
+    check('a new ship carries canvas sails and a plain rudder', JSON.stringify(plain.player.sails.fitted) === '{"cloth":"canvas","rudder":"plain"}' && JSON.stringify(shipAt(plain, SPAWN.x + 200, SPAWN.y, 'galleon').sails.fitted) === '{"cloth":"canvas","rudder":"plain"}', JSON.stringify(plain.player.sails.fitted));
+    // One brig is left as she is, and the other has both parts bought for her. Each then sails the same course: three seconds from rest, on to her top speed, and round with the wheel hard over.
+    earn(better.local, 300);
+    applyCommand(better, better.local, { c: 'fit-part', ship: better.player.id, slot: 'cloth', part: 'fine' });
+    applyCommand(better, better.local, { c: 'fit-part', ship: better.player.id, slot: 'rudder', part: 'balanced' });
+    check('a part is fitted by a command and paid for in gold', JSON.stringify(better.player.sails.fitted) === '{"cloth":"fine","rudder":"balanced"}' && better.local.gold === 0, `${JSON.stringify(better.player.sails.fitted)}, ${better.local.gold} gold left of 300`);
+    const course = (g: typeof plain) => {
+      orderSail(g.player.sails, 3);
+      for (let i = 0; i < 3 / STEP; i++) tick(g, { turn: 0 }, STEP);
+      const early = speed(g.player.motion);
+      for (let i = 0; i < 17 / STEP; i++) tick(g, { turn: 0 }, STEP);
+      const top = speed(g.player.motion);
+      for (let i = 0; i < 8 / STEP; i++) tick(g, { turn: 1 }, STEP);
+      return { early, top, turning: g.player.sails.turning };
+    };
+    const was = course(plain);
+    const is = course(better);
+    const near = (a: number, b: number) => Math.abs(a - b) < 0.005;
+    check('fine sails raise her top speed by a tenth, and she gains speed 15% quicker', near(is.top / was.top, 1.1) && near(is.early / was.early, 1.15) && near(is.top, topSpeed(better.player)) && near(was.top, topSpeed(plain.player)), `top speed ${was.top.toFixed(2)} → ${is.top.toFixed(2)} m/s; after 3 s from rest ${was.early.toFixed(2)} → ${is.early.toFixed(2)} m/s`);
+    check('a balanced rudder turns her 15% faster', was.turning > 0.3 && near(is.turning / was.turning, 1.15), `${was.turning.toFixed(3)} → ${is.turning.toFixed(3)} rad/s with the wheel hard over`);
+
+    // Changing her for another kind gives her that kind's standard parts: nothing fitted is carried over.
+    earn(better.local, 1000);
+    applyCommand(better, better.local, { c: 'upgrade-ship', ship: better.player.id, to: 'reaver' });
+    check('a ship changed for another kind has that kind\'s standard sails and rudder', better.player.kind === 'reaver' && JSON.stringify(better.player.sails.fitted) === '{"cloth":"canvas","rudder":"plain"}', `a ${kindDef(better.player.kind).name} with ${JSON.stringify(better.player.sails.fitted)}`);
+  }
+  {
+    // What is refused costs nothing and changes nothing: too little gold, a part or a slot there is not, the part she has, a ship going down, and somebody else's.
+    const g = soloGame(1, SPAWN);
+    const ship = g.player;
+    const me = g.local;
+    earn(me, 149);
+    const stranger = shipAt(g, SPAWN.x + 200, SPAWN.y, 'brig');
+    const whys = [partBlock(ship, 'cloth', 'fine', me), partBlock(ship, 'cloth', 'balanced', me), partBlock(ship, 'rudder', 'plain', me), partBlock(ship, 'cloth', 'toString', me), partBlock(stranger, 'cloth', 'canvas', me)];
+    for (const bad of [
+      { c: 'fit-part', ship: ship.id, slot: 'cloth', part: 'fine' },
+      { c: 'fit-part', ship: ship.id, slot: 'rudder', part: 'balanced' },
+      { c: 'fit-part', ship: ship.id, slot: 'cloth', part: 'balanced' },
+      { c: 'fit-part', ship: ship.id, slot: 'rudder', part: 'fine' },
+      { c: 'fit-part', ship: ship.id, slot: 'cloth', part: 'canvas' },
+      { c: 'fit-part', ship: ship.id, slot: 'cloth', part: 'toString' },
+      { c: 'fit-part', ship: ship.id, slot: 'cloth', part: 7 },
+      { c: 'fit-part', ship: ship.id, slot: 'mast', part: 'fine' },
+      { c: 'fit-part', ship: ship.id, slot: 'constructor', part: 'fine' },
+      { c: 'fit-part', ship: ship.id, part: 'fine' },
+      { c: 'fit-part', ship: 'her', slot: 'cloth', part: 'fine' },
+      { c: 'fit-part', ship: stranger.id, slot: 'cloth', part: 'fine' },
+      { c: 'fit-part', ship: g.person.id, slot: 'cloth', part: 'fine' },
+    ]) applyCommand(g, me, bad);
+    const untouched = JSON.stringify([ship.sails.fitted, stranger.sails.fitted]) === '[{"cloth":"canvas","rudder":"plain"},{"cloth":"canvas","rudder":"plain"}]' && me.gold === 149;
+    earn(me, 1);
+    ship.hull.sinking = 1e-6;
+    const sinking = partBlock(ship, 'cloth', 'fine', me);
+    applyCommand(g, me, { c: 'fit-part', ship: ship.id, slot: 'cloth', part: 'fine' });
+    check('a part is not fitted with too little gold, if there is no such part or slot, if she has it already, while she is sinking, or to another\'s ship, and none of it costs anything', whys.join('|') === 'Not enough gold|There is no such part|That is fitted already|There is no such part|Not your ship' && sinking === 'She is sinking' && untouched && ship.sails.fitted.cloth === 'canvas' && me.gold === 150, `${whys.join(' | ')} | ${sinking}; ${JSON.stringify(ship.sails.fitted)}, ${me.gold} gold of 150`);
+
+    // A save puts her parts back, and anything in it that is not a part is passed over.
+    const saved = shipAt(g, SPAWN.x + 400, SPAWN.y, 'sloop');
+    restoreParts(saved.sails, { cloth: 'fine', rudder: 'balanced' });
+    const back = JSON.stringify(saved.sails.fitted);
+    for (const rubbish of [undefined, null, 'fine', 7, [], { cloth: 'balanced', rudder: 'fine' }, { cloth: 'toString', rudder: 3 }, { cloth: null }]) restoreParts(saved.sails, rubbish);
+    const half = shipAt(g, SPAWN.x + 600, SPAWN.y, 'sloop');
+    restoreParts(half.sails, { cloth: 'silk', rudder: 'balanced' });
+    check('a save puts her parts back, and what is not a part in it is ignored', back === '{"cloth":"fine","rudder":"balanced"}' && JSON.stringify(saved.sails.fitted) === back && JSON.stringify(half.sails.fitted) === '{"cloth":"canvas","rudder":"balanced"}' && checkKinds().length === 0, `restored: ${back}; after rubbish: ${JSON.stringify(saved.sails.fitted)}; a cloth there is not, and a rudder there is: ${JSON.stringify(half.sails.fitted)}`);
   }
   {
     // A cutter with a gun bought for an empty mount becomes a sloop: four light cannon, as any sloop, and the gun bought is gone with the mount it stood on.

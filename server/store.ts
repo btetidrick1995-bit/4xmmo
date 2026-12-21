@@ -20,6 +20,8 @@ export interface SavedShip {
   mooring: { harbor: number; berth: number } | null;
   /** The gun on each of her mounts, by id, in the order of her kind's mounts, with null for a mount that is empty. A save from before guns could be changed has none, and she then carries what her kind does as standard. */
   guns?: (string | null)[];
+  /** The cloth of her sails and her rudder, each by its id. A save from before parts could be changed has none, and she then has what her kind does as standard. */
+  parts?: { cloth?: string; rudder?: string };
 }
 
 export interface SavedPlayer {

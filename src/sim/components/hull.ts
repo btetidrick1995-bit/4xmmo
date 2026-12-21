@@ -15,7 +15,7 @@ import { castOff, isMoored } from './mooring.ts';
 import { push, slow } from './motion.ts';
 import { clearOrders } from './orders.ts';
 import { shift } from './pos.ts';
-import { furled, lower, orderSail } from './sails.ts';
+import { furled, lower, orderSail, standardParts } from './sails.ts';
 import { spill } from './stack.ts';
 
 // Hull: the body of a ship, and the room she takes up on the water. What she runs into, what
@@ -95,7 +95,7 @@ export function createShip(game: World & { nextId: number }, kind: KindId, x: nu
     health: unhurt(d.health!),
     storage: createStorage(d.storage!.capacity),
     hull: { aground: false, sinking: 0 },
-    sails: furled(),
+    sails: furled(d.sails!),
     guns: loaded(d.guns!),
     intent: idle(),
     // Only a ship that is someone's can be given orders.
@@ -116,7 +116,8 @@ export function becomeBlock(ship: Ship, to: KindId, by: Player): string {
  * Change a ship for one of another kind, where she lies. She is the same entity: she keeps her
  * id, her owner, her place, her heading, her way, the sail she has set and her cargo, and
  * whoever is aboard stays aboard. Everything her kind decides is the new kind's: she is unhurt,
- * she carries its standard guns, loaded, and nothing fitted to her before, and her hold is the
+ * she carries its standard guns, loaded, its standard sailcloth and rudder, and nothing fitted to
+ * her before, and her hold is the
  * size of its hold. If she carries more than that she keeps it, and takes no more until she is
  * under it. She is cast off, since her berth may now be too short for her, and her orders are
  * forgotten. The `upgrade-ship` command calls this, once `becomeBlock` has nothing against it.
@@ -130,6 +131,7 @@ export function rebuild(ship: Ship, to: KindId): void {
   ship.kind = to;
   mend(ship.health, d.health!);
   ship.guns = loaded(d.guns!);
+  standardParts(ship.sails, d.sails!);
   resize(ship.storage, d.storage!.capacity);
   clearOrders(ship);
   castOff(ship);

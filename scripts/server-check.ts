@@ -102,6 +102,24 @@ const b = await connect('Bart');
   check('a player fits a gun to their own ship and pays for it in gold, the other sees it, and nothing else asked for is done', mine === 'light-cannon cannon cannon cannon cannon cannon cannon cannon' && his === mine && anne.gold === 0, `Anne's guns: ${mine}; as Bart sees them: ${his}; ${anne.gold} gold left of 50`);
 }
 
+// --- Fitting a part: a command, checked by the server, and seen by everyone ---------------
+{
+  const hers = a.game().player.id;
+  // Anne is given the price of one part and no more.
+  const anne = server.game.players.find((p) => p.name === 'Anne')!;
+  earn(anne, 150);
+  // Bart asks for a part on Anne's ship, and Anne for a rudder as her sails, for a part in a slot there is not, and then for a rudder. The sails she asks for last she can no longer pay for.
+  b.cmd({ c: 'fit-part', ship: hers, slot: 'cloth', part: 'fine' });
+  a.cmd({ c: 'fit-part', ship: hers, slot: 'cloth', part: 'balanced' });
+  a.cmd({ c: 'fit-part', ship: hers, slot: 'constructor', part: 'fine' });
+  a.cmd({ c: 'fit-part', ship: hers, slot: 'rudder', part: 'balanced' });
+  a.cmd({ c: 'fit-part', ship: hers, slot: 'cloth', part: 'fine' });
+  await sleep(300);
+  const mine = JSON.stringify(a.game().player.sails.fitted);
+  const his = JSON.stringify(b.game().ships.find((ship) => ship.id === hers)?.sails.fitted);
+  check('a player fits a part to their own ship and pays for it in gold, the other sees it, and nothing else asked for is done', mine === '{"cloth":"canvas","rudder":"balanced"}' && his === mine && anne.gold === 0 && a.game().local.gold === 0, `Anne's parts: ${mine}; as Bart sees them: ${his}; ${anne.gold} gold left of 150`);
+}
+
 // --- Changing a ship for another kind: a command, checked by the server, and seen by everyone ---
 {
   // This is a third player, so that Anne and Bart keep their brigs for the checks that follow.
@@ -256,6 +274,7 @@ const b = await connect('Bart');
   const sloop = hers.find((s) => s.kind === 'sloop');
   const gunsOf = (ship: { guns: { mounts: { gun: string | null }[] } } | undefined) => ship?.guns.mounts.map((gun) => gun.gun ?? 'empty').join(' ');
   check('and the gun she had fitted is still on its mount', gunsOf(g2.player) === 'light-cannon cannon cannon cannon cannon cannon cannon cannon' && gunsOf(sloop) === 'light-cannon light-cannon light-cannon light-cannon', `her brig: ${gunsOf(g2.player)}; her sloop: ${gunsOf(sloop)}`);
+  check('and the rudder she had fitted is still fitted, on that ship and no other', JSON.stringify(g2.player.sails.fitted) === '{"cloth":"canvas","rudder":"balanced"}' && JSON.stringify(sloop?.sails.fitted) === '{"cloth":"canvas","rudder":"plain"}', `her brig: ${JSON.stringify(g2.player.sails.fitted)}; her sloop: ${JSON.stringify(sloop?.sails.fitted)}`);
   const cutter = hers.find((s) => s.kind === 'cutter');
   check('and an empty mount is still empty, beside one that was filled', gunsOf(cutter) === 'light-cannon light-cannon bronze-light-cannon empty empty empty', `her cutter: ${gunsOf(cutter)}`);
   check('and so are her other ships, with what was in them', hers.length === 3 && g2.player.kind !== 'sloop' && sloop?.storage.items.rum === 3 && sloop.mooring?.harbor === HOME.harbor.id, `${hers.map((s) => kindDef(s.kind).name).join(' and ')}; ${sloop?.storage.items.rum} rum in the sloop`);

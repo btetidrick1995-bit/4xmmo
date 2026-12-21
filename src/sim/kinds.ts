@@ -30,6 +30,7 @@ import { PEOPLE } from './kinds/people.ts';
 import { PROJECTILES } from './kinds/projectiles.ts';
 import { GUNS } from './kinds/guns.ts';
 import type { GunDef } from './kinds/guns.ts';
+import { partDef, RUDDERS, SAILCLOTH } from './kinds/parts.ts';
 import { SHIPS } from './kinds/ships.ts';
 
 // Kinds: the sorts of entity there are. A kind is data, written once and never changed while
@@ -148,6 +149,9 @@ export function checkKinds(): string[] {
       const { speed, accel, turn, masts } = kind.sails;
       if (![speed, accel, turn].every((n) => n > 0)) say('sails.speed, sails.accel and sails.turn must be more than 0');
       if (!masts.length || !masts.every((m) => m.yard > 0)) say('sails need a mast, and every yard a width of more than 0');
+      const { standard } = kind.sails;
+      if (standard && !partDef('cloth', standard.cloth)) say(`sails.standard names a cloth that does not exist: ${standard.cloth}`);
+      if (standard && !partDef('rudder', standard.rudder)) say(`sails.standard names a rudder that does not exist: ${standard.rudder}`);
     }
     if (kind.guns) {
       if (!kind.hull) say('guns need a hull');
@@ -196,6 +200,16 @@ export function checkKinds(): string[] {
     if (!(Number.isFinite(gun.price) && gun.price >= 0)) wrong.push(`gun ${id}: its price must be a number, 0 or more: ${gun.price}`);
     if (!(gun.reload > 0 && gun.speed > 0 && gun.range > 0 && gun.power > 0 && gun.spread >= 0)) wrong.push(`gun ${id}: reload, speed, range and power must be more than 0, and spread 0 or more`);
     if (!(KINDS as Record<string, KindDef>)[gun.shot]?.cannonball) wrong.push(`gun ${id}: it fires a kind that is not a cannonball: ${gun.shot}`);
+  }
+  for (const [id, cloth] of Object.entries(SAILCLOTH)) {
+    if (!cloth.name) wrong.push(`sailcloth ${id}: it needs a name`);
+    if (!(Number.isFinite(cloth.price) && cloth.price >= 0)) wrong.push(`sailcloth ${id}: its price must be a number, 0 or more: ${cloth.price}`);
+    if (!(cloth.speed > 0 && cloth.accel > 0)) wrong.push(`sailcloth ${id}: speed and accel must be more than 0`);
+  }
+  for (const [id, rudder] of Object.entries(RUDDERS)) {
+    if (!rudder.name) wrong.push(`rudder ${id}: it needs a name`);
+    if (!(Number.isFinite(rudder.price) && rudder.price >= 0)) wrong.push(`rudder ${id}: its price must be a number, 0 or more: ${rudder.price}`);
+    if (!(rudder.turn > 0)) wrong.push(`rudder ${id}: turn must be more than 0`);
   }
   return wrong;
 }
