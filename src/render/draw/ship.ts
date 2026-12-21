@@ -150,14 +150,16 @@ export function drawShip(f: Frame, ship: Ship, whose: keyof typeof PALETTES): vo
     ctx.stroke();
   }
 
-  // Her guns, over her deck and under her sails: on each mount the gun that stands there now, pointing the way the mount faces. An empty mount is drawn as a gunport, her own if her drawing has one.
+  // Her guns, over her deck and under her sails: on each mount the gun that stands there now, swung about the mount to point the way it last fired. An empty mount is drawn as a gunport, her own if her drawing has one, facing the way the mount does.
   def(ship, 'guns').mounts.forEach((m, i) => {
-    const fitted = ship.guns.mounts[i].gun;
+    const g = ship.guns.mounts[i];
     ctx.save();
     ctx.translate(m.x, m.y);
     ctx.rotate(m.face);
-    if (fitted !== null) drawGun(ctx, fitted);
-    else if (art?.port) art.port(ctx, m);
+    if (g.gun !== null) {
+      ctx.rotate(g.train);
+      drawGun(ctx, g.gun);
+    } else if (art?.port) art.port(ctx, m);
     else gunport(ctx, m.takes);
     ctx.restore();
   });
@@ -237,9 +239,10 @@ export function drawFiringArcs(f: Frame, ship: Ship): void {
   ctx.rotate(ship.heading);
   for (const lot of lots.values()) {
     if (!lot.every((i) => gunReady(ship.guns.mounts[i]))) continue;
-    // From the middle of the lot's muzzles, as far as the gun throws and as wide as it swings.
-    const x = lot.reduce((sum, i) => sum + muzzleOn(mounts[i], ship.guns.mounts[i]).x, 0) / lot.length;
-    const y = lot.reduce((sum, i) => sum + muzzleOn(mounts[i], ship.guns.mounts[i]).y, 0) / lot.length;
+    // From the middle of the lot's muzzles, as far as the gun throws and as wide as it swings. The muzzles are taken where they are with the guns not swung, so that a fan stays where it is whichever way its guns last fired.
+    const atRest = (i: number) => muzzleOn(mounts[i], { ...ship.guns.mounts[i], train: 0 });
+    const x = lot.reduce((sum, i) => sum + atRest(i).x, 0) / lot.length;
+    const y = lot.reduce((sum, i) => sum + atRest(i).y, 0) / lot.length;
     const first = mounts[lot[0]];
     const { face } = first;
     const reach = reachOf(lot[0]);

@@ -11,7 +11,7 @@ import type { Ship } from './hull.ts';
 
 // Guns: a ship's guns. Each stands on a mount, a place on her that it turns about, faces a way
 // and can swing a little either side of it, and loads on its own. Its muzzle is its own length
-// out from the mount. A mount may be empty: there is room for a gun there and none stands on
+// out from the mount, the way the gun points now: it stays swung the way it last fired. A mount may be empty: there is room for a gun there and none stands on
 // it, and it is passed over by everything that loads, fires or measures her guns. What a gun is (how long it takes to load, how far it
 // throws, what it fires) is its row in `kinds/guns.ts`. A ship is ordered to fire at a point:
 // every gun that can bear on it and is loaded goes off, one after another from the bow.
@@ -49,6 +49,8 @@ export interface Gun {
   reload: number;
   /** Seconds until it fires, if it has been ordered to; -1 if it has not. */
   fireIn: number;
+  /** How far it is swung from the way its mount faces, in radians: negative toward her port hand of that, positive toward her starboard, and never more than the mount's arc. It is swung when it fires and stays where it fired. 0 for a gun that has not fired since it was put there. */
+  train: number;
 }
 
 /** A ship's guns. */
@@ -99,9 +101,9 @@ export function shotSpeed(ship: Ship, type: MountType = 'gun'): number {
   return guns.length ? Math.min(...guns.map((gun) => gun.speed)) : 0;
 }
 
-/** Guns for a ship new to the world: the gun her kind names on each mount, loaded, and no gun where it names none. */
+/** Guns for a ship new to the world: the gun her kind names on each mount, loaded and pointing the way its mount faces, and no gun where it names none. */
 export function loaded(d: GunsDef): Guns {
-  return { aim: { x: 0, y: 0 }, mounts: d.mounts.map((m) => ({ gun: m.standard ?? null, reload: 0, fireIn: -1 })) };
+  return { aim: { x: 0, y: 0 }, mounts: d.mounts.map((m) => ({ gun: m.standard ?? null, reload: 0, fireIn: -1, train: 0 })) };
 }
 
 /**
@@ -121,11 +123,12 @@ export function restoreGuns(guns: Guns, d: GunsDef, saved: unknown): void {
   });
 }
 
-/** Everything loaded and nothing about to fire, at once: for a ship made new again. */
+/** Everything loaded, nothing about to fire, and every gun pointing the way its mount faces, at once: for a ship made new again. */
 export function makeReady(guns: Guns): void {
   for (const g of guns.mounts) {
     g.reload = 0;
     g.fireIn = -1;
+    g.train = 0;
   }
 }
 
@@ -145,8 +148,8 @@ export function fitBlock(ship: Ship, i: number, gun: GunId, by: Player): string 
 }
 
 /**
- * Stand a gun on one of her mounts, in place of the one there if there is one. It starts unloaded, and any
- * order the old gun had to fire is dropped. Besides `loaded` and `restoreGuns`, this is the only place that says
+ * Stand a gun on one of her mounts, in place of the one there if there is one. It starts unloaded and pointing
+ * the way the mount faces, and any order the old gun had to fire is dropped. Besides `loaded` and `restoreGuns`, this is the only place that says
  * which gun a mount holds. The `fit` command calls it, once `fitBlock` has nothing against it.
  */
 export function fit(ship: Ship, i: number, gun: GunId): void {
@@ -154,6 +157,7 @@ export function fit(ship: Ship, i: number, gun: GunId): void {
   g.gun = gun;
   g.fireIn = -1;
   g.reload = GUNS[gun].reload;
+  g.train = 0;
 }
 
 /** A mount that faces within this of dead ahead or dead astern is on her middle line and on neither side. It is the sine of the angle, so about half a degree. */
@@ -217,13 +221,14 @@ export function pivot(ship: Ship, m: Mount): { x: number; y: number } {
   return inWorld(ship, m.x, m.y);
 }
 
-/** Where on the ship the muzzle of the gun on a mount is, in her own frame: out from the mount, the way it faces, by the length of the gun. For drawing on her. An empty mount has no muzzle, and gives the mount's own place. */
+/** Where on the ship the muzzle of the gun on a mount is, in her own frame: out from the mount, the way the gun points now, by the length of the gun. That is the way the mount faces, swung by as much as the gun is trained. For drawing on her. An empty mount has no muzzle, and gives the mount's own place. */
 export function muzzleOn(m: Mount, g: Gun): { x: number; y: number } {
   const length = g.gun === null ? 0 : GUNS[g.gun].length;
-  return { x: m.x + Math.cos(m.face) * length, y: m.y + Math.sin(m.face) * length };
+  const points = m.face + g.train;
+  return { x: m.x + Math.cos(points) * length, y: m.y + Math.sin(points) * length };
 }
 
-/** Where in the world the muzzle of the gun on a mount is. Shot leaves from here. */
+/** Where in the world the muzzle of the gun on a mount is, as the gun is trained now. Shot leaves from here. */
 export function muzzle(ship: Ship, m: Mount, g: Gun): { x: number; y: number } {
   const at = muzzleOn(m, g);
   return inWorld(ship, at.x, at.y);
@@ -288,11 +293,12 @@ export function stepGuns(game: Game, dt: number): void {
 const BARREL_GAP = 0.6;
 
 /**
- * A gun goes off toward the aim of the ship: `gun` is the row of the one on the mount. Shot leaves from its muzzle, at the speed of the
- * gun whatever way the ship is going, and flies as far as the aim is, or as far as the gun
- * throws if that is less. Which way it fires is worked out from the muzzle, so that the shot
- * goes through the aim: the muzzle does not yet move as the gun swings. Once it does, this is
- * to be worked out from the mount, as `bears` is.
+ * A gun goes off toward the aim of the ship: `gun` is the row of the one on the mount. First it
+ * is swung about its mount to point at the aim, as far as its arc lets it, and it stays swung
+ * that way afterwards. The angle is taken from the mount, as `bears` takes it, so the barrel
+ * lies on the line from the mount to the aim and a shot along it goes through the aim. Shot
+ * leaves from the muzzle as swung, at the speed of the gun whatever way the ship is going, and
+ * flies as far as the aim is, or as far as the gun throws if that is less.
  *
  * A gun with more than one barrel fires them all at once: the shots leave side by side, across
  * the way the gun points and evenly either side of the muzzle, and each strays, flies as fast
@@ -303,13 +309,16 @@ const BARREL_GAP = 0.6;
  * aimed to come down anywhere: it runs the whole range of its tube, at a steady speed.
  */
 function fireGun(game: Game, ship: Ship, m: Mount, g: Gun, gun: GunDef): void {
+  const about = pivot(ship, m);
+  // The ship may have turned since the order was given: the gun swings only as far as it can.
+  const face = ship.heading + m.face;
+  const swing = clamp(wrapAngle(Math.atan2(ship.guns.aim.y - about.y, ship.guns.aim.x - about.x) - face), -m.arc, m.arc);
+  g.train = swing;
+  const points = face + swing;
+  // The muzzle is where the swing has just put it, and the shot has from there to the aim to fly.
   const at = muzzle(ship, m, g);
   const dx = ship.guns.aim.x - at.x;
   const dy = ship.guns.aim.y - at.y;
-  // The ship may have turned since the order was given: the gun swings only as far as it can.
-  const face = ship.heading + m.face;
-  const swing = clamp(wrapAngle(Math.atan2(dy, dx) - face), -m.arc, m.arc);
-  const points = face + swing;
   const barrels = gun.barrels ?? 1;
   // What it fires says how it is launched: a torpedo into the water, anything else through the air as a cannonball.
   const shot = gun.shot as KindId;

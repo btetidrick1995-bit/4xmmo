@@ -28,15 +28,15 @@ import type { KindId } from '../src/sim/kinds.ts';
 import type { World } from '../src/sim/game.ts';
 import type { Game, PlayerInput } from '../src/sim/game.ts';
 import { pierClosest } from '../src/sim/islands.ts';
-import { between, decode, encode } from '../src/net/wire.ts';
+import { between, decode, encode, toText } from '../src/net/wire.ts';
 import { BUILD_REACH, WORK_TIME, cancelJob, checkPlacement, demolishBlock, jobProgress, markDemolish, markUpgrade, placeGhost as place, upgradeBlock } from '../src/sim/components/building.ts';
 import { fireCannonball } from '../src/sim/components/cannonball.ts';
 import { fireTorpedo } from '../src/sim/components/torpedo.ts';
 import { GUNS } from '../src/sim/kinds/guns.ts';
 import type { GunDef } from '../src/sim/kinds/guns.ts';
-import { batteryLoaded, batteryOf, bears, canFire, fit, fitBlock, gunReach, hasBattery, muzzle, muzzleOn, restoreGuns, orderFire, shotSpeed, sideOf } from '../src/sim/components/guns.ts';
+import { batteryLoaded, batteryOf, bears, canFire, fit, fitBlock, gunReach, hasBattery, makeReady, muzzle, muzzleOn, pivot as pivotOf, restoreGuns, orderFire, shotSpeed, sideOf } from '../src/sim/components/guns.ts';
 import type { Mount } from '../src/sim/components/guns.ts';
-import { becomeBlock, collideShip, hullMetBetween, hullShape, pointInHull, separateShips, SINK_TIME } from '../src/sim/components/hull.ts';
+import { becomeBlock, collideShip, hullMetBetween, hullShape, pointInHull, rebuild, separateShips, SINK_TIME } from '../src/sim/components/hull.ts';
 import type { Ship } from '../src/sim/components/hull.ts';
 import { drive, speed } from '../src/sim/components/motion.ts';
 import { ARRIVE } from '../src/sim/orders/move.ts';
@@ -904,6 +904,118 @@ check('out of range falls short', far.hulk.health.hp === def(far.hulk, 'health')
   tick(single, { turn: 0 }, STEP);
   const one = [...each(single, 'pos', 'cannonball')].map((b) => -(b.pos.x - from.x) * Math.sin(out) + (b.pos.y - from.y) * Math.cos(out));
   check('a gun with one barrel fires one shot from its muzzle, as before', one.length === 1 && Math.abs(one[0]) < 0.15, `${one.length} ball, ${one.map((d) => d.toFixed(2)).join(', ')} m to the side of the muzzle`);
+}
+
+// A gun stays pointing where it last fired. It is swung about its mount to the aim, as far as its arc lets it, and its muzzle goes with it.
+{
+  /** A ship of a kind with the player at her helm in open water, lying still, and no other ship about. With `only`, she has the gun named on that one mount and no other gun. */
+  const lone = (kind: KindId, only?: { mount: number; gun: string }) => {
+    const g = soloGame(1, SPAWN, kind);
+    g.ships = [g.player];
+    g.maxEnemies = 0;
+    g.player.sails.notch = 0;
+    const mounts = def(g.player, 'guns').mounts;
+    if (only) restoreGuns(g.player.guns, def(g.player, 'guns'), mounts.map((_, n) => (n === only.mount ? only.gun : null)));
+    return { g, ship: g.player, mounts };
+  };
+  /** The point this far from a mount of hers, this many radians round from the way the mount faces. */
+  const from = (ship: Ship, m: Mount, round: number, far: number) => {
+    const at = pivotOf(ship, m);
+    const a = ship.heading + m.face + round;
+    return { x: at.x + Math.cos(a) * far, y: at.y + Math.sin(a) * far };
+  };
+  /** How far a point is to the side of the path of a shot, in metres. */
+  const wide = (shot: { pos: { x: number; y: number }; motion: { vx: number; vy: number } }, p: { x: number; y: number }) => Math.abs((p.x - shot.pos.x) * shot.motion.vy - (p.y - shot.pos.y) * shot.motion.vx) / Math.hypot(shot.motion.vx, shot.motion.vy);
+  const shots = (g: Game) => [...each(g, 'pos', 'motion', 'cannonball')];
+  const brigMounts = def(lone('brig').ship, 'guns').mounts;
+  const i = brigMounts.findIndex((m) => m.face > 0);
+
+  const fresh = lone('brig').ship;
+  check('every gun of a new ship points the way its mount faces', fresh.guns.mounts.every((g) => g.train === 0) && fresh.guns.mounts.every((g, n) => Math.abs(muzzleOn(brigMounts[n], g).y - (brigMounts[n].y + Math.sin(brigMounts[n].face) * GUNS.cannon.length)) < 1e-9), fresh.guns.mounts.map((g) => g.train).join(' '));
+
+  // One gun, fired at a point 0.4 of a radian forward of straight out from its mount, 120 m off: within its arc.
+  const a = lone('brig', { mount: i, gun: 'cannon' });
+  const m = a.mounts[i];
+  const aim = from(a.ship, m, -0.4, 120);
+  orderFire(a.ship, aim.x, aim.y);
+  tick(a.g, { turn: 0 }, STEP);
+  const gun = a.ship.guns.mounts[i];
+  const [ball] = shots(a.g);
+  const about = pivotOf(a.ship, m);
+  const end = muzzle(a.ship, m, gun);
+  const lies = wrapAngle(Math.atan2(end.y - about.y, end.x - about.x) - (a.ship.heading + m.face));
+  const off = ball ? wide(ball, aim) : Infinity;
+  const left = ball ? Math.hypot(ball.pos.x - end.x, ball.pos.y - end.y) : Infinity;
+  check('a gun fired within its arc is left swung to the aim, by the angle from its mount', Math.abs(gun.train - -0.4) < 1e-9 && Math.abs(lies - -0.4) < 1e-9 && Math.abs(Math.hypot(end.x - about.x, end.y - about.y) - GUNS.cannon.length) < 1e-9, `aimed -0.400 round from its face: trained ${gun.train.toFixed(3)}, and its muzzle lies ${lies.toFixed(3)} round from its mount`);
+  check('its shot leaves the swung muzzle and passes through the aim, within its scatter', shots(a.g).length === 1 && left < 3 && off < 120 * GUNS.cannon.spread + 0.1, `the ball is ${left.toFixed(2)} m from the muzzle after one tick, and its path passes ${off.toFixed(2)} m from the aim 120 m off (scatter allows ${(120 * GUNS.cannon.spread).toFixed(2)} m)`);
+  check('the other mounts, which did not fire, are as they were', a.ship.guns.mounts.every((g, n) => n === i || g.train === 0), a.ship.guns.mounts.map((g) => g.train.toFixed(2)).join(' '));
+
+  // Ordered at a point within the arc, and then she turns before the gun goes off: it swings as far as it can and no further.
+  const b = lone('brig', { mount: i, gun: 'cannon' });
+  const within = from(b.ship, m, 0.5, 120);
+  const ordered = orderFire(b.ship, within.x, within.y);
+  b.ship.heading -= 0.4;
+  tick(b.g, { turn: 0 }, STEP);
+  const [stray] = shots(b.g);
+  const went = stray ? wrapAngle(Math.atan2(stray.motion.vy, stray.motion.vx) - (b.ship.heading + m.face)) : NaN;
+  check('a gun whose aim is beyond its arc when it fires is left at the end of its arc', ordered && m.arc < 0.9 && b.ship.guns.mounts[i].train === m.arc && Math.abs(went - m.arc) <= GUNS.cannon.spread + 1e-9, `the aim is now about 0.9 round from its face and its arc is ${m.arc.toFixed(3)}: trained ${b.ship.guns.mounts[i].train.toFixed(3)}, and the ball went ${went.toFixed(3)} round`);
+
+  // A destroyer's turrets, fired at a point 150 m off her starboard beam, and another's at one off her port beam.
+  const beam = (side: 1 | -1) => {
+    const d = lone('destroyer');
+    const out = d.ship.heading + (side * Math.PI) / 2;
+    const p = { x: d.ship.pos.x + Math.cos(out) * 150, y: d.ship.pos.y + Math.sin(out) * 150 };
+    orderFire(d.ship, p.x, p.y);
+    for (let n = 0; n < 0.5 / STEP; n++) tick(d.g, { turn: 0 }, STEP);
+    const turrets = d.mounts.flatMap((mount, n) => (mount.type === 'turret' ? [n] : []));
+    return { ...d, turrets, trains: turrets.map((n) => d.ship.guns.mounts[n].train), ends: turrets.map((n) => muzzleOn(d.mounts[n], d.ship.guns.mounts[n])) };
+  };
+  const stbd = beam(1);
+  const port = beam(-1);
+  // The forward turret faces ahead and the after one astern, so to reach the same beam they swing opposite ways. Each is a little past a quarter turn, the point being abeam of midships and not of the turret.
+  const quarter = (t: number, want: number) => Math.abs(t - want) < 0.15;
+  const length = GUNS['deck-gun'].length;
+  check('a destroyer\'s turrets fired on her beam are left swung a quarter turn, the forward one and the after one opposite ways', stbd.turrets.length === 2 && quarter(stbd.trains[0], Math.PI / 2) && quarter(stbd.trains[1], -Math.PI / 2) && quarter(port.trains[0], -Math.PI / 2) && quarter(port.trains[1], Math.PI / 2), `to starboard: forward ${stbd.trains[0].toFixed(2)}, after ${stbd.trains[1].toFixed(2)}; to port: forward ${port.trains[0].toFixed(2)}, after ${port.trains[1].toFixed(2)}`);
+  check('and their muzzles are then out toward that beam, a gun\'s length from her middle line', stbd.ends.every((e) => Math.abs(e.y - length) < 0.05) && port.ends.every((e) => Math.abs(e.y + length) < 0.05) && Math.abs(stbd.ends[0].x - 17) < 0.5 && Math.abs(stbd.ends[1].x + 17) < 0.5, `muzzles, forward of midships and to starboard: fired to starboard ${stbd.ends.map((e) => `(${e.x.toFixed(2)}, ${e.y.toFixed(2)})`).join(' ')}; fired to port ${port.ends.map((e) => `(${e.x.toFixed(2)}, ${e.y.toFixed(2)})`).join(' ')}`);
+  check('her tubes are fired apart and have not moved', stbd.ship.guns.mounts.every((g, n) => stbd.turrets.includes(n) || g.train === 0), stbd.ship.guns.mounts.map((g) => g.train.toFixed(2)).join(' '));
+
+  // A twin gun on her forward turret, fired on her beam: the two shells leave either side of the muzzle as it is swung, across the way the gun now points.
+  const twin = lone('destroyer', { mount: 0, gun: 'twin-deck-gun' });
+  const abeam = from(twin.ship, twin.mounts[0], 1.2, 150);
+  orderFire(twin.ship, abeam.x, abeam.y);
+  tick(twin.g, { turn: 0 }, STEP);
+  const swung = twin.ship.guns.mounts[0];
+  const mouth = muzzle(twin.ship, twin.mounts[0], swung);
+  const points = twin.ship.heading + twin.mounts[0].face + swung.train;
+  const aside = shots(twin.g).map((s) => -(s.pos.x - mouth.x) * Math.sin(points) + (s.pos.y - mouth.y) * Math.cos(points)).sort((p, q) => p - q);
+  const along = shots(twin.g).map((s) => (s.pos.x - mouth.x) * Math.cos(points) + (s.pos.y - mouth.y) * Math.sin(points));
+  check('a twin gun\'s two shells leave either side of its muzzle as it is swung', Math.abs(swung.train - 1.2) < 1e-9 && aside.length === 2 && Math.abs(aside[0] + 0.3) < 0.1 && Math.abs(aside[1] - 0.3) < 0.1 && along.every((d) => d >= 0 && d < 4), `trained ${swung.train.toFixed(2)}; shells ${aside.map((d) => d.toFixed(2)).join(' and ')} m to the side of the swung muzzle, ${along.map((d) => d.toFixed(2)).join(' and ')} m out from it`);
+
+  // What a client is sent says how each gun is trained.
+  const sent = JSON.parse(toText(encode(stbd.g, stbd.g.local, 1, 0, [], false)));
+  const seen = decode(sent, []).entities.find((e) => e.id === stbd.ship.id);
+  const told = stbd.turrets.map((n) => seen?.guns?.mounts[n].train ?? NaN);
+  check('how a gun is trained arrives over the wire, to the thousandth of a radian', told.every((t, n) => Math.abs(t - stbd.trains[n]) <= 0.0005 + 1e-12), `sent ${told.map((t) => t.toFixed(3)).join(' and ')}, of ${stbd.trains.map((t) => t.toFixed(5)).join(' and ')}`);
+  // Guns are not blended between two snapshots: the later one is shown, so a gun swings at once and never the long way round.
+  const earlier = JSON.parse(toText(encode(lone('destroyer').g, stbd.g.local, 0, 0, [], false)));
+  const halfway = between({ ...earlier, entities: earlier.entities.map((e: Entity) => (e.kind === 'destroyer' ? { ...e, id: stbd.ship.id, pos: sent.entities.find((s: Entity) => s.id === stbd.ship.id).pos } : e)) }, sent, 0.5, 0).entities.find((e) => e.id === stbd.ship.id);
+  check('between two snapshots a gun is shown as the later one has it', told.every((t, n) => halfway?.guns?.mounts[stbd.turrets[n]].train === t), `half-way: ${stbd.turrets.map((n) => halfway?.guns?.mounts[n].train).join(' and ')}`);
+
+  // A gun newly stood on a mount, a ship made new again, and a ship changed for another kind all start with their guns as their mounts face.
+  const c = lone('brig');
+  const out = from(c.ship, brigMounts[i], 0.45, 120);
+  orderFire(c.ship, out.x, out.y);
+  for (let n = 0; n < 1 / STEP; n++) tick(c.g, { turn: 0 }, STEP);
+  const fired = c.ship.guns.mounts.filter((g) => g.train !== 0).length;
+  fit(c.ship, i, 'bronze-cannon');
+  const afterFit = c.ship.guns.mounts.filter((g) => g.train !== 0).length;
+  makeReady(c.ship.guns);
+  const afterReady = c.ship.guns.mounts.filter((g) => g.train !== 0).length;
+  orderFire(c.ship, out.x, out.y);
+  for (let n = 0; n < 1 / STEP; n++) tick(c.g, { turn: 0 }, STEP);
+  const firedAgain = c.ship.guns.mounts.filter((g) => g.train !== 0).length;
+  rebuild(c.ship, 'galleon');
+  check('fitting a gun points that one as its mount faces, and making a ship ready or changing her for another kind points them all so', fired === 4 && afterFit === 3 && c.ship.guns.mounts.length === 14 && afterReady === 0 && firedAgain === 4 && c.ship.guns.mounts.every((g) => g.train === 0), `guns swung after a broadside: ${fired}; after one is changed: ${afterFit}; after she is made ready: ${afterReady}; after another broadside: ${firedAgain}; after she becomes a galleon: ${c.ship.guns.mounts.filter((g) => g.train !== 0).length}`);
 }
 
 // A torpedo tube launches a torpedo. No ship has a mount for one yet, so a galleon's first mount to starboard is made one while this is checked, and put back after.
