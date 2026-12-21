@@ -102,6 +102,29 @@ const b = await connect('Bart');
   check('a player fits a gun to their own ship and pays for it in gold, the other sees it, and nothing else asked for is done', mine === 'light-cannon cannon cannon cannon cannon cannon cannon cannon' && his === mine && anne.gold === 0, `Anne's guns: ${mine}; as Bart sees them: ${his}; ${anne.gold} gold left of 50`);
 }
 
+// --- Changing a ship for another kind: a command, checked by the server, and seen by everyone ---
+{
+  // This is a third player, so that Anne and Bart keep their brigs for the checks that follow.
+  const c = await connect('Cass');
+  const hers = c.game().player.id;
+  const cass = server.game.players.find((p) => p.name === 'Cass')!;
+  earn(cass, 1000);
+  // Bart asks for Cass's ship to be changed, and Cass for a kind she cannot pay for, one a brig is not changed for, and what is not a kind.
+  b.cmd({ c: 'upgrade-ship', ship: hers, to: 'reaver' });
+  c.cmd({ c: 'upgrade-ship', ship: hers, to: 'galleon' });
+  c.cmd({ c: 'upgrade-ship', ship: hers, to: 'sloop' });
+  c.cmd({ c: 'upgrade-ship', ship: hers, to: 'constructor' });
+  await sleep(300);
+  const refused = c.game().player.kind === 'brig' && cass.gold === 1000;
+  c.cmd({ c: 'upgrade-ship', ship: hers, to: 'reaver' });
+  await sleep(300);
+  const mine = c.game().player;
+  const his = b.game().ships.find((ship) => ship.id === hers);
+  check('a player changes their ship for another kind and pays for it in gold, the other sees the new kind and its guns, and nothing else asked for is done', refused && mine.id === hers && mine.kind === 'reaver' && mine.guns.mounts.length === 10 && his?.kind === 'reaver' && his.guns.mounts.length === 10 && c.game().local.gold === 0 && cass.gold === 0, `Cass's ship: a ${mine.kind} with ${mine.guns.mounts.length} guns; as Bart sees her: a ${his?.kind} with ${his?.guns.mounts.length}; ${cass.gold} gold left of 1000`);
+  c.ws.close();
+  await sleep(200);
+}
+
 // --- Walking, boarding, sailing: all by controls and commands -----------------------
 {
   // Walk down the pier to the ship, climb aboard, take the helm.

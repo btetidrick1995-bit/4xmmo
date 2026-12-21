@@ -4,15 +4,16 @@ import { BOUNTY, earn } from '../game.ts';
 import type { Game, Player, World } from '../game.ts';
 import { directionAwayFromNearestLand, distanceToNearestShoreline } from '../islands.ts';
 import { directionAwayFromNearestObstacle, distanceToNearestObstacle } from './footprint.ts';
-import { createStorage } from '../items.ts';
+import { createStorage, resize } from '../items.ts';
 import { clamp } from '../math.ts';
 import { def, kindDef } from '../kinds.ts';
 import type { KindId } from '../kinds.ts';
 import { loaded } from './guns.ts';
-import { hurt, unhurt } from './health.ts';
+import { hurt, mend, unhurt } from './health.ts';
 import { idle } from './intent.ts';
-import { isMoored } from './mooring.ts';
+import { castOff, isMoored } from './mooring.ts';
 import { push, slow } from './motion.ts';
+import { clearOrders } from './orders.ts';
 import { shift } from './pos.ts';
 import { furled, lower, orderSail } from './sails.ts';
 import { spill } from './stack.ts';
@@ -31,6 +32,10 @@ export interface HullDef {
    * ram, gives the circles that cover it.
    */
   circles?: [number, number, number][];
+  /** What a player pays, in gold, to change their ship for one of this kind. Left out for a kind that nothing is changed for. */
+  price?: number;
+  /** The kinds of ship one of this kind may be changed for, by id. Each must have a price. Left out for a kind that is changed for nothing. */
+  upgradeTo?: string[];
 }
 
 /** A hull as its questions need it: the circles, and how far from midships anything of her reaches. */
@@ -96,6 +101,38 @@ export function createShip(game: World & { nextId: number }, kind: KindId, x: nu
     // Only a ship that is someone's can be given orders.
     ...(owner === undefined ? {} : { orders: [] }),
   }) as Ship;
+}
+
+/** Why a player cannot change a ship for one of another kind, or '' if they can. `by` is the player. It may be done wherever she is, and is paid for out of the player's gold. */
+export function becomeBlock(ship: Ship, to: KindId, by: Player): string {
+  if (ship.owner !== by.id) return 'Not your ship';
+  if (ship.hull.sinking > 0) return 'She is sinking';
+  if (!def(ship, 'hull').upgradeTo?.includes(to)) return 'She cannot be changed for that';
+  if (by.gold < kindDef(to).hull!.price!) return 'Not enough gold';
+  return '';
+}
+
+/**
+ * Change a ship for one of another kind, where she lies. She is the same entity: she keeps her
+ * id, her owner, her place, her heading, her way, the sail she has set and her cargo, and
+ * whoever is aboard stays aboard. Everything her kind decides is the new kind's: she is unhurt,
+ * she carries its standard guns, loaded, and nothing fitted to her before, and her hold is the
+ * size of its hold. If she carries more than that she keeps it, and takes no more until she is
+ * under it. She is cast off, since her berth may now be too short for her, and her orders are
+ * forgotten. The `upgrade-ship` command calls this, once `becomeBlock` has nothing against it.
+ *
+ * Her hull may now lie over land, a pier or another ship: the systems that ground ships and
+ * part them push her clear over the ticks that follow. Someone standing on her deck where the
+ * new deck does not reach is brought inside its rail by `stepWalking` in the same tick.
+ */
+export function rebuild(ship: Ship, to: KindId): void {
+  const d = kindDef(to);
+  ship.kind = to;
+  mend(ship.health, d.health!);
+  ship.guns = loaded(d.guns!);
+  resize(ship.storage, d.storage!.capacity);
+  clearOrders(ship);
+  castOff(ship);
 }
 
 /**

@@ -106,6 +106,9 @@ function pressButton(s: State, shift: boolean, buttons: readonly Button[]): Step
     case 'fit':
       // The screen stays open, so that the next mount can be seen to.
       return step(s, { send: { c: 'fit', ship: press.ship, mount: press.mount, gun: press.gun } });
+    case 'upgrade-ship':
+      // The screen stays open here too, and shows her as she now is once the server has changed her.
+      return step(s, { send: { c: 'upgrade-ship', ship: press.ship, to: press.to } });
   }
 }
 

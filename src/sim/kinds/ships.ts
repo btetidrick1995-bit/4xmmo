@@ -1,7 +1,8 @@
 import type { KindDef } from '../kinds.ts';
 import { broadside, GUNS } from './guns.ts';
 
-// What sails. Add a ship by adding a row.
+// What sails. Add a ship by adding a row. A row's hull says what a player pays in gold to change
+// their ship for one of this kind, and which kinds one of this kind may be changed for.
 
 /** Where the Reaver's gun bastions stand: how far forward of midships, how far out from her middle line the bastion is, and how far out the muzzle of the cannon she carries there as standard. */
 const REAVER_BASTIONS = [
@@ -17,18 +18,18 @@ export const SHIPS = {
   sloop: {
     name: 'Sloop',
     family: 'ship',
-    hull: { length: 20, beam: 6 },
+    hull: { length: 20, beam: 6, price: 300, upgradeTo: ['brig'] },
     sails: { speed: 1.25, accel: 1.4, turn: 1.5, masts: [{ x: 1.5, yard: 6 }] },
     health: { max: 50 },
     guns: { mounts: broadside('light-cannon', [3, -3], 6) },
     storage: { capacity: 1000 },
     patrol: { behaviour: 'flee', weight: 4, cargo: [4, 9] },
   },
-  /** A small ship with room to grow: three mounts a side, and a gun on only the foremost of each when she is new. Nobody sails one but a player. */
+  /** A small ship with room to grow: three mounts a side, and a gun on only the foremost of each when she is new. Nobody sails one but a player, and she has no price, since nothing is changed for her. */
   cutter: {
     name: 'Cutter',
     family: 'ship',
-    hull: { length: 20, beam: 6 },
+    hull: { length: 20, beam: 6, upgradeTo: ['sloop', 'brig'] },
     sails: { speed: 1.25, accel: 1.4, turn: 1.5, masts: [{ x: 1.5, yard: 6 }] },
     health: { max: 50 },
     guns: { mounts: broadside('light-cannon', [4, 0, -4], 6, [0]) },
@@ -38,7 +39,7 @@ export const SHIPS = {
   brig: {
     name: 'Brig',
     family: 'ship',
-    hull: { length: 28, beam: 8 },
+    hull: { length: 28, beam: 8, price: 600, upgradeTo: ['reaver', 'galleon'] },
     sails: {
       speed: 1,
       accel: 1,
@@ -57,7 +58,7 @@ export const SHIPS = {
   galleon: {
     name: 'Galleon',
     family: 'ship',
-    hull: { length: 42, beam: 12 },
+    hull: { length: 42, beam: 12, price: 1500 },
     sails: {
       speed: 0.7,
       accel: 0.6,
@@ -80,6 +81,7 @@ export const SHIPS = {
     hull: {
       length: 30,
       beam: 7.4,
+      price: 1000,
       // Her body, a bastion on each side for every gun, and her ram. Her horns are for show.
       circles: [
         [11, 0, 2.8],

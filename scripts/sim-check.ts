@@ -32,7 +32,7 @@ import { BUILD_REACH, WORK_TIME, cancelJob, checkPlacement, demolishBlock, jobPr
 import { fireCannonball } from '../src/sim/components/cannonball.ts';
 import { GUNS } from '../src/sim/kinds/guns.ts';
 import { canFire, fit, fitBlock, gunReach, muzzleOn, restoreGuns, orderFire, sideLoaded } from '../src/sim/components/guns.ts';
-import { collideShip, hullMetBetween, hullShape, pointInHull, separateShips, SINK_TIME } from '../src/sim/components/hull.ts';
+import { becomeBlock, collideShip, hullMetBetween, hullShape, pointInHull, separateShips, SINK_TIME } from '../src/sim/components/hull.ts';
 import type { Ship } from '../src/sim/components/hull.ts';
 import { drive, speed } from '../src/sim/components/motion.ts';
 import { ARRIVE } from '../src/sim/orders/move.ts';
@@ -494,6 +494,131 @@ check('out of range falls short', far.hulk.health.hp === def(far.hulk, 'health')
     for (let i = 0; i < 3 / STEP; i++) tick(g, { turn: 0 }, STEP);
     const off = def(hulk, 'health').max - hulk.health.hp;
     check('a broadside of bronze cannon hits a quarter harder than one of iron', off === 40 && gunReach(g.player) === 250, `${off} off a hull, where iron takes 32; reach ${gunReach(g.player)} m`);
+  }
+  {
+    // Changing a ship for one of another kind. A brig under way, hurt, with her guns just fired and more in her hold than a Reaver holds, becomes a Reaver for 1000 gold.
+    const g = soloGame(1, SPAWN);
+    const ship = g.player;
+    const me = g.local;
+    orderSail(ship.sails, 3);
+    for (let i = 0; i < 6 / STEP; i++) tick(g, { turn: 0.5 }, STEP);
+    orderFire(ship, ship.pos.x + 80 * Math.cos(ship.heading + Math.PI / 2), ship.pos.y + 80 * Math.sin(ship.heading + Math.PI / 2));
+    for (let i = 0; i < 1 / STEP; i++) tick(g, { turn: 0 }, STEP);
+    ship.health.hp = 40;
+    addItem(ship.storage, 'timber', 48);
+    ship.orders = [{ do: 'move', x: SPAWN.x + 200, y: SPAWN.y }];
+    earn(me, 1200);
+    const before = { id: ship.id, owner: ship.owner, x: ship.pos.x, y: ship.pos.y, heading: ship.heading, vx: ship.motion.vx, vy: ship.motion.vy, notch: ship.sails.notch, set: ship.sails.set, items: JSON.stringify(ship.storage.items), reloading: ship.guns.mounts.filter((gun) => gun.reload > 0).length };
+    const allowed = becomeBlock(ship, 'reaver', me);
+    applyCommand(g, me, { c: 'upgrade-ship', ship: ship.id, to: 'reaver' });
+    const same = g.player === ship && ship.id === before.id && ship.owner === before.owner && ship.owner === me.id && ship.pos.x === before.x && ship.pos.y === before.y && ship.heading === before.heading && ship.motion.vx === before.vx && ship.motion.vy === before.vy && ship.sails.notch === before.notch && ship.sails.set === before.set;
+    check('a ship changed for another kind is the same ship: her id, owner, place, heading, way and sail are kept', allowed === '' && ship.kind === 'reaver' && same && speed(ship.motion) > 5, `a ${kindDef(ship.kind).name}, id ${ship.id}, still making ${speed(ship.motion).toFixed(1)} m/s with ${ship.sails.notch} of sail ordered`);
+    const standard = def(ship, 'guns').mounts;
+    const armed = ship.guns.mounts.length === standard.length && ship.guns.mounts.every((gun, i) => gun.gun === (standard[i].standard ?? null) && gun.reload === 0 && gun.fireIn === -1);
+    check('she is unhurt, carries the new kind\'s standard guns, loaded, and her orders are forgotten', ship.health.hp === KINDS.reaver.health.max && before.reloading > 0 && armed && standard.length === 10 && ship.orders?.length === 0, `hull 40 → ${ship.health.hp}; ${ship.guns.mounts.length} guns, ${ship.guns.mounts.filter((gun) => gun.reload > 0).length} loading where ${before.reloading} were; ${ship.orders?.length} orders`);
+    // 48 crates of timber are 2400, and a Reaver holds 2000: she keeps them all, takes no more, and takes more again once she is under.
+    const over = storageUsed(ship.storage);
+    const refusedMore = addItem(ship.storage, 'timber', 1);
+    transfer(ship.storage, createStorage(10000), 'timber', 9);
+    const tookAgain = addItem(ship.storage, 'timber', 5);
+    check('her cargo is kept, her hold is the new kind\'s, and one that is over full takes no more until it is under', JSON.stringify({ timber: 48 }) === before.items && over === 2400 && ship.storage.capacity === KINDS.reaver.storage.capacity && refusedMore === 0 && tookAgain === 1 && storageUsed(ship.storage) === 2000, `${over} in a hold of ${ship.storage.capacity}: took ${refusedMore} more; with 9 crates out, took ${tookAgain} of 5`);
+    check('the price of the new kind is paid in gold', me.gold === 200 && KINDS.reaver.hull.price === 1000, `1200 gold → ${me.gold}`);
+    // She still sails and fights as any ship of her new kind: under full sail, and firing to starboard.
+    for (let i = 0; i < 6 / STEP; i++) tick(g, { turn: 0.3 }, STEP);
+    const fired = orderFire(ship, ship.pos.x + 80 * Math.cos(ship.heading + Math.PI / 2), ship.pos.y + 80 * Math.sin(ship.heading + Math.PI / 2));
+    for (let i = 0; i < 2 / STEP; i++) tick(g, { turn: 0 }, STEP);
+    const loading = ship.guns.mounts.filter((gun) => gun.reload > 0).length;
+    check('a ship that has been changed still sails and fires', fired && loading === 5 && speed(ship.motion) > topSpeed(def(ship, 'sails')) * 0.9 && isAtHelm(g.person), `${speed(ship.motion).toFixed(1)} m/s of ${topSpeed(def(ship, 'sails')).toFixed(1)}; ${loading} guns of a side fired`);
+  }
+  {
+    // What is refused costs nothing and changes nothing: too little gold, a kind hers is not changed for, what is not a kind of ship or not a kind at all, a ship going down, and somebody else's.
+    const g = soloGame(1, SPAWN);
+    const ship = g.player;
+    const me = g.local;
+    earn(me, 1000);
+    const stranger = shipAt(g, SPAWN.x + 200, SPAWN.y, 'brig');
+    const whys = [becomeBlock(ship, 'reaver', me), becomeBlock(ship, 'galleon', me), becomeBlock(ship, 'sloop', me), becomeBlock(ship, 'brig', me), becomeBlock(stranger, 'reaver', me)];
+    for (const bad of [
+      { c: 'upgrade-ship', ship: ship.id, to: 'galleon' },
+      { c: 'upgrade-ship', ship: ship.id, to: 'sloop' },
+      { c: 'upgrade-ship', ship: ship.id, to: 'brig' },
+      { c: 'upgrade-ship', ship: ship.id, to: 'cutter' },
+      { c: 'upgrade-ship', ship: ship.id, to: 'person' },
+      { c: 'upgrade-ship', ship: ship.id, to: 'toString' },
+      { c: 'upgrade-ship', ship: ship.id, to: 7 },
+      { c: 'upgrade-ship', ship: 'her', to: 'reaver' },
+      { c: 'upgrade-ship', ship: stranger.id, to: 'reaver' },
+      { c: 'upgrade-ship', ship: g.person.id, to: 'reaver' },
+    ]) applyCommand(g, me, bad);
+    spend(me, 1);
+    applyCommand(g, me, { c: 'upgrade-ship', ship: ship.id, to: 'reaver' });
+    const short = becomeBlock(ship, 'reaver', me);
+    earn(me, 1);
+    ship.hull.sinking = 1e-6;
+    const sinking = becomeBlock(ship, 'reaver', me);
+    applyCommand(g, me, { c: 'upgrade-ship', ship: ship.id, to: 'reaver' });
+    check('a ship is not changed for a kind hers is not changed for, with too little gold, while she is sinking, or if she is another\'s, and none of it costs anything', whys.join('|') === '|Not enough gold|She cannot be changed for that|She cannot be changed for that|Not your ship' && short === 'Not enough gold' && sinking === 'She is sinking' && ship.kind === 'brig' && stranger.kind === 'brig' && me.gold === 1000, `with 1000 gold: reaver ${whys[0] || 'allowed'}, galleon ${whys[1]}, sloop ${whys[2]}, another's ${whys[4]}; with 999: ${short}; going down: ${sinking}; ${me.gold} gold, still a ${ship.kind}`);
+    // What each kind may be changed for, and that each of those has a price.
+    const lines = (Object.keys(KINDS) as KindId[]).filter((id) => kindDef(id).hull).map((id) => `${id} → ${(kindDef(id).hull!.upgradeTo ?? []).map((to) => `${to} ${kindDef(to as KindId).hull!.price}`).join(', ') || 'nothing'}`);
+    check('every kind of ship names the kinds it may be changed for, each with a price', lines.join('; ') === 'sloop → brig 600; cutter → sloop 300, brig 600; brig → reaver 1000, galleon 1500; galleon → nothing; reaver → nothing' && checkKinds().length === 0, lines.join('; '));
+  }
+  {
+    // A cutter with a gun bought for an empty mount becomes a sloop: four light cannon, as any sloop, and the gun bought is gone with the mount it stood on.
+    const g = soloGame(1, SPAWN, 'cutter');
+    const ship = g.player;
+    earn(g.local, 400);
+    applyCommand(g, g.local, { c: 'fit', ship: ship.id, mount: 5, gun: 'bronze-light-cannon' });
+    const asCutter = ship.guns.mounts.map((gun) => gun.gun ?? 'none').join(' ');
+    applyCommand(g, g.local, { c: 'upgrade-ship', ship: ship.id, to: 'sloop' });
+    const asSloop = ship.guns.mounts.map((gun) => gun.gun ?? 'none').join(' ');
+    check('nothing fitted is carried over: a cutter with a gun bought for her becomes a sloop with a sloop\'s guns', asCutter === 'light-cannon light-cannon none none none bronze-light-cannon' && ship.kind === 'sloop' && asSloop === 'light-cannon light-cannon light-cannon light-cannon' && g.local.gold === 0, `${asCutter} → ${asSloop}; ${g.local.gold} gold left of 400`);
+  }
+  {
+    // Whoever is aboard stays aboard. At the helm they are still at the helm, which is where the new hull has it. On deck, at a brig's rail, which is
+    // wider than a Reaver's, they are inside the Reaver's rail by the end of the tick in which she was changed.
+    const g = soloGame(1, SPAWN, 'sloop');
+    earn(g.local, 600);
+    queueCommand(g, g.local, { c: 'upgrade-ship', ship: g.player.id, to: 'brig' });
+    tick(g, { turn: 0 }, STEP);
+    const helm = helmPosition(g.player);
+    const atWheel = isAtHelm(g.person) && Math.hypot(g.person.pos.x - (g.player.pos.x + Math.cos(g.player.heading) * helm.x), g.person.pos.y - (g.player.pos.y + Math.sin(g.player.heading) * helm.x)) < 1e-6 && helm.x === -KINDS.brig.hull.length * 0.3;
+    const d = soloGame(1, SPAWN);
+    earn(d.local, 1000);
+    const rail = (KINDS.brig.hull.beam / 2) * 0.74 - PERSON_RADIUS;
+    standOnDeck(d.person, d.player, 0, rail);
+    queueCommand(d, d.local, { c: 'upgrade-ship', ship: d.player.id, to: 'reaver' });
+    tick(d, { turn: 0 }, STEP);
+    const at = d.person.place;
+    const newRail = (KINDS.reaver.hull.beam / 2) * 0.74 - PERSON_RADIUS;
+    const onDeck = at.at === 'deck' && at.ship === d.player.id && Math.abs(at.y) <= newRail + 1e-9 && newRail < rail && pointInHull(d.player, d.person.pos.x, d.person.pos.y, 0);
+    check('someone at the helm of a ship that is changed is still at her helm, and someone on her deck is still aboard and inside her rail', g.player.kind === 'brig' && atWheel && d.player.kind === 'reaver' && onDeck, `helm ${helm.x.toFixed(1)} m from midships of the brig; on deck ${rail.toFixed(2)} m out on a brig → ${at.at === 'deck' ? at.y.toFixed(2) : at.at} m on a Reaver, whose rail is at ${newRail.toFixed(2)}`);
+  }
+  {
+    // A brig in her berth becomes a galleon, half as long again and half as wide again. She is cast off, and her hull now lies over the pier: the grounding
+    // system pushes her clear of it. A hulk lying close alongside a brig at sea is parted from the galleon she becomes.
+    const home = soloGame(1, 'home');
+    const ship = home.player;
+    earn(home.local, 1500);
+    const wasMoored = ship.mooring !== undefined;
+    const lay = { x: ship.pos.x, y: ship.pos.y };
+    applyCommand(home, home.local, { c: 'upgrade-ship', ship: ship.id, to: 'galleon' });
+    const castOffNow = ship.mooring === undefined;
+    for (let i = 0; i < 10 / STEP; i++) tick(home, { turn: 0 }, STEP);
+    const moved = Math.hypot(ship.pos.x - lay.x, ship.pos.y - lay.y);
+    const clearOfPier = hullShape(def(ship, 'hull')).circles.every(([cx, cy, r]) => {
+      const x = ship.pos.x + Math.cos(ship.heading) * cx - Math.sin(ship.heading) * cy;
+      const y = ship.pos.y + Math.sin(ship.heading) * cx + Math.cos(ship.heading) * cy;
+      return distanceToNearestObstacle(home, x, y, 'water') >= r * 0.8 - 0.05 && distanceToNearestShoreline(x, y) >= r * 0.8 - 0.05;
+    });
+    const sea = soloGame(1, SPAWN);
+    earn(sea.local, 1500);
+    const hulk = shipAt(sea, SPAWN.x + 9, SPAWN.y, 'brig', 99);
+    stow(sea.player.sails);
+    applyCommand(sea, sea.local, { c: 'upgrade-ship', ship: sea.player.id, to: 'galleon' });
+    for (let i = 0; i < 5 / STEP; i++) tick(sea, { turn: 0 }, STEP);
+    const apart = Math.hypot(hulk.pos.x - sea.player.pos.x, hulk.pos.y - sea.player.pos.y);
+    const finite = [ship, sea.player, hulk].every((o) => [o.pos.x, o.pos.y, o.heading, o.motion.vx, o.motion.vy].every(Number.isFinite));
+    check('a ship changed in her berth is cast off and pushed clear of the pier, and one changed alongside another is parted from her', wasMoored && castOffNow && clearOfPier && finite && apart >= 10 - 0.1 && ship.hull.sinking === 0 && ship.health.hp === KINDS.galleon.health.max, `in her berth: cast off, moved ${moved.toFixed(1)} m in 10 s, ${ship.hull.aground ? 'still touching' : 'afloat'}; alongside a hulk 9 m off: ${apart.toFixed(1)} m apart after 5 s`);
   }
   // What a save says of her guns is put back a mount at a time, and what cannot be is left as she is built.
   const back = shipAt(soloGame(1, SPAWN), SPAWN.x, SPAWN.y, 'brig', 0);

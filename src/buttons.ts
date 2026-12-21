@@ -33,7 +33,9 @@ export type Press =
   /** A mount's row on the refit screen: the screen lists the guns that could go on that mount. */
   | { do: 'choose-mount'; mount: number }
   /** A gun on the refit screen: has that gun stood on that mount of that ship, for its price in gold. */
-  | { do: 'fit'; ship: number; mount: number; gun: GunId };
+  | { do: 'fit'; ship: number; mount: number; gun: GunId }
+  /** A kind of ship on the refit screen: has that ship changed for one of that kind, for its price in gold. */
+  | { do: 'upgrade-ship'; ship: number; to: KindId };
 
 /** The button at a point on screen, if there is one. Later ones are drawn on top, so they come first. */
 export function buttonAt(buttons: readonly Button[], x: number, y: number): Button | null {

@@ -2,6 +2,7 @@ import { transfer } from './items.ts';
 import type { ItemId } from './items.ts';
 import { ITEMS } from './items.ts';
 import { fit, fitBlock, orderFire } from './components/guns.ts';
+import { becomeBlock, rebuild } from './components/hull.ts';
 import type { Ship } from './components/hull.ts';
 import { GUNS } from './kinds/guns.ts';
 import type { GunId } from './kinds/guns.ts';
@@ -16,6 +17,7 @@ import { act } from './inspect.ts';
 import type { Ref } from './inspect.ts';
 import { BUILDABLE, buildings, cancelJob, hasJob, markDemolish, markUpgrade, placeGhost } from './components/building.ts';
 import { counterpart, nearContainer } from './components/storage.ts';
+import { kindDef, KINDS } from './kinds.ts';
 import type { KindId } from './kinds.ts';
 import { isAtHelm } from './components/place.ts';
 
@@ -29,6 +31,8 @@ export type Command =
   | { c: 'fire'; x: number; y: number }
   /** Stand another gun on one of the mounts of a ship of yours, in place of the one there. `mount` is its place in her kind's list of mounts. */
   | { c: 'fit'; ship: number; mount: number; gun: GunId }
+  /** Change a ship of yours for one of another kind, where she lies, for that kind's price in gold. 'upgrade' is a building's. */
+  | { c: 'upgrade-ship'; ship: number; to: KindId }
   /** The F key: take or leave the helm, climb aboard. */
   | { c: 'interact' }
   /** Hold F: dock, cast off, or jump overboard. */
@@ -89,6 +93,16 @@ export function applyCommand(game: Game, who: Player, raw: unknown): void {
       // The gun is paid for in the player's gold, which fitBlock has seen is enough. The gun taken off is given up, and nothing is paid back for it.
       spend(who, GUNS[gun].price);
       fit(s as Ship, mount, gun);
+      return;
+    }
+    case 'upgrade-ship': {
+      const s = num(cmd.ship) ? byId(game, cmd.ship) : undefined;
+      if (!s?.hull || !s.guns || typeof cmd.to !== 'string' || !Object.hasOwn(KINDS, cmd.to)) return;
+      const to = cmd.to as KindId;
+      if (becomeBlock(s as Ship, to, who) !== '') return;
+      // becomeBlock has seen that her kind may be changed for this one, so it is a ship with a price, and that the player has the gold.
+      spend(who, kindDef(to).hull!.price!);
+      rebuild(s as Ship, to);
       return;
     }
     case 'interact':

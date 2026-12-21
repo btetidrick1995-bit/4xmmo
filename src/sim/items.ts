@@ -74,6 +74,11 @@ export function restoreItems(s: Storage, items: Partial<Record<ItemId, number>>)
   s.items = { ...items };
 }
 
+/** Have room for this much from now on. What is in it stays, even if that is more than there is now room for: it then takes nothing more until enough has been taken out. */
+export function resize(s: Storage, capacity: number): void {
+  s.capacity = capacity;
+}
+
 export function storageUsed(s: Storage): number {
   let used = 0;
   for (const id in s.items) used += (s.items[id as ItemId] ?? 0) * ITEMS[id as ItemId].volume;

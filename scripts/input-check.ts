@@ -1,7 +1,7 @@
 // Checks what the keyboard and the mouse lead to, with no browser: each check hands
 // handle() or update() a state and what the player did, and looks at the state and
 // the outputs that come back. Run with `npm run test:input`.
-import { closeStale, pinPointer, showMarks } from '../src/actions.ts';
+import { chooseMount, closeStale, pinPointer, showMarks } from '../src/actions.ts';
 import type { Button } from '../src/buttons.ts';
 import type { Press } from '../src/events.ts';
 import { handle } from '../src/handle.ts';
@@ -10,6 +10,7 @@ import type { Command } from '../src/sim/commands.ts';
 import { addShip } from '../src/sim/game.ts';
 import { each } from '../src/sim/entities.ts';
 import { dropItems } from '../src/sim/components/stack.ts';
+import { rebuild } from '../src/sim/components/hull.ts';
 import type { GameEvent, World } from '../src/sim/game.ts';
 import { placeGhost } from '../src/sim/components/building.ts';
 import { distanceToNearestShoreline } from '../src/sim/islands.ts';
@@ -284,6 +285,17 @@ const frame = (s: State, now: number, keyPresses: Press[] = [], events: GameEven
   const bought = play(chose.state, [{ on: 'mouse', x: 310, y: 110 }, click()], screen);
   const fitted = sent(bought)[0] as Extract<Command, { c: 'fit' }> | undefined;
   check('a click on a mount chooses it, and a click on a gun asks for it to be fitted there', chose.state.refit?.mount === 3 && sent(chose).length === 0 && none.state.refit?.mount === 0 && sent(bought).length === 1 && fitted?.c === 'fit' && fitted.ship === ship.id && fitted.mount === 3 && fitted.gun === 'bronze-light-cannon' && bought.state.refit?.mount === 3, `mount row: ${JSON.stringify(chose.state.refit)}; a mount she has not: ${JSON.stringify(none.state.refit)}; gun: sent ${JSON.stringify(fitted)}, still open on ${bought.state.refit?.mount}`);
+
+  // A kind of ship she can be changed for, as the screen lays it out at its foot. A click asks for her to be changed, and the screen stays open.
+  const kinds: Button[] = [...screen, { x: 30, y: 300, w: 560, h: 40, press: { do: 'upgrade-ship', ship: ship.id, to: 'sloop' } }];
+  const changed = play(chose.state, [{ on: 'mouse', x: 40, y: 310 }, click()], kinds);
+  const asked = sent(changed)[0] as Extract<Command, { c: 'upgrade-ship' }> | undefined;
+  // The server then changes her: a cutter with her sixth mount chosen becomes a sloop, which has four, and the screen goes back to her first.
+  const five = chooseMount(play(cutter(), [key('KeyR')]).state, 5);
+  const kept = closeStale(five).refit;
+  rebuild(five.me.ship, 'sloop');
+  const after = closeStale(five);
+  check('a click on a kind of ship asks for her to be changed for it, and a mount she no longer has is not left chosen', sent(changed).length === 1 && asked?.c === 'upgrade-ship' && asked.ship === ship.id && asked.to === 'sloop' && played(changed).includes('click') && changed.state.refit?.mount === 3 && five.refit?.mount === 5 && kept?.mount === 5 && after.refit?.mount === 0, `sent ${JSON.stringify(asked)}, still open on ${changed.state.refit?.mount}; mount 5 of a cutter chosen: ${JSON.stringify(kept)}, and once she is a sloop: ${JSON.stringify(after.refit)}`);
 
   // A click beside the panel, on the ship herself, which would fire her guns or, with Shift, select her.
   const beside = at(opened.state, ship.pos.x, ship.pos.y);

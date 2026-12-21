@@ -33,11 +33,15 @@ export function takeWorld(s: State, world: World, you: number): State {
  * What is open has to still be there: walk away from a container, or lose it, and it closes,
  * and something that no longer exists deselects itself. What is in hand is put
  * away when it can no longer be held. The refit screen shuts when the player leaves the helm
- * or the ship begins to sink.
+ * or the ship begins to sink, and if she has been changed for a kind of ship that has no such
+ * mount as the one chosen, it goes back to her first.
  */
 export function closeStale(s: State): State {
   const at = nearContainer(s.world, s.me);
   // At the wheel or in the water there is nothing in hand, and a grenade is only in hand while there is one.
+  const ship = refitting(s);
+  const mounts = ship ? def(ship, 'guns').mounts : [];
+  const refit = !s.refit || !ship ? null : s.refit.mount !== null && mounts[s.refit.mount] ? s.refit : { mount: mounts.length ? 0 : null };
   const hand = !handsFree(s) || (s.hand === 'grenade' && !hasGrenade(s)) ? 'weapon' : s.hand;
   return {
     ...s,
@@ -45,7 +49,7 @@ export function closeStale(s: State): State {
     selected: s.selected && inspect(s.world, s.selected, s.me) ? s.selected : null,
     hand,
     menu: s.menu && hand === 'hammer',
-    refit: refitting(s) ? s.refit : null,
+    refit,
   };
 }
 

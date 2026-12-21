@@ -1,6 +1,7 @@
 import type { Button } from '../buttons.ts';
 import { fitBlock, sideOf } from '../sim/components/guns.ts';
 import type { Mount } from '../sim/components/guns.ts';
+import { becomeBlock } from '../sim/components/hull.ts';
 import type { Ship } from '../sim/components/hull.ts';
 import type { Player } from '../sim/game.ts';
 import { def, kindDef } from '../sim/kinds.ts';
@@ -14,9 +15,11 @@ import { refitting } from '../view.ts';
 // It is a panel of two columns. The left column is everything about the ship that can be changed,
 // a section at a time, one row for each thing: today that is one section, her guns, with a row
 // for each mount. The right column lists what could go where the chosen row is, each with its
-// price, and greyed with the reason when it cannot be bought. A new section (another kind of
-// ship to change her for, her sails and rudder) is another heading and its rows in the left
-// column, and its choices in the right.
+// price, and greyed with the reason when it cannot be bought. A new section of things fitted to
+// her (her sails and rudder) is another heading and its rows in the left column, and its choices
+// in the right. Across the foot of the panel, under both columns, are the kinds of ship she can be
+// changed for, each with its price. That is not something fitted to a part of her, so it has no
+// row to choose first: a click on a kind changes her for it at once.
 
 const BACK = 'rgba(8, 24, 36, 0.92)';
 const TEXT = '#e8f3f8';
@@ -46,6 +49,8 @@ const CHOICE = 44;
 /** The panel keeps this far above the foot of the view, clear of the ship's panel there. Its rows are made shorter to fit, down to `MIN_ROW`. */
 const BELOW = 224;
 const MIN_ROW = 18;
+/** How far the kinds of ship she can be changed for stand below the two columns. */
+const SECTION_GAP = 10;
 
 const SIDE_NAMES = ['Port', 'Starboard'];
 const SIZE_NAMES: Record<GunSize, string> = { 1: 'small', 2: 'medium', 3: 'large' };
@@ -92,11 +97,16 @@ export function drawRefit(ctx: CanvasRenderingContext2D, s: State): Button[] {
   // Only the guns there is room for on the chosen mount are listed: the smallest first, and of a size the cheapest first.
   const guns = chosen === null ? [] : (Object.keys(GUNS) as GunId[]).filter((id) => GUNS[id].size <= mounts[chosen].takes).sort((a, b) => GUNS[a].size - GUNS[b].size || GUNS[a].price - GUNS[b].price);
 
-  // The size of the panel: as tall as the longer of its columns, with the rows shortened if the view is not tall enough.
+  // The kinds of ship she can be changed for, and how much of the panel's height they take at its foot: none if there are none.
+  const kinds = (def(ship, 'hull').upgradeTo ?? []) as KindId[];
+  const kindsHeight = kinds.length ? SECTION_GAP + HEAD + kinds.length * CHOICE : 0;
+
+  // The size of the panel: as tall as the longer of its columns and what is under them, with the rows shortened if the view is not tall enough.
   const W = Math.min(WIDTH, w - LEFT * 2);
-  const room = h - TOP - BELOW - TITLE - HEAD - FOOT;
+  const room = h - TOP - BELOW - TITLE - HEAD - FOOT - kindsHeight;
   const row = Math.max(MIN_ROW, Math.min(ROW, Math.floor(room / Math.max(1, list.length))));
-  const H = TITLE + HEAD + Math.max(list.length * row, guns.length * CHOICE, CHOICE) + FOOT;
+  const columns = Math.max(list.length * row, guns.length * CHOICE, CHOICE);
+  const H = TITLE + HEAD + columns + kindsHeight + FOOT;
   const x0 = LEFT;
   const y0 = TOP;
 
@@ -123,6 +133,7 @@ export function drawRefit(ctx: CanvasRenderingContext2D, s: State): Button[] {
   drawMounts(ctx, x0 + PAD, y0 + TITLE, row, ship, list, chosen, buttons);
   const rx = x0 + PAD + LIST + GAP;
   drawGuns(ctx, rx, y0 + TITLE, x0 + W - PAD - rx, ship, s.me, list, chosen, guns, buttons);
+  if (kinds.length) drawKinds(ctx, x0 + PAD, y0 + TITLE + HEAD + columns + SECTION_GAP, W - PAD * 2, ship, s.me, kinds, buttons);
 
   ctx.textAlign = 'center';
   ctx.fillStyle = DIM;
@@ -197,5 +208,48 @@ function drawGuns(ctx: CanvasRenderingContext2D, x: number, y0: number, width: n
       ctx.fillStyle = DIM;
       ctx.fillText(block, x + width - 10, y + 29);
     } else buttons.push({ x, y, w: width, h: CHOICE - 4, press: { do: 'fit', ship: ship.id, mount: chosen, gun: id } });
+  });
+}
+
+/** What to say of a kind of ship under its name: how long she is, how many guns she carries when new and on how many mounts, how much she can take and how much she holds. */
+function shipNumbers(kind: KindId): string {
+  const d = kindDef(kind);
+  const mounts = d.guns!.mounts;
+  const carried = mounts.filter((m) => m.standard !== undefined).length;
+  const guns = carried === mounts.length ? `${carried} guns` : `${carried} guns on ${mounts.length} mounts`;
+  return `${d.hull!.length} m long · ${guns} · hull ${d.health!.max} · hold ${d.storage!.capacity.toLocaleString('en-US')}`;
+}
+
+/**
+ * Across the foot of the panel: every kind of ship she can be changed for, with its price. One that
+ * can be paid for is a button, and a click on it changes her at once; one that cannot is greyed, with
+ * the reason the rules give.
+ */
+function drawKinds(ctx: CanvasRenderingContext2D, x: number, y0: number, width: number, ship: Ship, me: Player, kinds: KindId[], buttons: Button[]): void {
+  heading(ctx, x, y0, 'Change her for another ship · made whole, cargo kept, guns not carried over');
+  kinds.forEach((to, r) => {
+    const d = kindDef(to);
+    const y = y0 + HEAD + r * CHOICE;
+    const block = becomeBlock(ship, to, me);
+    ctx.fillStyle = block ? ROW_FILL : BUY_FILL;
+    ctx.beginPath();
+    ctx.roundRect(x, y, width, CHOICE - 4, 6);
+    ctx.fill();
+    ctx.textAlign = 'left';
+    ctx.font = `600 13px ${FONT}`;
+    ctx.fillStyle = block ? DIM : TEXT;
+    ctx.fillText(d.name, x + 10, y + 13);
+    ctx.font = `11px ${FONT}`;
+    ctx.fillStyle = block ? FAINT : DIM;
+    ctx.fillText(shipNumbers(to), x + 10, y + 29);
+    ctx.textAlign = 'right';
+    ctx.font = `600 13px ${FONT}`;
+    ctx.fillStyle = block ? FAINT : GOLD;
+    ctx.fillText(`${d.hull!.price} gold`, x + width - 10, y + 13);
+    if (block) {
+      ctx.font = `11px ${FONT}`;
+      ctx.fillStyle = DIM;
+      ctx.fillText(block, x + width - 10, y + 29);
+    } else buttons.push({ x, y, w: width, h: CHOICE - 4, press: { do: 'upgrade-ship', ship: ship.id, to } });
   });
 }
