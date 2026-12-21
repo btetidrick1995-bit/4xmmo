@@ -137,6 +137,7 @@ const EVENT_SOUND: Record<Exclude<GameEvent['type'], 'impact'>, SoundId> = {
   throw: 'toss', explode: 'explosion',
   fire: 'cannon', splash: 'splash', sunk: 'sunk',
   swing: 'swing', 'creature-hit': 'punch', 'creature-die': 'creatureDie', 'player-hit': 'hurt', 'player-die': 'death',
+  collision: 'hit',
   docked: 'docked', 'cast-off': 'castOff', 'dock-refused': 'refused',
   supplied: 'hammer', built: 'built', demolished: 'demolished',
   chop: 'thud', felled: 'demolished',

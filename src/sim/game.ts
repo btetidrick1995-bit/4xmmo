@@ -50,6 +50,8 @@ type Happening =
   | { type: 'splash'; x: number; y: number }
   /** Shot came down: `shot` is its kind, `surface` is what on, `dir` the way it was going. On a hull, `ship` is hers; on a structure, `on` is its kind. */
   | { type: 'impact'; x: number; y: number; shot: KindId; surface: Surface; dir: number; ship?: number; on?: KindId }
+  /** A ship ran into land, a pier or another ship hard enough to be hurt. `speed` is how fast she drove into it, in metres a second. */
+  | { type: 'collision'; x: number; y: number; ship: number; speed: number }
   | { type: 'sunk'; x: number; y: number }
   | { type: 'swing'; x: number; y: number; dir: number; armed: boolean }
   | { type: 'shoot'; x: number; y: number; dir: number; item: ItemId }

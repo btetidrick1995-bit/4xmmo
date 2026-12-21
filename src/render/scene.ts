@@ -13,7 +13,7 @@ import { drawBuildCursor, drawNames, drawOrders, drawSelection, drawSupplyRanges
 import { drawBalls, drawGrenades, drawShots } from './draw/projectiles.ts';
 import { drawAim, drawFiringArcs, drawMarks, drawShip } from './draw/ship.ts';
 import { drawCrown, drawRock, drawTrunk } from './draw/nature.ts';
-import { drawLand, drawShallows, drawWaves, WATER } from './draw/terrain.ts';
+import { drawLand, drawShallows, drawSurf, drawWaves, WATER } from './draw/terrain.ts';
 import { visible } from './frame.ts';
 import type { Frame } from './frame.ts';
 import type { Scenery } from './scenery.ts';
@@ -49,6 +49,7 @@ export function drawScene(ctx: CanvasRenderingContext2D, s: State, scenery: Scen
   drawShallows(f);
   drawWaves(f);
   for (const wake of wakes.values()) wake.draw(ctx);
+  drawSurf(f);
   drawLand(f);
   for (const e of eachOf(world, 'rock', 'pos')) drawRock(f, e);
   for (const e of eachOf(world, 'tree', 'pos')) drawTrunk(f, e);
