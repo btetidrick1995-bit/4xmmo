@@ -24,6 +24,16 @@ export const SHIPS = {
     storage: { capacity: 1000 },
     patrol: { behaviour: 'flee', weight: 4, cargo: [4, 9] },
   },
+  /** A small ship with room to grow: three mounts a side, and a gun on only the foremost of each when she is new. Nobody sails one but a player. */
+  cutter: {
+    name: 'Cutter',
+    family: 'ship',
+    hull: { length: 20, beam: 6 },
+    sails: { speed: 1.25, accel: 1.4, turn: 1.5, masts: [{ x: 1.5, yard: 6 }] },
+    health: { max: 50 },
+    guns: { mounts: broadside('light-cannon', [4, 0, -4], 6, [0]) },
+    storage: { capacity: 1000 },
+  },
   /** The all-rounder. Also what a player starts with. */
   brig: {
     name: 'Brig',

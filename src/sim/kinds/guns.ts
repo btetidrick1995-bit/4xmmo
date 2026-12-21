@@ -54,16 +54,23 @@ export const GUNS = {
 export type GunId = keyof typeof GUNS;
 
 /**
- * A broadside: one gun at each place along the ship, on each side, facing straight out and
+ * A broadside: one mount at each place along the ship, on each side, facing straight out and
  * able to swing about 35 degrees either way. `at` is how far forward of midships each stands,
  * and `beam` is how wide the ship is where they stand. Each mount is as far in from the rail
  * as the gun named is long, so that the muzzle of that gun is at the rail. Each has room for
  * the gun named and for any smaller, and for none bigger.
+ *
+ * She carries the gun named on every mount as standard, unless `filled` is given: it is then
+ * the places in `at`, counting from 0, that start with the gun on each side, and the mounts at
+ * the other places start empty.
  */
-export function broadside(gun: GunId, at: number[], beam: number): Mount[] {
+export function broadside(gun: GunId, at: number[], beam: number, filled?: number[]): Mount[] {
   const y = beam / 2 - GUNS[gun].length;
-  return at.flatMap((x) => [
-    { x, y: -y, face: -Math.PI / 2, arc: 0.6, takes: GUNS[gun].size, standard: gun },
-    { x, y, face: Math.PI / 2, arc: 0.6, takes: GUNS[gun].size, standard: gun },
-  ]);
+  return at.flatMap((x, place) => {
+    const standard = !filled || filled.includes(place) ? { standard: gun } : {};
+    return [
+      { x, y: -y, face: -Math.PI / 2, arc: 0.6, takes: GUNS[gun].size, ...standard },
+      { x, y, face: Math.PI / 2, arc: 0.6, takes: GUNS[gun].size, ...standard },
+    ];
+  });
 }

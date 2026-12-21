@@ -3,7 +3,7 @@ import { def } from '../kinds.ts';
 import type { KindId } from '../kinds.ts';
 import { clamp, wrapAngle } from '../math.ts';
 import { GUNS } from '../kinds/guns.ts';
-import type { GunId, GunSize } from '../kinds/guns.ts';
+import type { GunDef, GunId, GunSize } from '../kinds/guns.ts';
 import { ITEMS } from '../items.ts';
 import { costEntries } from './building.ts';
 import { fireCannonball } from './cannonball.ts';
@@ -12,11 +12,12 @@ import type { Ship } from './hull.ts';
 
 // Guns: a ship's guns. Each stands on a mount, a place on her that it turns about, faces a way
 // and can swing a little either side of it, and loads on its own. Its muzzle is its own length
-// out from the mount. What a gun is (how long it takes to load, how far it
+// out from the mount. A mount may be empty: there is room for a gun there and none stands on
+// it, and it is passed over by everything that loads, fires or measures her guns. What a gun is (how long it takes to load, how far it
 // throws, what it fires) is its row in `kinds/guns.ts`. A ship is ordered to fire at a point:
 // every gun that can bear on it and is loaded goes off, one after another from the bow.
 
-/** Where one gun stands on a ship, and which it is. */
+/** A place on a ship where a gun may stand, and which she carries there as standard. */
 export interface Mount {
   /** The place the gun turns about, in metres forward of midships and to starboard of her middle line. The muzzle is out from here by the length of the gun: see `muzzleOn`. */
   x: number;
@@ -27,19 +28,19 @@ export interface Mount {
   arc: number;
   /** The biggest gun there is room for here. A smaller one goes here too. */
   takes: GunSize;
-  /** The gun she carries here as standard. Which gun stands here now is the ship's own: see `Gun`. */
-  standard: GunId;
+  /** The gun she carries here as standard, or left out for a mount that is empty when she is new. Which gun stands here now is the ship's own: see `Gun`. */
+  standard?: GunId;
 }
 
 export interface GunsDef {
-  /** Every gun she has. */
+  /** Every place she can carry a gun. */
   mounts: Mount[];
 }
 
-/** One gun's state. */
+/** The state of one mount: the gun on it, if there is one, and how ready that is. */
 export interface Gun {
-  /** Which gun stands on this mount now. It starts as the one her kind names for the mount, and may be changed for another. */
-  gun: GunId;
+  /** Which gun stands on this mount now, or null for an empty mount. It starts as the one her kind names for the mount, and may be changed for another. */
+  gun: GunId | null;
   /** Seconds until it is loaded again (0 = ready). */
   reload: number;
   /** Seconds until it fires, if it has been ordered to; -1 if it has not. */
@@ -59,30 +60,39 @@ export type Side = 0 | 1; // 0 = port, 1 = starboard
 /** Seconds from one gun of a side to the next, as they go off. */
 const RIPPLE = 0.09;
 
-/** How far off she can hit with every gun she has: the reach of the one that throws least far. Nearer than this, none of her shot falls short. */
+/** The rows of the guns that stand on her mounts now, bow to stern as her kind lists them. An empty mount adds nothing. */
+function fitted(ship: Ship): GunDef[] {
+  return ship.guns.mounts.flatMap((g) => (g.gun === null ? [] : [GUNS[g.gun]]));
+}
+
+/** How far off she can hit with every gun she has: the reach of the one that throws least far. Nearer than this, none of her shot falls short. 0 for a ship with no gun on any mount. */
 export function gunReach(ship: Ship): number {
-  return Math.min(...ship.guns.mounts.map((g) => GUNS[g.gun].range));
+  const guns = fitted(ship);
+  return guns.length ? Math.min(...guns.map((gun) => gun.range)) : 0;
 }
 
-/** The speed to reckon her shot at when aiming ahead of a ship that is moving: that of her slowest gun, whose shot is longest on the way. */
+/** The speed to reckon her shot at when aiming ahead of a ship that is moving: that of her slowest gun, whose shot is longest on the way. 0 for a ship with no gun on any mount. */
 export function shotSpeed(ship: Ship): number {
-  return Math.min(...ship.guns.mounts.map((g) => GUNS[g.gun].speed));
+  const guns = fitted(ship);
+  return guns.length ? Math.min(...guns.map((gun) => gun.speed)) : 0;
 }
 
-/** Guns for a ship new to the world: all loaded. */
+/** Guns for a ship new to the world: the gun her kind names on each mount, loaded, and no gun where it names none. */
 export function loaded(d: GunsDef): Guns {
-  return { aim: { x: 0, y: 0 }, mounts: d.mounts.map((m) => ({ gun: m.standard, reload: 0, fireIn: -1 })) };
+  return { aim: { x: 0, y: 0 }, mounts: d.mounts.map((m) => ({ gun: m.standard ?? null, reload: 0, fireIn: -1 })) };
 }
 
 /**
  * Put back the guns a ship had when she was saved: `saved` is the id of the gun on each mount, in
- * the order of her kind's mounts. A mount keeps the gun it has where the save names none, names
- * one that no longer exists, or names one there is no longer room for.
+ * the order of her kind's mounts, with null for a mount that was empty. A mount is left as her
+ * kind has it where the save says nothing of it, names a gun that no longer exists, or names
+ * one there is no longer room for.
  */
 export function restoreGuns(guns: Guns, d: GunsDef, saved: unknown): void {
   if (!Array.isArray(saved)) return;
   d.mounts.forEach((m, i) => {
     const id: unknown = saved[i];
+    if (id === null) guns.mounts[i].gun = null;
     if (typeof id === 'string' && Object.hasOwn(GUNS, id) && GUNS[id as GunId].size <= m.takes) guns.mounts[i].gun = id as GunId;
   });
 }
@@ -112,7 +122,7 @@ export function fitBlock(ship: Ship, i: number, gun: GunId, by: number): string 
 }
 
 /**
- * Stand another gun on one of her mounts, in place of the one there. It starts unloaded, and any
+ * Stand a gun on one of her mounts, in place of the one there if there is one. It starts unloaded, and any
  * order the old gun had to fire is dropped. Besides `loaded` and `restoreGuns`, this is the only place that says
  * which gun a mount holds. The `fit` command calls it, once `fitBlock` has nothing against it.
  */
@@ -134,13 +144,17 @@ function onSide(ship: Ship, side: Side): number[] {
   return mounts.flatMap((m, i) => (sideOf(m) === side ? [i] : [])).sort((a, b) => mounts[b].x - mounts[a].x);
 }
 
-/** How ready a side is to fire, 0 to 1: the average of its guns, each as far loaded as it is. */
+/** How ready a side is to fire, 0 to 1: the average of its guns, each as far loaded as it is. 0 for a side with no gun on it. */
 export function sideLoaded(ship: Ship, side: Side): number {
-  const mine = onSide(ship, side);
-  if (!mine.length) return 0;
   let total = 0;
-  for (const i of mine) total += ship.guns.mounts[i].fireIn >= 0 ? 0 : 1 - ship.guns.mounts[i].reload / GUNS[ship.guns.mounts[i].gun].reload;
-  return total / mine.length;
+  let guns = 0;
+  for (const i of onSide(ship, side)) {
+    const g = ship.guns.mounts[i];
+    if (g.gun === null) continue;
+    total += g.fireIn >= 0 ? 0 : 1 - g.reload / GUNS[g.gun].reload;
+    guns++;
+  }
+  return guns ? total / guns : 0;
 }
 
 /** Where in the world a point on a ship is, given in her own frame: metres forward of midships and to starboard. */
@@ -155,9 +169,9 @@ export function pivot(ship: Ship, m: Mount): { x: number; y: number } {
   return inWorld(ship, m.x, m.y);
 }
 
-/** Where on the ship the muzzle of the gun on a mount is, in her own frame: out from the mount, the way it faces, by the length of the gun. For drawing on her. */
+/** Where on the ship the muzzle of the gun on a mount is, in her own frame: out from the mount, the way it faces, by the length of the gun. For drawing on her. An empty mount has no muzzle, and gives the mount's own place. */
 export function muzzleOn(m: Mount, g: Gun): { x: number; y: number } {
-  const { length } = GUNS[g.gun];
+  const length = g.gun === null ? 0 : GUNS[g.gun].length;
   return { x: m.x + Math.cos(m.face) * length, y: m.y + Math.sin(m.face) * length };
 }
 
@@ -167,23 +181,28 @@ export function muzzle(ship: Ship, m: Mount, g: Gun): { x: number; y: number } {
   return inWorld(ship, at.x, at.y);
 }
 
-/** Can the gun on this mount be swung to bear on a point in the world? The angle is taken from the mount, which is what it swings about. */
+/** Could a gun on this mount be swung to bear on a point in the world? The angle is taken from the mount, which is what it swings about. It does not ask whether a gun stands there: see `gunReady`. */
 export function bears(ship: Ship, m: Mount, x: number, y: number): boolean {
   const at = pivot(ship, m);
   return Math.abs(wrapAngle(Math.atan2(y - at.y, x - at.x) - (ship.heading + m.face))) <= m.arc;
 }
 
+/** Is there a gun on this mount, loaded and not already ordered to fire? */
+export function gunReady(g: Gun): boolean {
+  return g.gun !== null && g.reload <= 0 && g.fireIn < 0;
+}
+
 /** Can any gun of hers that is loaded bear on this point? For showing the player whether a shot would go. */
 export function canFire(ship: Ship, x: number, y: number): boolean {
   const { mounts } = def(ship, 'guns');
-  return ship.hull.sinking === 0 && mounts.some((m, i) => ship.guns.mounts[i].reload <= 0 && ship.guns.mounts[i].fireIn < 0 && bears(ship, m, x, y));
+  return ship.hull.sinking === 0 && mounts.some((m, i) => gunReady(ship.guns.mounts[i]) && bears(ship, m, x, y));
 }
 
 /** Order her to fire at a point: every gun that is loaded and can bear on it goes off in turn, bow first. Returns false if there was none to. */
 export function orderFire(ship: Ship, x: number, y: number): boolean {
   if (ship.hull.sinking > 0) return false;
   const { mounts } = def(ship, 'guns');
-  const ready = mounts.flatMap((m, i) => (ship.guns.mounts[i].reload <= 0 && ship.guns.mounts[i].fireIn < 0 && bears(ship, m, x, y) ? [i] : [])).sort((a, b) => mounts[b].x - mounts[a].x);
+  const ready = mounts.flatMap((m, i) => (gunReady(ship.guns.mounts[i]) && bears(ship, m, x, y) ? [i] : [])).sort((a, b) => mounts[b].x - mounts[a].x);
   if (!ready.length) return false;
   ship.guns.aim.x = x;
   ship.guns.aim.y = y;
@@ -191,17 +210,18 @@ export function orderFire(ship: Ship, x: number, y: number): boolean {
   return true;
 }
 
-/** Every ship's guns: one that is loading loads, and one that has been ordered to fire fires when its time comes. */
+/** Every ship's guns: one that is loading loads, and one that has been ordered to fire fires when its time comes. An empty mount is passed over. */
 export function stepGuns(game: Game, dt: number): void {
   for (const s of ships(game)) {
     const { mounts } = def(s, 'guns');
     for (let i = 0; i < mounts.length; i++) {
       const g = s.guns.mounts[i];
+      if (g.gun === null) continue;
       if (g.reload > 0) g.reload = Math.max(0, g.reload - dt);
       if (g.fireIn < 0) continue;
       g.fireIn -= dt;
       if (g.fireIn > 0) continue;
-      fireGun(game, s, mounts[i], g);
+      fireGun(game, s, mounts[i], g, GUNS[g.gun]);
       g.fireIn = -1;
       g.reload = GUNS[g.gun].reload;
     }
@@ -209,14 +229,13 @@ export function stepGuns(game: Game, dt: number): void {
 }
 
 /**
- * A gun goes off toward the aim of the ship. Shot leaves from its muzzle, at the speed of the
+ * A gun goes off toward the aim of the ship: `gun` is the row of the one on the mount. Shot leaves from its muzzle, at the speed of the
  * gun whatever way the ship is going, and flies as far as the aim is, or as far as the gun
  * throws if that is less. Which way it fires is worked out from the muzzle, so that the shot
  * goes through the aim: the muzzle does not yet move as the gun swings. Once it does, this is
  * to be worked out from the mount, as `bears` is.
  */
-function fireGun(game: Game, ship: Ship, m: Mount, g: Gun): void {
-  const gun = GUNS[g.gun];
+function fireGun(game: Game, ship: Ship, m: Mount, g: Gun, gun: GunDef): void {
   const at = muzzle(ship, m, g);
   const dx = ship.guns.aim.x - at.x;
   const dy = ship.guns.aim.y - at.y;

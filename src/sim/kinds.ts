@@ -145,10 +145,12 @@ export function checkKinds(): string[] {
     }
     if (kind.guns) {
       if (!kind.hull) say('guns need a hull');
-      if (!kind.guns.mounts.length) say('guns need at least one mount');
       for (const m of kind.guns.mounts) {
-        if (!(m.standard in GUNS)) say(`a mount names a gun that does not exist: ${m.standard}`);
-        else if (GUNS[m.standard].size > m.takes) say(`a mount has no room for the gun it carries as standard: ${m.standard}`);
+        // A mount that names no standard gun is empty on a new ship, and there is nothing of it to check.
+        if (m.standard !== undefined) {
+          if (!(m.standard in GUNS)) say(`a mount names a gun that does not exist: ${m.standard}`);
+          else if (GUNS[m.standard].size > m.takes) say(`a mount has no room for the gun it carries as standard: ${m.standard}`);
+        }
         if (![1, 2, 3].includes(m.takes)) say('every mount takes a gun of size 1, 2 or 3');
         if (![m.x, m.y, m.face].every(Number.isFinite) || !(m.arc > 0 && m.arc <= Math.PI)) say('every mount needs a place, a way it faces, and an arc of more than 0 and at most half a turn');
       }

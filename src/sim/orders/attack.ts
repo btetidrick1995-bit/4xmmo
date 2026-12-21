@@ -15,6 +15,7 @@ import { orderSail, SAIL_NOTCHES, topSpeed } from '../components/sails.ts';
 // off if she is tied up, chases under full sail, and as she comes into range turns to put
 // the other ship on her beam and shortens sail. Her guns fire when the other ship is in
 // range and can be swung to bear on it. The order is done when the other ship goes down or is gone.
+// A ship with no gun on any of her mounts cannot carry it out, and for her it is done at once.
 //
 // She does not keep clear of ships in her line of fire, does not give up a chase she is
 // losing, and like the move order does not find her way round an island.
@@ -46,7 +47,8 @@ export function attackTarget(world: World, e: Entity, order: AttackOrder): Ship 
 
 /** May this be ordered at all? Checked when the order is given, and again each tick it is carried out. */
 export function canAttack(world: World, e: Entity, order: AttackOrder): boolean {
-  return !!e.sails && !!e.hull && !!e.guns && attackTarget(world, e, order) !== null;
+  // Every range below is measured in reaches of her guns, so she must have one fitted.
+  return !!e.sails && !!e.hull && !!e.guns && gunReach(e as Ship) > 0 && attackTarget(world, e, order) !== null;
 }
 
 /** Carry the order out for one tick, by writing the unit's intent and firing what bears. True when there is no more to do. */

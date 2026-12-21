@@ -490,6 +490,74 @@ check('out of range falls short', far.hulk.health.hp === def(far.hulk, 'health')
   check('a fitted gun loads at its own rate, and its neighbours at theirs', mounts[0].face < 0 && mounts[2].face < 0 && Math.abs(light.reload - 3.2) < 0.4 && Math.abs(plain.reload - 5.2) < 0.4, `a second after firing: the light cannon ${light.reload.toFixed(1)} s, the cannon beside it ${plain.reload.toFixed(1)} s`);
 }
 
+// A mount may be empty. A cutter is new with a gun on the foremost mount of each side and none on the other four.
+{
+  const gunsOf = (ship: Ship) => ship.guns.mounts.map((gun) => gun.gun ?? 'empty').join(' ');
+  const { g, hulk } = (() => {
+    // The cutter heads north with a hulk 60 m off her starboard beam, and nothing has fired yet.
+    const g = soloGame(1, SPAWN, 'cutter');
+    g.ships = [g.player];
+    g.maxEnemies = 1;
+    g.player.sails.notch = 0;
+    const hulk = shipAt(g, g.player.pos.x + 60, g.player.pos.y, 'brig', 99);
+    hulk.sails.notch = 0;
+    return { g, hulk };
+  })();
+  const cutter = g.player;
+  const mounts = def(cutter, 'guns').mounts;
+  const asBuilt = gunsOf(cutter);
+  check('a cutter is new with two guns, the foremost of each side, and four empty mounts', asBuilt === 'light-cannon light-cannon empty empty empty empty' && mounts[0].face < 0 && mounts[1].face > 0 && mounts.every((m) => m.x <= mounts[0].x && m.takes === 1), asBuilt);
+  check('she reaches as far as the guns she has, and her sides are as loaded as those guns are', gunReach(cutter) === 170 && sideLoaded(cutter, 0) === 1 && sideLoaded(cutter, 1) === 1 && canFire(cutter, hulk.pos.x, hulk.pos.y), `reach ${gunReach(cutter)} m; port ${sideLoaded(cutter, 0)}, starboard ${sideLoaded(cutter, 1)}`);
+  const fired = orderFire(cutter, hulk.pos.x, hulk.pos.y);
+  const ordered = cutter.guns.mounts.filter((gun) => gun.fireIn >= 0).length;
+  for (let i = 0; i < 3 / STEP; i++) tick(g, { turn: 0 }, STEP);
+  const off = def(hulk, 'health').max - hulk.health.hp;
+  // One light cannon to starboard, at 5 a hit. The empty mounts beside it have not been loading or firing.
+  check('she fires only the guns she has: one of the three mounts on the side that bears', fired && ordered === 1 && off === 5 && cutter.guns.mounts[1].reload > 0 && cutter.guns.mounts.every((gun, i) => i === 1 || (gun.reload === 0 && gun.fireIn < 0)), `${ordered} gun ordered to fire; ${off} off the hulk; reloads ${cutter.guns.mounts.map((gun) => gun.reload.toFixed(1)).join(' ')}`);
+  const shown = inspect(g, { kind: 'ship', id: cutter.id }, g.local)!.info.lines.flatMap((l) => (l.t === 'text' && l.right?.startsWith('×') ? [`${l.left} ${l.right}`] : []));
+  check('her detail view counts her empty mounts after her guns', shown.join(', ') === 'Iron light cannon × 2, Empty mount × 4', shown.join(', '));
+
+  // A gun is stood on an empty mount as it is on any other: it starts unloaded, loads, and then fires with the rest of its side.
+  fit(cutter, 3, 'light-cannon');
+  const unloaded = cutter.guns.mounts[3].reload;
+  for (let i = 0; i < 5 / STEP; i++) tick(g, { turn: 0 }, STEP);
+  orderFire(cutter, hulk.pos.x, hulk.pos.y);
+  for (let i = 0; i < 3 / STEP; i++) tick(g, { turn: 0 }, STEP);
+  const offNow = def(hulk, 'health').max - hulk.health.hp;
+  check('a gun fits an empty mount, starts unloaded, and fires with the others once it has loaded', gunsOf(cutter) === 'light-cannon light-cannon empty light-cannon empty empty' && unloaded === 4 && offNow === 15, `${gunsOf(cutter)}; ${unloaded} s to load when fitted; ${offNow} off the hulk after a second broadside`);
+
+  // What a save says of an empty mount is put back as one, on a ship whose kind has a gun there too.
+  const saved: unknown = JSON.parse(JSON.stringify(cutter.guns.mounts.map((gun) => gun.gun)));
+  const back = shipAt(soloGame(1, SPAWN), SPAWN.x, SPAWN.y, 'cutter', 0);
+  restoreGuns(back.guns, def(back, 'guns'), saved);
+  const brig = shipAt(soloGame(1, SPAWN), SPAWN.x, SPAWN.y, 'brig', 0);
+  restoreGuns(brig.guns, def(brig, 'guns'), [null, 'light-cannon', null, 'carronade', 7]);
+  check('a saved ship gets back her empty mounts and her guns, and a mount the save says nothing sensible of is as her kind has it', gunsOf(back) === gunsOf(cutter) && gunsOf(brig) === 'empty light-cannon empty cannon cannon cannon cannon cannon', `cutter: ${gunsOf(back)}; brig: ${gunsOf(brig)}`);
+
+  // A ship with no gun on any mount: nothing to fire, no reach, and nothing goes wrong for asking.
+  const bare = soloGame();
+  bare.maxEnemies = 0;
+  bare.ships = [bare.player];
+  const escort = addShip(bare, bare.local, 'brig');
+  const prey = shipAt(bare, escort.pos.x + 150, escort.pos.y, 'sloop');
+  prey.sails.notch = 0;
+  const order = () => applyCommand(bare, bare.local, { c: 'order', unit: escort.id, order: { do: 'attack', target: prey.id } });
+  // She takes the order while she has her guns, and then they are taken off her with it still standing.
+  order();
+  const taken = escort.orders!.length;
+  const none = def(escort, 'guns').mounts.map(() => null);
+  restoreGuns(escort.guns, def(escort, 'guns'), none);
+  const shots = () => [...each(bare, 'cannonball')].length;
+  const couldFire = canFire(escort, prey.pos.x, prey.pos.y) || orderFire(escort, prey.pos.x, prey.pos.y);
+  for (let i = 0; i < 2 / STEP; i++) tick(bare, { turn: 0 }, STEP);
+  const dropped = escort.orders!.length;
+  order();
+  for (let i = 0; i < 2 / STEP; i++) tick(bare, { turn: 0 }, STEP);
+  const sound = [escort.pos.x, escort.pos.y, escort.heading, escort.motion.vx, escort.motion.vy, escort.sails.set].every(Number.isFinite);
+  check('a ship with every mount empty fires nothing, reaches nowhere and shows no side loaded', !couldFire && shots() === 0 && gunReach(escort) === 0 && sideLoaded(escort, 0) === 0 && sideLoaded(escort, 1) === 0 && prey.health.hp === def(prey, 'health').max, `reach ${gunReach(escort)} m; ${shots()} shot in the air; sides ${sideLoaded(escort, 0)} and ${sideLoaded(escort, 1)}`);
+  check('an attack order is not for a ship with no guns: one she had is dropped, another is not taken, and she is none the worse', taken === 1 && dropped === 0 && escort.orders!.length === 0 && sound, `orders: ${taken} with guns, ${dropped} once they were gone, ${escort.orders!.length} when asked again; her place and heading are numbers: ${sound}`);
+}
+
 // Guns are aimed: what can bear on a point fires at it, and shot comes down there.
 {
   const afloat = () => {

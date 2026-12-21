@@ -1,5 +1,5 @@
 import { helmPosition } from '../../sim/components/place.ts';
-import { bears, muzzle, muzzleOn } from '../../sim/components/guns.ts';
+import { bears, muzzle, muzzleOn, gunReady } from '../../sim/components/guns.ts';
 import { GUNS } from '../../sim/kinds/guns.ts';
 import type { GunId } from '../../sim/kinds/guns.ts';
 import { hullShape, SINK_TIME } from '../../sim/components/hull.ts';
@@ -8,7 +8,7 @@ import type { Ship } from '../../sim/components/hull.ts';
 import type { Frame } from '../frame.ts';
 import { def } from '../../sim/kinds.ts';
 import type { KindId } from '../../sim/kinds.ts';
-import { gun } from './ships/kit.ts';
+import { gun, gunport } from './ships/kit.ts';
 import type { ShipDrawing } from './ships/kit.ts';
 import { reaver } from './ships/reaver.ts';
 
@@ -145,13 +145,15 @@ export function drawShip(f: Frame, ship: Ship, whose: keyof typeof PALETTES): vo
     ctx.stroke();
   }
 
-  // Her guns, over her deck and under her sails: on each mount the gun that stands there now, pointing the way the mount faces.
+  // Her guns, over her deck and under her sails: on each mount the gun that stands there now, pointing the way the mount faces. An empty mount is drawn as a gunport, her own if her drawing has one.
   def(ship, 'guns').mounts.forEach((m, i) => {
     const fitted = ship.guns.mounts[i].gun;
     ctx.save();
     ctx.translate(m.x, m.y);
     ctx.rotate(m.face);
-    gun(ctx, GUNS[fitted].length, GUNS[fitted].size, METAL[fitted]);
+    if (fitted !== null) gun(ctx, GUNS[fitted].length, GUNS[fitted].size, METAL[fitted]);
+    else if (art?.port) art.port(ctx, m);
+    else gunport(ctx, m.takes);
     ctx.restore();
   });
 
@@ -214,10 +216,14 @@ export function drawFiringArcs(f: Frame, ship: Ship): void {
   const { ctx } = f;
   if (ship.hull.sinking > 0) return;
   const { mounts } = def(ship, 'guns');
-  // The reach is that of the gun standing on the mount now, which need not be the one she carries as standard.
-  const reachOf = (i: number) => GUNS[ship.guns.mounts[i].gun].range;
+  // The reach is that of the gun standing on the mount now, which need not be the one she carries as standard. An empty mount reaches nowhere and is in no lot.
+  const reachOf = (i: number) => {
+    const fitted = ship.guns.mounts[i].gun;
+    return fitted === null ? 0 : GUNS[fitted].range;
+  };
   const lots = new Map<string, number[]>();
   mounts.forEach((m, i) => {
+    if (ship.guns.mounts[i].gun === null) return;
     const lot = `${m.face} ${reachOf(i)}`;
     lots.set(lot, [...(lots.get(lot) ?? []), i]);
   });
@@ -225,7 +231,7 @@ export function drawFiringArcs(f: Frame, ship: Ship): void {
   ctx.translate(ship.pos.x, ship.pos.y);
   ctx.rotate(ship.heading);
   for (const lot of lots.values()) {
-    if (!lot.every((i) => ship.guns.mounts[i].reload <= 0 && ship.guns.mounts[i].fireIn < 0)) continue;
+    if (!lot.every((i) => gunReady(ship.guns.mounts[i]))) continue;
     // From the middle of the lot's muzzles, as far as the gun throws and as wide as it swings.
     const x = lot.reduce((sum, i) => sum + muzzleOn(mounts[i], ship.guns.mounts[i]).x, 0) / lot.length;
     const y = lot.reduce((sum, i) => sum + muzzleOn(mounts[i], ship.guns.mounts[i]).y, 0) / lot.length;
@@ -257,7 +263,7 @@ export function drawAim(f: Frame, ship: Ship, x: number, y: number): void {
   const { mounts } = def(ship, 'guns');
   const firing = mounts.flatMap((m, i) => {
     const g = ship.guns.mounts[i];
-    return g.reload <= 0 && g.fireIn < 0 && bears(ship, m, x, y) ? [{ m, g, reach: GUNS[g.gun].range }] : [];
+    return g.gun !== null && gunReady(g) && bears(ship, m, x, y) ? [{ m, g, reach: GUNS[g.gun].range }] : [];
   });
   ctx.save();
   ctx.lineCap = 'round';
@@ -319,7 +325,7 @@ export function drawMarks(f: Frame, ship: Ship): void {
     ctx.arc(x, y, r, 0, TAU);
     ctx.stroke();
   }
-  // Each mount: a dot where its gun turns, a line out to the muzzle with a ring there, and a short fan for the way it faces and how far it swings.
+  // Each mount: a dot where its gun turns, a line out to the muzzle with a ring there, and a short fan for the way it faces and how far it swings. An empty mount has no muzzle, so its ring is round the dot.
   ctx.strokeStyle = MARK_GUN;
   ctx.fillStyle = MARK_GUN;
   def(ship, 'guns').mounts.forEach((m, i) => {

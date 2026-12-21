@@ -6,6 +6,7 @@ import type { ServerMessage, Snapshot, Welcome } from '../src/net/wire.ts';
 import type { Command } from '../src/sim/commands.ts';
 import type { World } from '../src/sim/game.ts';
 import { addShip, playerById, stepGame } from '../src/sim/game.ts';
+import { fit } from '../src/sim/components/guns.ts';
 import { seenBy, buildingsOf } from './solo.ts';
 import type { Viewpoint } from './solo.ts';
 import { addItem } from '../src/sim/items.ts';
@@ -202,6 +203,8 @@ const b = await connect('Bart');
   // She comes by a second ship, with a little cargo in it.
   const anne = server.game.players.find((p) => p.name === 'Anne')!;
   addItem(addShip(server.game, anne, 'sloop').storage, 'rum', 3);
+  // And a third, a cutter, which has empty mounts: a gun is stood on one of them, and the rest are left empty.
+  fit(addShip(server.game, anne, 'cutter'), 2, 'bronze-light-cannon');
   a.cmd({ c: 'sail', d: -1 }); a.cmd({ c: 'sail', d: -1 }); a.cmd({ c: 'sail', d: -1 });
   a.input({});
   await sleep(200);
@@ -219,9 +222,11 @@ const b = await connect('Bart');
   check('after a server restart she is where she left off, cargo and all', drift < 15 && g2.player.storage.items.timber === where.timber && isAboard(g2.person) && g2.player.mooring === undefined, `${drift.toFixed(1)} m from where she was seen last; ${g2.player.storage.items.timber} timber aboard`);
   const hers = g2.ships.filter((s) => s.owner === g2.local.id);
   const sloop = hers.find((s) => s.kind === 'sloop');
-  const gunsOf = (ship: { guns: { mounts: { gun: string }[] } } | undefined) => ship?.guns.mounts.map((gun) => gun.gun).join(' ');
+  const gunsOf = (ship: { guns: { mounts: { gun: string | null }[] } } | undefined) => ship?.guns.mounts.map((gun) => gun.gun ?? 'empty').join(' ');
   check('and the gun she had fitted is still on its mount', gunsOf(g2.player) === 'light-cannon cannon cannon cannon cannon cannon cannon cannon' && gunsOf(sloop) === 'light-cannon light-cannon light-cannon light-cannon', `her brig: ${gunsOf(g2.player)}; her sloop: ${gunsOf(sloop)}`);
-  check('and so is her second ship, with what was in it', hers.length === 2 && g2.player.kind !== 'sloop' && sloop?.storage.items.rum === 3 && sloop.mooring?.harbor === HOME.harbor.id, `${hers.map((s) => kindDef(s.kind).name).join(' and ')}; ${sloop?.storage.items.rum} rum in the sloop`);
+  const cutter = hers.find((s) => s.kind === 'cutter');
+  check('and an empty mount is still empty, beside one that was filled', gunsOf(cutter) === 'light-cannon light-cannon bronze-light-cannon empty empty empty', `her cutter: ${gunsOf(cutter)}`);
+  check('and so are her other ships, with what was in them', hers.length === 3 && g2.player.kind !== 'sloop' && sloop?.storage.items.rum === 3 && sloop.mooring?.harbor === HOME.harbor.id, `${hers.map((s) => kindDef(s.kind).name).join(' and ')}; ${sloop?.storage.items.rum} rum in the sloop`);
   check('and what was built is still standing', buildingsOf(g2).some((s) => s.kind === 'chest' && s.built) && buildingsOf(g2).filter((s) => s.fixed).length === 1, `${buildingsOf(g2).length} buildings`);
 
   // Signing in twice: the newer connection takes over.

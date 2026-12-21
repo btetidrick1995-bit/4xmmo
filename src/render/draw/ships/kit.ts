@@ -1,3 +1,4 @@
+import type { Mount } from '../../../sim/components/guns.ts';
 import type { Ship } from '../../../sim/components/hull.ts';
 import type { GunSize } from '../../../sim/kinds/guns.ts';
 import { TAU } from '../../../sim/math.ts';
@@ -21,6 +22,8 @@ export interface ShipDrawing {
   paint(c: CanvasRenderingContext2D, ship: Ship, fine: boolean): void;
   /** The colour of her sails, where they are not the usual canvas. */
   sail?: string;
+  /** A mount of hers with no gun on it, where the plain `gunport` does not suit her. It is drawn as a gun is: from the mount, with +x the way the mount faces. */
+  port?(c: CanvasRenderingContext2D, m: Mount): void;
 }
 
 /** Points down one side of a hull, bow first: [metres forward of midships, half her breadth there]. */
@@ -188,6 +191,43 @@ export function gun(c: Ctx, length: number, size: GunSize, metal: keyof typeof G
   c.fillStyle = band;
   c.fillRect(-0.18, -0.24, 0.16, 0.48);
   c.fillRect(-1.6, -0.24, 0.12, 0.48);
+  c.restore();
+}
+
+/**
+ * An empty mount, where a gun could stand and none does: the bare bed a carriage would sit on,
+ * with a ring bolt at each corner for its tackles, and the dark port in the rail that its
+ * muzzle would look out of. Drawn as a gun is, about the mount with +x the way it faces, and
+ * as big as the biggest gun the mount takes, so that the port is where that gun's muzzle
+ * would be.
+ */
+export function gunport(c: Ctx, size: GunSize): void {
+  c.save();
+  // The same frame as `gun` for a gun of this size: x is metres back from the muzzle of the medium gun, y across it.
+  const length = 1 + size / 2;
+  c.translate(length, 0);
+  c.scale(length / 2, (size + 1) / 3);
+  // The bed, a little lighter than a deck and edged, so it reads as a place kept clear.
+  c.fillStyle = 'rgba(232, 210, 170, 0.28)';
+  c.fillRect(-2, -0.48, 1.25, 0.96);
+  c.strokeStyle = 'rgba(40, 22, 8, 0.6)';
+  c.lineWidth = 0.09;
+  c.setLineDash([0.22, 0.16]);
+  c.strokeRect(-2, -0.48, 1.25, 0.96);
+  c.setLineDash([]);
+  // The port: a dark gap in the rail, with its lid's frame round it.
+  c.fillStyle = '#120b06';
+  c.fillRect(-0.42, -0.34, 0.42, 0.68);
+  c.strokeStyle = '#6b4a2a';
+  c.lineWidth = 0.08;
+  c.strokeRect(-0.42, -0.34, 0.42, 0.68);
+  // Ring bolts for the tackles.
+  c.fillStyle = '#1b1c20';
+  for (const [bx, by] of [[-0.62, -0.5], [-0.62, 0.5]]) {
+    c.beginPath();
+    c.arc(bx, by, 0.09, 0, TAU);
+    c.fill();
+  }
   c.restore();
 }
 
