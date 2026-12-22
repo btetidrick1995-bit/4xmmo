@@ -8,7 +8,7 @@ import type { Press } from '../src/events.ts';
 import { handle } from '../src/handle.ts';
 import type { Output, Step } from '../src/outputs.ts';
 import type { Command } from '../src/sim/commands.ts';
-import { rebuild } from '../src/sim/components/hull.ts';
+import { rebuild, shipApart } from '../src/sim/components/hull.ts';
 import { restoreGuns } from '../src/sim/components/guns.ts';
 import type { Mount } from '../src/sim/components/guns.ts';
 import { def, KINDS } from '../src/sim/kinds.ts';
@@ -211,25 +211,25 @@ const frame = (s: State, now: number, keyPresses: Press[] = [], events: GameEven
   const opened = (kind: KindId, gold = 0): State => {
     const s = client(soloGame(1, SEA, kind));
     s.me.gold = gold;
-    return play(s, [key('KeyR')]).state;
+    return play(s, [key('KeyR'), { on: 'button', press: { do: 'look', kind: null } }]).state;
   };
   const press = (button: ButtonPress): Press => ({ on: 'button', press: button });
   const up: Press = { on: 'keyup', code: 'KeyR' };
   /** What is open, in short. */
-  const open = (s: State): string => (s.refit ? `${s.refit.looking ?? 'own'}/${s.refit.topic}/${s.refit.gun}` : 'shut');
+  const open = (s: State): string => (s.refit?.menu ? 'menu' : s.refit ? `${s.refit.looking ?? 'own'}/${s.refit.topic}/${s.refit.gun}` : 'shut');
 
   const shut = client(soloGame(1, SEA, 'brig'));
   const first = play(shut, [key('KeyR')]);
   const again = play(first.state, [up, key('KeyR')]);
   const sailed = play(first.state, [press({ do: 'shut' })]);
-  check('R opens the refit screen on the ship herself, and R or its button shuts it', open(first.state) === 'own/null/null' && played(first)[0] === 'open' && open(again.state) === 'shut' && open(sailed.state) === 'shut', `R: ${open(first.state)}; R again: ${open(again.state)}; the button: ${open(sailed.state)}`);
+  check('R opens the refit screen on the menu of ships, and R or its button shuts it', open(first.state) === 'menu' && played(first)[0] === 'open' && open(again.state) === 'shut' && open(sailed.state) === 'shut', `R: ${open(first.state)}; R again: ${open(again.state)}; the button: ${open(sailed.state)}`);
 
   // Escape goes back one thing at a time.
   const deep = play(first.state, [press({ do: 'look', kind: 'galleon' }), press({ do: 'open', topic: 'gun' })]).state;
   const back = play(deep, [key('Escape')]).state;
-  const own = play(back, [{ on: 'keyup', code: 'Escape' }, key('Escape')]).state;
-  const gone = play(own, [{ on: 'keyup', code: 'Escape' }, key('Escape')]).state;
-  check('Escape shuts the label, then goes back to her own ship, then shuts the screen', [deep, back, own, gone].map(open).join(' ') === 'galleon/gun/null galleon/null/null own/null/null shut', [deep, back, own, gone].map(open).join(', '));
+  const menu = play(back, [{ on: 'keyup', code: 'Escape' }, key('Escape')]).state;
+  const gone = play(menu, [{ on: 'keyup', code: 'Escape' }, key('Escape')]).state;
+  check('Escape shuts the label, then goes back to the menu, then shuts the screen', [deep, back, menu, gone].map(open).join(' ') === 'galleon/gun/null galleon/null/null menu shut', [deep, back, menu, gone].map(open).join(', '));
 
   // Buying: every gun of a sort, one gun by itself, a part, and a ship.
   const rich = opened('brig', 9000);
@@ -241,7 +241,7 @@ const frame = (s: State, now: number, keyPresses: Press[] = [], events: GameEven
   const [fit, part, change] = [sent(one)[0], sent(cloth)[0], sent(ship)[0]];
   const mounts = def(rich.me.ship, 'guns').mounts.length;
   check('the button buys what is offered: all her guns, one gun, a part or a ship',
-    sent(all).length === mounts && sent(all).every((c) => c.c === 'fit') && sent(one).length === 1 && fit.c === 'fit' && fit.mount === 3 && fit.ship === rich.me.ship.id && sent(cloth).length === 1 && part.c === 'fit-part' && part.slot === 'cloth' && sent(ship).length === 1 && change.c === 'upgrade-ship' && change.to === 'galleon' && [all, one, cloth, ship].every((st) => st.state.refit !== null),
+    sent(all).length === mounts && sent(all).every((c) => c.c === 'fit') && sent(one).length === 1 && fit.c === 'fit' && fit.mount === 3 && fit.ship === rich.me.ship.id && sent(cloth).length === 1 && part.c === 'fit-part' && part.slot === 'cloth' && sent(ship).length === 1 && change.c === 'buy-ship' && change.kind === 'galleon' && [all, one, cloth, ship].every((st) => st.state.refit !== null),
     `all: ${sent(all).length} of ${mounts} guns; one: ${JSON.stringify(fit)}; sails: ${JSON.stringify(part)}; ship: ${JSON.stringify(change)}`);
 
   const poor = play(opened('brig', 10), [press({ do: 'open', topic: 'gun' }), press({ do: 'buy' })]);
@@ -254,6 +254,16 @@ const frame = (s: State, now: number, keyPresses: Press[] = [], events: GameEven
   rebuild(rich.me.ship, 'galleon');
   const bought = closeStale(takeWorld(waiting, paid(waiting, 7500), waiting.me.id));
   check('what was bought is shown once the gold for it has gone, and not before', waiting.refit?.prize === null && bought.refit?.prize?.card.name === 'Galleon' && bought.refit.buying === null && open(bought) === 'own/null/null' && bought.toasts.length === 0, `before: ${JSON.stringify(waiting.refit?.prize)}; after: ${bought.refit?.prize?.card.name}, on ${open(bought)}, ${bought.toasts.length} messages`);
+
+  // The brig is now laid up. Her page is one of the player's own, where she can be bettered, and it stays open when she is.
+  const brig = shipApart('brig', 77, bought.me.id);
+  const both = frozen({ ...bought, me: { ...bought.me, laidUp: [brig], gold: 9000 } });
+  const page = play(both, [press({ do: 'look', kind: 'brig' })]).state;
+  const cloth2 = play(page, [press({ do: 'open', topic: 'cloth' }), press({ do: 'buy' })]);
+  const [mend] = sent(cloth2);
+  const had = play(page, [press({ do: 'buy' })]);
+  const stays = closeStale(takeWorld(cloth2.state, { ...cloth2.state.world, players: [{ ...cloth2.state.me, gold: 8850 }] }, cloth2.state.me.id));
+  check('a ship that is laid up is bettered from her own page, which stays open, and is not offered for sale', mend?.c === 'fit-part' && mend.ship === 77 && sent(cloth2).length === 1 && sent(had).length === 0 && open(stays) === 'brig/cloth/null' && stays.refit?.prize !== null, `sent ${JSON.stringify(mend)}; then on ${open(stays)}; buying her again: ${sent(had).length} sent`);
 
   // A cutter's sixth gun is chosen and she becomes a sloop, which has four. A galleon's guns are open and she becomes a destroyer, which has turrets.
   const sixth = play(opened('cutter'), [press({ do: 'open', topic: 'gun' }), press({ do: 'gun', mount: 5 })]).state;
@@ -271,7 +281,7 @@ const frame = (s: State, now: number, keyPresses: Press[] = [], events: GameEven
   check('with the screen open nothing is fired, she can still be sailed, and a drag turns the ship on it', sent(quiet).length === 0 && quiet.state.firing === 'gun' && sent(sail)[0]?.c === 'sail' && turned.refit!.turn !== rich.refit!.turn && turned.cam.turn === rich.cam.turn && turned.zoom === rich.zoom, `a click, Space and 2: ${sent(quiet).length} sent; W: sent ${sent(sail)[0]?.c}; turned from ${rich.refit!.turn} to ${turned.refit!.turn.toFixed(2)}`);
 
   const sinking = client(soloGame(1, SEA, 'cutter'));
-  const before = play(sinking, [key('KeyR')]).state;
+  const before = play(sinking, [key('KeyR'), press({ do: 'look', kind: null })]).state;
   const afloat = open(closeStale(before));
   sinking.me.ship.hull.sinking = 1;
   const refused = play(sinking, [key('KeyR')]);

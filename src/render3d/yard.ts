@@ -60,6 +60,8 @@ export class Yard {
     this.page.hidden = s.refit === null;
     if (!s.refit) return;
     writeRefit(this.page, s, portrait);
+    // The menu covers her.
+    if (s.refit.menu) return;
     const { clientWidth: w, clientHeight: h } = this.canvas;
     if (!w || !h) return;
     const size = this.renderer.getSize(new THREE.Vector2());

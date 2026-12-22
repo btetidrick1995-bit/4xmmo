@@ -5,12 +5,12 @@ import { stepCannonballs } from './components/cannonball.ts';
 import { stepTorpedoes } from './components/torpedo.ts';
 import { remove, sweep } from './entities.ts';
 import type { Entity } from './entities.ts';
-import { def } from './kinds.ts';
+import { def, kindDef } from './kinds.ts';
 import type { KindId } from './kinds.ts';
 import { stepGuns, makeReady } from './components/guns.ts';
 import { face } from './components/heading.ts';
 import { mend } from './components/health.ts';
-import { createShip, raise, separateShips, ships, SINK_TIME, stepGrounding, stepSinking } from './components/hull.ts';
+import { createShip, raise, rebuild, separateShips, ships, SINK_TIME, stepGrounding, stepSinking } from './components/hull.ts';
 import { clearIntents, stepPilots } from './components/intent.ts';
 import type { Ship } from './components/hull.ts';
 import { stepChunks } from './chunks.ts';
@@ -43,8 +43,10 @@ export type GameEvent = Happening & { to?: number };
 export interface Player {
   id: number;
   name: string;
-  /** Their ship. They have one, and are always at her helm. */
+  /** The ship they are sailing. They are always at her helm. */
   ship: Ship;
+  /** The other ships they own, each as she was when they left her. They are not in the world, and nothing happens to them there. */
+  laidUp: Ship[];
   input: PlayerInput;
   kills: number;
   /** What they have to spend. It is earned by sinking ships and lost when their ship goes down. */
@@ -154,7 +156,7 @@ export function addPlayer(game: Game, name: string, kind: KindId = 'brig'): Play
   const id = game.nextId++;
   const ship = createShip(game, kind, 0, 0, id);
   bringHome(game, ship);
-  const player: Player = { id, name, ship, input: { turn: 0 }, kills: 0, gold: 0, admin: false };
+  const player: Player = { id, name, ship, laidUp: [], input: { turn: 0 }, kills: 0, gold: 0, admin: false };
   game.players.push(player);
   return player;
 }
@@ -198,6 +200,18 @@ export function earn(who: Player, n: number): void {
 /** A player pays this much gold. Whoever calls this has checked that they have it. */
 export function spend(who: Player, n: number): void {
   who.gold -= n;
+}
+
+/** A player buys a ship. She takes the place of the one they are sailing, which is laid up as she is, with everything fitted to her. */
+export function buyShip(game: Game, who: Player, kind: KindId): void {
+  const { ship } = who;
+  spend(who, kindDef(kind).hull!.price!);
+  const old = { ...structuredClone(ship), id: game.nextId++ };
+  drive(old.motion, 0, 0);
+  stow(old.sails);
+  makeReady(old.guns);
+  who.laidUp.push(old);
+  rebuild(ship, kind);
 }
 
 /** A player's ship has gone down, and all their gold with her. */

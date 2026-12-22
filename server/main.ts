@@ -17,6 +17,7 @@ import type { KindId } from '../src/sim/kinds.ts';
 import { SHIPS } from '../src/sim/kinds/ships.ts';
 import { MemoryStore, PostgresStore } from './store.ts';
 import type { SavedPlayer, SavedShip, Store } from './store.ts';
+import { shipApart } from '../src/sim/components/hull.ts';
 import type { Ship } from '../src/sim/components/hull.ts';
 
 // The game server. One process holds the one world and steps it at a fixed
@@ -45,11 +46,12 @@ export interface Server {
 
 const SAVE_EVERY = 10; // seconds
 
-function snapshotPlayer({ kills, ship: s }: Player): SavedPlayer {
-  return {
-    kills,
-    ship: { cls: kindDef(s.kind).name, x: s.pos.x, y: s.pos.y, heading: s.heading, hp: s.health.hp, guns: s.guns.mounts.map((gun) => gun.gun), parts: { ...s.sails.fitted } },
-  };
+function snapshotShip(s: Ship): SavedShip {
+  return { cls: kindDef(s.kind).name, x: s.pos.x, y: s.pos.y, heading: s.heading, hp: s.health.hp, guns: s.guns.mounts.map((gun) => gun.gun), parts: { ...s.sails.fitted } };
+}
+
+function snapshotPlayer({ kills, ship, laidUp }: Player): SavedPlayer {
+  return { kills, ship: snapshotShip(ship), laidUp: laidUp.map(snapshotShip) };
 }
 
 const SHIP_KINDS = Object.keys(SHIPS) as KindId[];
@@ -122,6 +124,13 @@ export async function startServer(port: number, store: Store, onCrash: () => voi
     if (saved) {
       player.kills = saved.kills;
       restoreShip(player.ship, saved.ship);
+      for (const one of saved.laidUp ?? []) {
+        const kind = shipNamed(one.cls);
+        if (!kind) continue;
+        const ship = shipApart(kind, game.nextId++, player.id);
+        restoreShip(ship, one);
+        player.laidUp.push(ship);
+      }
     } else if (playtest) startAtSea(game, player);
     const session: Session = { ws, account: account.id, player, ack: 0, events: [], told: toldNothing() };
     sessions.set(ws, session);

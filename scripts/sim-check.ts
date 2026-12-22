@@ -25,7 +25,7 @@ import { GUNS } from '../src/sim/kinds/guns.ts';
 import type { GunDef } from '../src/sim/kinds/guns.ts';
 import { batteryLoaded, batteryOf, bears, canFire, fit, fitBlock, gunReach, gunsToward, hasBattery, makeReady, muzzle, muzzleOn, pivot as pivotOf, restoreGuns, orderFire, shotSpeed, sideOf } from '../src/sim/components/guns.ts';
 import type { Mount } from '../src/sim/components/guns.ts';
-import { becomeBlock, collideShip, hullMetBetween, hullShape, pointInHull, rebuild, separateShips, ships, SINK_TIME } from '../src/sim/components/hull.ts';
+import { buyBlock, collideShip, hullMetBetween, hullShape, pointInHull, rebuild, separateShips, ships, SINK_TIME } from '../src/sim/components/hull.ts';
 import type { Ship } from '../src/sim/components/hull.ts';
 import { speed } from '../src/sim/components/motion.ts';
 import { ENEMY_KINDS, spawnEnemy } from '../src/sim/components/patrol.ts';
@@ -506,8 +506,10 @@ check('out of range falls short', far.hulk.health.hp === def(far.hulk, 'health')
     ship.health.hp = 40;
     earn(me, 1200);
     const before = { id: ship.id, owner: ship.owner, x: ship.pos.x, y: ship.pos.y, heading: ship.heading, vx: ship.motion.vx, vy: ship.motion.vy, notch: ship.sails.notch, set: ship.sails.set, reloading: ship.guns.mounts.filter((gun) => gun.reload > 0).length };
-    const allowed = becomeBlock(ship, 'reaver', me);
-    applyCommand(g, me, { c: 'upgrade-ship', ship: ship.id, to: 'reaver' });
+    const allowed = buyBlock('reaver', me);
+    applyCommand(g, me, { c: 'buy-ship', kind: 'reaver' });
+    const old = me.laidUp[0];
+    check('the ship she takes the place of is kept, laid up as she was and out of the world', me.laidUp.length === 1 && old.kind === 'brig' && old.health.hp === 40 && old.id !== ship.id && old.guns.mounts.length === 8 && !g.entities.includes(old), `${me.laidUp.map((one) => `a ${one.kind} with ${one.health.hp} of her hull left`).join(', ')}`);
     const same = g.player === ship && ship.id === before.id && ship.owner === before.owner && ship.owner === me.id && ship.pos.x === before.x && ship.pos.y === before.y && ship.heading === before.heading && ship.motion.vx === before.vx && ship.motion.vy === before.vy && ship.sails.notch === before.notch && ship.sails.set === before.set;
     check('a ship changed for another kind is the same ship: her id, owner, place, heading, way and sail are kept', allowed === '' && ship.kind === 'reaver' && same && speed(ship.motion) > 5, `a ${kindDef(ship.kind).name}, id ${ship.id}, still making ${speed(ship.motion).toFixed(1)} m/s with ${ship.sails.notch} of sail ordered`);
     const standard = def(ship, 'guns').mounts;
@@ -522,35 +524,39 @@ check('out of range falls short', far.hulk.health.hp === def(far.hulk, 'health')
     check('a ship that has been changed still sails and fires', fired && loading === 5 && speed(ship.motion) > topSpeed(ship) * 0.9, `${speed(ship.motion).toFixed(1)} m/s of ${topSpeed(ship).toFixed(1)}; ${loading} guns of a side fired`);
   }
   {
-    // What is refused costs nothing and changes nothing: too little gold, a kind hers is not changed for, what is not a kind of ship or not a kind at all, a ship going down, and somebody else's.
+    // What is refused costs nothing and changes nothing: too little gold, a kind they have, one that is not for sale, what is not a kind of ship or not a kind at all, and anything while theirs is going down.
     const g = soloGame(1, SPAWN);
     const ship = g.player;
     const me = g.local;
     earn(me, 1000);
-    const stranger = shipAt(g, SPAWN.x + 200, SPAWN.y, 'brig');
-    const whys = [becomeBlock(ship, 'reaver', me), becomeBlock(ship, 'galleon', me), becomeBlock(ship, 'sloop', me), becomeBlock(ship, 'brig', me), becomeBlock(stranger, 'reaver', me)];
-    for (const bad of [
-      { c: 'upgrade-ship', ship: ship.id, to: 'galleon' },
-      { c: 'upgrade-ship', ship: ship.id, to: 'sloop' },
-      { c: 'upgrade-ship', ship: ship.id, to: 'brig' },
-      { c: 'upgrade-ship', ship: ship.id, to: 'cutter' },
-      { c: 'upgrade-ship', ship: ship.id, to: 'tree' },
-      { c: 'upgrade-ship', ship: ship.id, to: 'toString' },
-      { c: 'upgrade-ship', ship: ship.id, to: 7 },
-      { c: 'upgrade-ship', ship: 'her', to: 'reaver' },
-      { c: 'upgrade-ship', ship: stranger.id, to: 'reaver' },
-    ]) applyCommand(g, me, bad);
-    spend(me, 1);
-    applyCommand(g, me, { c: 'upgrade-ship', ship: ship.id, to: 'reaver' });
-    const short = becomeBlock(ship, 'reaver', me);
-    earn(me, 1);
+    const whys = [buyBlock('reaver', me), buyBlock('galleon', me), buyBlock('brig', me), buyBlock('cutter', me), buyBlock('tree', me)];
+    for (const kind of ['galleon', 'brig', 'cutter', 'tree', 'toString', 7, undefined]) applyCommand(g, me, { c: 'buy-ship', kind });
     ship.hull.sinking = 1e-6;
-    const sinking = becomeBlock(ship, 'reaver', me);
-    applyCommand(g, me, { c: 'upgrade-ship', ship: ship.id, to: 'reaver' });
-    check('a ship is not changed for a kind hers is not changed for, with too little gold, while she is sinking, or if she is another\'s, and none of it costs anything', whys.join('|') === '|Not enough gold|She cannot be changed for that|She cannot be changed for that|Not your ship' && short === 'Not enough gold' && sinking === 'She is sinking' && ship.kind === 'brig' && stranger.kind === 'brig' && me.gold === 1000, `with 1000 gold: reaver ${whys[0] || 'allowed'}, galleon ${whys[1]}, sloop ${whys[2]}, another's ${whys[4]}; with 999: ${short}; going down: ${sinking}; ${me.gold} gold, still a ${ship.kind}`);
-    // What each kind may be changed for, and that each of those has a price.
-    const lines = (Object.keys(KINDS) as KindId[]).filter((id) => kindDef(id).hull).map((id) => `${id} → ${(kindDef(id).hull!.upgradeTo ?? []).map((to) => `${to} ${kindDef(to as KindId).hull!.price}`).join(', ') || 'nothing'}`);
-    check('every kind of ship names the kinds it may be changed for, each with a price', lines.join('; ') === 'sloop → brig 600; cutter → sloop 300, brig 600; brig → reaver 1000, galleon 1500; galleon → destroyer 3000; reaver → destroyer 3000; destroyer → nothing' && checkKinds().length === 0, lines.join('; '));
+    const sinking = buyBlock('reaver', me);
+    applyCommand(g, me, { c: 'buy-ship', kind: 'reaver' });
+    check('a ship is not bought with too little gold, if they have one, if it is not for sale, or while theirs is sinking, and none of it costs anything', whys.join('|') === '|Not enough gold|You have one already|Not for sale|Not for sale' && sinking === 'Your ship is sinking' && ship.kind === 'brig' && me.laidUp.length === 0 && me.gold === 1000, `with 1000 gold: reaver ${whys[0] || 'allowed'}, galleon ${whys[1]}, brig ${whys[2]}, cutter ${whys[3]}, tree ${whys[4]}; going down: ${sinking}; ${me.gold} gold, still a ${ship.kind}`);
+  }
+  {
+    // A ship that is laid up can still be bettered, stays out of the world, and is not lost with the one that is sailed.
+    const g = soloGame(1, SPAWN);
+    const me = g.local;
+    earn(me, 1600 + 200 + 150);
+    applyCommand(g, me, { c: 'buy-ship', kind: 'galleon' });
+    const old = me.laidUp[0];
+    applyCommand(g, me, { c: 'fit', ship: old.id, mount: 0, gun: 'bronze-cannon' });
+    applyCommand(g, me, { c: 'fit-part', ship: old.id, slot: 'cloth', part: 'fine' });
+    applyCommand(g, me, { c: 'buy-ship', kind: 'brig' });
+    const bettered = old.guns.mounts[0].gun === 'bronze-cannon' && old.sails.fitted.cloth === 'fine' && g.player.guns.mounts[0].gun !== 'bronze-cannon' && me.gold === 100;
+    const thief = addPlayer(g, 'Thief');
+    earn(thief, 1000);
+    applyCommand(g, thief, { c: 'fit', ship: old.id, mount: 1, gun: 'bronze-cannon' });
+    const safe = old.guns.mounts[1].gun === 'cannon' && thief.gold === 1000;
+    g.player.hull.sinking = 1e-6;
+    for (let i = 0; i < 12 / STEP; i++) tick(g, { turn: 0 }, STEP);
+    check('a ship that is laid up can be bettered by her owner and nobody else, and is kept when the one they sail goes down', bettered && safe && g.player.hull.sinking === 0 && me.gold === 0 && me.laidUp.length === 1 && me.laidUp[0] === old && !g.entities.includes(old), `her first gun a ${old.guns.mounts[0].gun}, ${old.sails.fitted.cloth} sails; after sinking: ${me.gold} gold, a ${g.player.kind} afloat and ${me.laidUp.map((one) => one.kind).join(', ')} laid up`);
+    // Every ship but the cutter is for sale.
+    const lines = (Object.keys(KINDS) as KindId[]).filter((id) => kindDef(id).hull).map((id) => `${id} ${kindDef(id).hull!.price ?? 'not for sale'}`);
+    check('every kind of ship has a price, but for the one nobody buys', lines.join('; ') === 'sloop 300; cutter not for sale; brig 600; galleon 1500; reaver 1000; destroyer 3000' && checkKinds().length === 0, lines.join('; '));
   }
   {
     // Sails and rudder are parts. A new ship has her kind's standard ones, which change nothing.
@@ -579,7 +585,7 @@ check('out of range falls short', far.hulk.health.hp === def(far.hulk, 'health')
 
     // Changing her for another kind gives her that kind's standard parts: nothing fitted is carried over.
     earn(better.local, 1000);
-    applyCommand(better, better.local, { c: 'upgrade-ship', ship: better.player.id, to: 'reaver' });
+    applyCommand(better, better.local, { c: 'buy-ship', kind: 'reaver' });
     check('a ship changed for another kind has that kind\'s standard sails and rudder', better.player.kind === 'reaver' && JSON.stringify(better.player.sails.fitted) === '{"cloth":"canvas","rudder":"plain"}', `a ${kindDef(better.player.kind).name} with ${JSON.stringify(better.player.sails.fitted)}`);
   }
   {
@@ -627,7 +633,7 @@ check('out of range falls short', far.hulk.health.hp === def(far.hulk, 'health')
     earn(g.local, 400);
     applyCommand(g, g.local, { c: 'fit', ship: ship.id, mount: 5, gun: 'bronze-light-cannon' });
     const asCutter = ship.guns.mounts.map((gun) => gun.gun ?? 'none').join(' ');
-    applyCommand(g, g.local, { c: 'upgrade-ship', ship: ship.id, to: 'sloop' });
+    applyCommand(g, g.local, { c: 'buy-ship', kind: 'sloop' });
     const asSloop = ship.guns.mounts.map((gun) => gun.gun ?? 'none').join(' ');
     check('nothing fitted is carried over: a cutter with a gun bought for her becomes a sloop with a sloop\'s guns', asCutter === 'light-cannon light-cannon none none none bronze-light-cannon' && ship.kind === 'sloop' && asSloop === 'light-cannon light-cannon light-cannon light-cannon' && g.local.gold === 0, `${asCutter} → ${asSloop}; ${g.local.gold} gold left of 400`);
   }
@@ -637,7 +643,7 @@ check('out of range falls short', far.hulk.health.hp === def(far.hulk, 'health')
     earn(sea.local, 1500);
     const hulk = shipAt(sea, SPAWN.x + 9, SPAWN.y, 'brig', 99);
     stow(sea.player.sails);
-    applyCommand(sea, sea.local, { c: 'upgrade-ship', ship: sea.player.id, to: 'galleon' });
+    applyCommand(sea, sea.local, { c: 'buy-ship', kind: 'galleon' });
     for (let i = 0; i < 5 / STEP; i++) tick(sea, { turn: 0 }, STEP);
     const apart = Math.hypot(hulk.pos.x - sea.player.pos.x, hulk.pos.y - sea.player.pos.y);
     const finite = [sea.player, hulk].every((o) => [o.pos.x, o.pos.y, o.heading, o.motion.vx, o.motion.vy].every(Number.isFinite));
@@ -1281,8 +1287,8 @@ check('out of range falls short', far.hulk.health.hp === def(far.hulk, 'health')
     w.maxEnemies = 0;
     w.local.gold = 3500;
     const ship = w.player;
-    const short = (() => { w.local.gold = 2999; const why = becomeBlock(ship, 'destroyer', w.local); w.local.gold = 3500; return why; })();
-    applyCommand(w, w.local, { c: 'upgrade-ship', ship: ship.id, to: 'destroyer' });
+    const short = (() => { w.local.gold = 2999; const why = buyBlock('destroyer', w.local); w.local.gold = 3500; return why; })();
+    applyCommand(w, w.local, { c: 'buy-ship', kind: 'destroyer' });
     orderSail(ship.sails, 4);
     let wrong = '';
     let fired = 0;

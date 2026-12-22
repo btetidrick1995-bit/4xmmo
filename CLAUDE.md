@@ -107,7 +107,7 @@ Supporting conventions:
 - What a client is told is decided in `src/net/wire.ts`, a component at a time: a new component goes in `PUBLIC` if everyone may be shown it, and otherwise is never sent. Only what has changed is sent (`src/net/changes.ts`), so anything in a component that counts seconds goes in `clocks` as well, or it will be sent every time.
 - A new component also gets a field on `Entity` and on `KindDef`, and a line in `checkKinds` for anything the compiler cannot check.
 - A named sort of entity is a type beside its main component: `Ship` in `hull.ts`.
-- `Player` is not an entity. It holds who someone is, their held controls, their gold and which ship is theirs. They have one ship and are always at her helm.
+- `Player` is not an entity. It holds who someone is, their held controls, their gold and which ship is theirs. They are always at the helm of `ship`. The other ships they own are in `laidUp`, which are not in `world.entities`: nothing steps them, and only their owner is told of them.
 - A save holds its own plain forms (`server/store.ts`). Only today's form is read: `readPlayer` takes a save in any other form as no save. Only players are saved; the world is made afresh each time the server starts. This is a local build, so a change to the form may lose what was saved.
 - Land is asked about only through `distanceToNearestShoreline` and `directionAwayFromNearestLand` (`src/sim/islands.ts`). It is made of shapes (`src/sim/shapes.ts`). `docs/terrain-plan.md` has the reasoning.
 - What stands in the way of shot is asked about only through `firstObstacleBetween` in `components/footprint.ts`.
@@ -123,6 +123,7 @@ These words are used with their usual meaning, and each has exactly one meaning 
 | **Component** | One aspect of an entity: a hull, health, sails, guns. A kind holds the component's definition; an entity holds its state. Both go by the same name. | `src/sim/components/health.ts` exports `HealthDef` and `Health` |
 | **System** | A function that runs one rule over every entity with certain components, once a tick. | functions named `step…`, listed in `stepGame` |
 | **Kind** | A sort of entity: a brig, a tree, a torpedo. Data, written once, never changed while the game runs. | `KindDef`, `KindId`, `KINDS`, `src/sim/kinds/` |
+| **Laid up** | Said of a ship a player owns and is not sailing. | `player.laidUp` |
 | **Tick** | One advance of the world by the server. | `stepGame` |
 | **Intent** | What an entity is trying to do this tick: where to steer, what to shoot at. | `entity.intent` |
 | **Spot** | Something on a ship that can be broken: a mast, a gun, a funnel, her rudder. A kind has a list of them; a ship holds what has been done to each. | `spotsOf`, `entity.breakage`, `src/sim/components/breakage.ts` |

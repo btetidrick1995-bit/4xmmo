@@ -1,13 +1,12 @@
 import type { ButtonPress } from '../buttons.ts';
 import type { Picture } from '../render3d/portraits.ts';
 import { def, kindDef } from '../sim/kinds.ts';
-import type { KindId } from '../sim/kinds.ts';
 import type { State } from '../state.ts';
-import { barsFor, brokenOn, offered, shipShown, topicOpen, topicsShown } from '../upgrades.ts';
+import { barsFor, brokenOn, cheapest, fleetOf, isForSale, offered, ownShip, shipShown, topicOpen, topicsOf, topicsShown } from '../upgrades.ts';
 import type { Bar, Card } from '../upgrades.ts';
 
-// The refit screen: a whole page for one ship, where a player's gold is spent. It shows their own
-// ship, or one they might change her for. This writes everything on the page but the ship: the tabs,
+// The refit screen, where a player's gold is spent: a menu of every ship, and a whole page for each,
+// whether she is theirs or one they might buy. This writes everything on it but the ship: the menu,
 // the labels, and the board at the foot. render3d/yard.ts draws the ship and puts the labels
 // where they belong on her. How it looks is in src/refit.css.
 
@@ -40,20 +39,27 @@ function prizeFor(card: Card, pictureOf: PictureOf): string {
   );
 }
 
-/** Her own ship, and each she can be changed for. */
-function tabsFor(s: State): string {
-  const own = s.me.ship.kind;
-  const kinds: (KindId | null)[] = [null, ...((def(s.me.ship, 'hull').upgradeTo ?? []) as KindId[])];
-  return kinds
-    .map((k) => `<button class="${k === s.refit!.looking ? 'chosen' : ''}" ${does({ do: 'look', kind: k })}>${kindDef(k ?? own).name}<small>${k ? gold(kindDef(k).hull!.price!) : 'Your ship'}</small></button>`)
-    .join('');
+/**
+ * The menu of ships, or the way back to it from the page for one of them. Every ship is always in
+ * the same place. One the player owns can be upgraded, and one they do not has her price on her.
+ */
+function shipsFor(s: State, pictureOf: PictureOf): string {
+  if (!s.refit!.menu) return `<button class="all-ships" ${does({ do: 'menu' })}>‹ All ships</button>`;
+  const fleet = fleetOf(s);
+  const cards = fleet.map((kind) => {
+    const own = ownShip(s, kind);
+    const sailing = own === s.me.ship;
+    const price = kindDef(kind).hull!.price!;
+    const foot = own ? `<span class="do">Upgrade${cheapest(topicsOf(own, true, null)) <= s.me.gold ? '<i class="coin"></i>' : ''}</span>` : `<span class="do${price > s.me.gold ? ' dear' : ''}">${gold(price)}</span>`;
+    return `<button class="${own ? 'owned' : 'unowned'}" ${does({ do: 'look', kind: sailing ? null : kind })}>${sailing ? '<span class="flag">Sailing</span>' : ''}<img src="${pictureOf(kind as Picture)}" alt="" draggable="false" /><span class="name">${kindDef(kind).name}</span>${foot}</button>`;
+  });
+  return `<div class="menu"><h2>Your ships <small>${fleet.filter((k) => ownShip(s, k)).length} of ${fleet.length}</small></h2><div class="fleet">${cards.join('')}</div></div>`;
 }
 
 /** The labels. One has a coin on it if there is something under it that the player can pay for. */
 function labelsFor(s: State, pictureOf: PictureOf): string {
   return topicsShown(s).map((t) => {
-    const cheapest = Math.min(t.card?.price ?? Infinity, ...t.dots.map((d) => t.one(d.mount)?.price ?? Infinity));
-    return `<div class="label ${t.key}"><div class="line"></div><button ${does({ do: 'open', topic: t.key })}><img src="${pictureOf(t.picture)}" alt="" draggable="false" />${t.title}${cheapest <= s.me.gold ? '<i class="coin"></i>' : ''}</button></div>`;
+    return `<div class="label ${t.key}"><div class="line"></div><button ${does({ do: 'open', topic: t.key })}><img src="${pictureOf(t.picture)}" alt="" draggable="false" />${t.title}${cheapest([t]) <= s.me.gold ? '<i class="coin"></i>' : ''}</button></div>`;
   }).join('');
 }
 
@@ -73,17 +79,17 @@ function footFor(s: State): string {
   const card = offered(s);
   const t = topicOpen(s);
   const button = (label: string) => (card ? `<button class="offer" ${does({ do: 'buy' })}${me.gold < card.price! ? ' disabled' : ''}><small>${label}</small>${priceTag(card.price!, me.gold)}</button>` : '');
-  if (!t && looking) return `<div class="board"><h3>${kindDef(looking).name}</h3><div class="bars">${barsFor(me.ship, looking).map(bar).join('')}</div>${button('With her own guns and sails')}</div>`;
+  if (!t && looking && isForSale(s)) return `<div class="board"><h3>${kindDef(looking).name}</h3><div class="bars">${barsFor(me.ship, looking).map(bar).join('')}</div>${button(`You keep your ${kindDef(me.ship.kind).name}`)}</div>`;
   if (!t) {
     const left = ship.health.hp / def(ship, 'health').max;
-    return `<div class="name-plate">${kindDef(ship.kind).name}<div class="hull-left${left < 0.35 ? ' low' : ''}"><i style="width:${left * 100}%"></i></div></div>`;
+    return `<div class="name-plate">${kindDef(ship.kind).name}${looking ? '<small>Laid up</small>' : ''}<div class="hull-left${left < 0.35 ? ' low' : ''}"><i style="width:${left * 100}%"></i></div></div>`;
   }
   const rows = [...new Set(t.dots.map((d) => d.row))];
   const dots = rows.map((row) => `<span>${row}${t.dots.filter((d) => d.row === row).map((d) => `<button class="dot ${d.look}${d.mount === gun ? ' chosen' : ''}" data-gun="${d.mount}" ${does({ do: 'gun', mount: d.mount })} data-tip="${d.name}">${d.look === 'broken' ? '✕' : ''}</button>`).join('')}</span>`).join('');
   const count = t.card?.commands.length ?? 0;
   const label = gun !== null ? 'Upgrade this one' : !t.dots.length ? 'Upgrade' : count === t.dots.length ? `Upgrade all ${count}` : `Upgrade the other ${count}`;
   // With nothing better to be had, it says so in place of a price.
-  const best = !looking && !card && t.key !== 'hull' && t.key !== 'tube' ? '<p>The best there is</p>' : '';
+  const best = !isForSale(s) && !card && t.key !== 'hull' && t.key !== 'tube' ? '<p>The best there is</p>' : '';
   return `<div class="board"><button class="close" ${does({ do: 'back' })}>✕</button><div><h3>${t.heading}</h3>${t.text ? `<p>${t.text}</p>` : ''}<div class="facts">${t.facts.join('')}</div>${dots ? `<div class="guns">${dots}</div>` : ''}</div>${button(label)}${best}</div>`;
 }
 
@@ -100,7 +106,8 @@ function write(page: HTMLElement, part: string, html: string): void {
 export function writeRefit(page: HTMLElement, s: State, pictureOf: PictureOf): void {
   const { topic, prize } = s.refit!;
   page.classList.toggle('looking-in', topic !== null);
-  write(page, '.tabs', tabsFor(s));
+  page.classList.toggle('choosing', s.refit!.menu);
+  write(page, '.ships', shipsFor(s, pictureOf));
   write(page, '.purse', `${gold(s.me.gold)}<button ${does({ do: 'shut' })}>Set sail</button>`);
   write(page, '.labels', labelsFor(s, pictureOf));
   write(page, '.marks', marksFor(s));

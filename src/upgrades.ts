@@ -2,9 +2,8 @@ import type { Command } from './sim/commands.ts';
 import { isBroken, spotsOf } from './sim/components/breakage.ts';
 import { sideOf } from './sim/components/guns.ts';
 import type { MountType } from './sim/components/guns.ts';
-import { createShip } from './sim/components/hull.ts';
+import { shipApart } from './sim/components/hull.ts';
 import type { Ship } from './sim/components/hull.ts';
-import type { Game } from './sim/game.ts';
 import { def, kindDef } from './sim/kinds.ts';
 import type { KindId } from './sim/kinds.ts';
 import { GUNS } from './sim/kinds/guns.ts';
@@ -120,7 +119,7 @@ function strengths(kind: KindId, guns: (GunId | null | undefined)[], speed = 1, 
 }
 const asBuilt = (kind: KindId) => strengths(kind, kindDef(kind).guns!.mounts.map((m) => m.standard));
 
-/** How a new ship of a kind compares with the one the player has now, upgrades and all, since those are not carried over. Without a kind, the ship they have, as she is. */
+/** How a new ship of a kind compares with the one the player has now, upgrades and all. Without a kind, the ship they have, as she is. */
 export function barsFor(ship: Ship, to?: KindId): Bar[] {
   const { cloth, rudder } = ship.sails.fitted;
   const was = strengths(ship.kind, ship.guns.mounts.map((m) => m.gun), SAILCLOTH[cloth].speed, RUDDERS[rudder].turn);
@@ -130,7 +129,7 @@ export function barsFor(ship: Ship, to?: KindId): Bar[] {
   return Object.keys(is).map((what) => ({ what, was: was[what] / best(what), is: is[what] / best(what) }));
 }
 
-/** The card for changing her for another kind of ship. */
+/** The card for buying a kind of ship, beside the one the player is sailing. */
 function shipCard(ship: Ship, to: KindId): Card {
   return {
     title: 'New ship',
@@ -139,7 +138,7 @@ function shipCard(ship: Ship, to: KindId): Card {
     changes: [],
     bars: barsFor(ship, to),
     price: kindDef(to).hull!.price!,
-    commands: [{ c: 'upgrade-ship', ship: ship.id, to }],
+    commands: [{ c: 'buy-ship', kind: to }],
   };
 }
 
@@ -270,19 +269,43 @@ export function brokenOn(ship: Ship): { name: string; at: Place }[] {
 
 // --- What the refit screen has open ----------------------------------------------------------
 
+/** The player's ship of a kind, if they own one: the one they are sailing, or one that is laid up. */
+export function ownShip(s: State, kind: KindId): Ship | undefined {
+  return [s.me.ship, ...s.me.laidUp].find((ship) => ship.kind === kind);
+}
+
 const forShow = new Map<KindId, Ship>();
-/** The ship the refit screen shows: the player's own, or a new one of the kind they are looking at. */
+/** The ship the refit screen shows: one of the player's, or a new one of a kind they might buy. */
 export function shipShown(s: State): Ship {
   const kind = s.refit?.looking;
   if (!kind) return s.me.ship;
+  const own = ownShip(s, kind);
+  if (own) return own;
   let ship = forShow.get(kind);
-  if (!ship) forShow.set(kind, (ship = createShip({ entities: [], nextId: 1 } as unknown as Game, kind, 0, 0)));
+  if (!ship) forShow.set(kind, (ship = shipApart(kind)));
   return ship;
+}
+
+/** Is the ship that is shown one the player might buy, and not one of their own? */
+export function isForSale(s: State): boolean {
+  const kind = s.refit?.looking;
+  return !!kind && !ownShip(s, kind);
 }
 
 /** The labels on the ship that is shown. */
 export function topicsShown(s: State): Topic[] {
-  return topicsOf(shipShown(s), !s.refit?.looking, s.refit?.gun ?? null);
+  return topicsOf(shipShown(s), !isForSale(s), s.refit?.gun ?? null);
+}
+
+/** What the cheapest thing costs that would better a ship, or Infinity if she has the best of everything. */
+export function cheapest(topics: Topic[]): number {
+  return Math.min(...topics.flatMap((t) => [t.card, ...t.dots.map((d) => t.one(d.mount))]).map((card) => card?.price ?? Infinity));
+}
+
+/** Every kind of ship there is to have, the cheapest first, and before them any the player owns that is not for sale. They are always in this order. */
+export function fleetOf(s: State): KindId[] {
+  const price = (k: KindId) => kindDef(k).hull!.price ?? 0;
+  return (Object.keys(SHIPS) as KindId[]).filter((k) => price(k) || ownShip(s, k)).sort((a, b) => price(a) - price(b));
 }
 
 /** The label that is open, if one is. */
@@ -294,6 +317,6 @@ export function topicOpen(s: State): Topic | undefined {
 export function offered(s: State): Card | null {
   if (!s.refit) return null;
   const topic = topicOpen(s);
-  if (!topic) return s.refit.looking ? shipCard(s.me.ship, s.refit.looking) : null;
+  if (!topic) return isForSale(s) ? shipCard(s.me.ship, s.refit.looking!) : null;
   return s.refit.gun === null ? topic.card : topic.one(s.refit.gun);
 }

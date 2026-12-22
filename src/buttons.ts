@@ -7,7 +7,9 @@ import type { TopicKey } from './upgrades.ts';
 
 /** What pressing a button means. */
 export type ButtonPress =
-  /** A tab: look at a kind of ship she can be changed for, or at the player's own if it is null. */
+  /** Go back to the menu of ships. */
+  | { do: 'menu' }
+  /** A ship on the menu: open her page. Null is the one the player is sailing. */
   | { do: 'look'; kind: KindId | null }
   /** A label on the ship: open it. */
   | { do: 'open'; topic: TopicKey }

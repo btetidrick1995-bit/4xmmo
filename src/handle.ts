@@ -1,4 +1,4 @@
-import { awaitPrize, chooseGun, keyDown, keyUp, lookAt, moveMouse, openTopic, releaseKeys, say, setMuted, showRefit, shutTopic, turnCamera, turnShip, zoomBy } from './actions.ts';
+import { awaitPrize, chooseGun, keyDown, keyUp, lookAt, moveMouse, openMenu, openTopic, releaseKeys, say, setMuted, showRefit, shutTopic, turnCamera, turnShip, zoomBy } from './actions.ts';
 import type { ButtonPress } from './buttons.ts';
 import type { Press } from './events.ts';
 import { offer } from './layers.ts';
@@ -51,6 +51,8 @@ function click(s: State): Step {
 /** A button on the refit screen was pressed. The screen stays open whatever is bought, and shows it once the server has seen to it. */
 function pressButton(s: State, press: ButtonPress): Step {
   switch (press.do) {
+    case 'menu':
+      return step(openMenu(s), { play: 'click' });
     case 'look':
       return step(lookAt(s, press.kind), { play: 'click' });
     case 'open':

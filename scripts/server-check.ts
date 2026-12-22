@@ -129,19 +129,30 @@ const b = await connect('Bart');
   const hers = c.game().player.id;
   const cass = server.game.players.find((p) => p.name === 'Cass')!;
   earn(cass, 1000);
-  // Bart asks for Cass's ship to be changed, and Cass for a kind she cannot pay for, one a brig is not changed for, and what is not a kind.
-  b.cmd({ c: 'upgrade-ship', ship: hers, to: 'reaver' });
-  c.cmd({ c: 'upgrade-ship', ship: hers, to: 'galleon' });
-  c.cmd({ c: 'upgrade-ship', ship: hers, to: 'sloop' });
-  c.cmd({ c: 'upgrade-ship', ship: hers, to: 'constructor' });
+  // Cass asks for a kind she cannot pay for, the kind she has, and what is not a kind.
+  c.cmd({ c: 'buy-ship', kind: 'galleon' });
+  c.cmd({ c: 'buy-ship', kind: 'brig' });
+  c.cmd({ c: 'buy-ship', kind: 'constructor' });
   await sleep(300);
   const refused = c.game().player.kind === 'brig' && cass.gold === 1000;
-  c.cmd({ c: 'upgrade-ship', ship: hers, to: 'reaver' });
+  c.cmd({ c: 'buy-ship', kind: 'reaver' });
   await sleep(300);
   const mine = c.game().player;
   const his = b.game().ships.find((ship) => ship.id === hers);
-  check('a player changes their ship for another kind and pays for it in gold, the other sees the new kind and its guns, and nothing else asked for is done', refused && mine.id === hers && mine.kind === 'reaver' && mine.guns.mounts.length === 10 && his?.kind === 'reaver' && his.guns.mounts.length === 10 && c.game().local.gold === 0 && cass.gold === 0, `Cass's ship: a ${mine.kind} with ${mine.guns.mounts.length} guns; as Bart sees her: a ${his?.kind} with ${his?.guns.mounts.length}; ${cass.gold} gold left of 1000`);
+  check('a player buys a ship and pays for it in gold, the other sees her and her guns, and nothing else asked for is done', refused && mine.id === hers && mine.kind === 'reaver' && mine.guns.mounts.length === 10 && his?.kind === 'reaver' && his.guns.mounts.length === 10 && c.game().local.gold === 0 && cass.gold === 0, `Cass's ship: a ${mine.kind} with ${mine.guns.mounts.length} guns; as Bart sees her: a ${his?.kind} with ${his?.guns.mounts.length}; ${cass.gold} gold left of 1000`);
+  // The brig is laid up: Cass is told of her, can have her bettered, and has her still after signing in again. Bart is told nothing.
+  const laidUp = () => c.game().local.laidUp;
+  earn(cass, 150);
+  c.cmd({ c: 'fit-part', ship: laidUp()[0]?.id ?? 0, slot: 'cloth', part: 'fine' });
+  await sleep(300);
+  const [brig] = laidUp();
+  const told = b.game().players.find((p) => p.name === 'Cass')!.laidUp.length;
   c.ws.close();
+  await sleep(200);
+  const again = await connect('Cass');
+  const [kept] = again.game().local.laidUp;
+  check('a ship that is laid up is seen by her owner alone, can be bettered, and is saved', brig?.kind === 'brig' && brig.sails.fitted.cloth === 'fine' && told === 0 && kept?.kind === 'brig' && kept.sails.fitted.cloth === 'fine' && again.game().player.kind === 'reaver', `laid up: a ${brig?.kind} with ${brig?.sails.fitted.cloth} sails; Bart is told of ${told}; after signing in again: a ${kept?.kind} with ${kept?.sails.fitted.cloth} sails, and sailing a ${again.game().player.kind}`);
+  again.ws.close();
   await sleep(200);
 }
 

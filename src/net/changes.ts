@@ -1,6 +1,7 @@
 import type { Component, Entity } from '../sim/entities.ts';
 import type { Game, GameEvent, Player } from '../sim/game.ts';
 import type { Guns } from '../sim/components/guns.ts';
+import type { Ship } from '../sim/components/hull.ts';
 import { counting, FIELDS, playersOf, resting, rounded, stands } from './wire.ts';
 import type { Change, Movement, Snapshot, Update, WirePlayer } from './wire.ts';
 
@@ -42,13 +43,14 @@ interface Row {
   changed: number;
 }
 
-/** What a client has been told: of each entity, by id, when it last was and how often it was to be; and of the players. */
+/** What a client has been told: of each entity, by id, when it last was and how often it was to be; of the players; and of their own ships that are laid up. */
 export interface Told {
   entities: Map<number, { at: number; every: number }>;
   players: string;
+  laidUp: string;
 }
 
-export const toldNothing = (): Told => ({ entities: new Map(), players: '' });
+export const toldNothing = (): Told => ({ entities: new Map(), players: '', laidUp: '[]' });
 
 const hundredth = (v: number) => Math.round(v * 100) / 100;
 
@@ -150,8 +152,11 @@ export class Ledger {
     }
     const players = this.players === told.players ? '' : `,"players":${this.players}`;
     told.players = this.players;
+    const mine = JSON.stringify(who.laidUp);
+    const laidUp = mine === told.laidUp ? '' : `,"laidUp":${mine}`;
+    told.laidUp = mine;
     const noticed = events.filter((e) => !FLEETING.includes(e.type) || !('x' in e) || Math.hypot(e.x - from.x, e.y - from.y) < NOTICED_WITHIN);
-    return `{"t":"snap","tick":${tick},"time":${rounded(game.time)},"you":${who.id},"ack":${ack}${players},"changed":[${changed.join()}],"gone":[${gone.join()}],"events":${rounded(noticed)}}`;
+    return `{"t":"snap","tick":${tick},"time":${rounded(game.time)},"you":${who.id},"ack":${ack}${players}${laidUp},"changed":[${changed.join()}],"gone":[${gone.join()}],"events":${rounded(noticed)}}`;
   }
 }
 
@@ -184,6 +189,7 @@ function changedBy(was: Entity | undefined, change: Change): Entity {
 export class Picture {
   private held = new Map<number, Held>();
   private players: WirePlayer[] = [];
+  private laidUp: Ship[] = [];
   private standing: Entity[] = [];
   private moving: Held[] = [];
 
@@ -203,6 +209,7 @@ export class Picture {
       this.held.delete(id);
     }
     if (update.players) this.players = update.players;
+    if (update.laidUp) this.laidUp = update.laidUp;
     if (update.changed.length || update.gone.length) {
       // Oldest first, as the server has them, whatever order they were heard of in.
       const all = [...this.held.values()].sort((a, b) => a.entity.id - b.entity.id);
@@ -211,7 +218,7 @@ export class Picture {
       if (anyStanding) this.standing = all.filter((h) => stands(h.entity)).map((h) => counting(h.entity, update.time));
     }
     const { tick, time, you, ack, events } = update;
-    return { tick, time, you, ack, events, players: this.players, standing: this.standing, entities: this.moving.map((h) => counting(carried(h, time), time)) };
+    return { tick, time, you, ack, events, players: this.players, laidUp: this.laidUp, standing: this.standing, entities: this.moving.map((h) => counting(carried(h, time), time)) };
   }
 }
 

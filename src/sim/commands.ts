@@ -1,6 +1,6 @@
 import { fit, fitBlock, orderFire } from './components/guns.ts';
 import type { MountType } from './components/guns.ts';
-import { becomeBlock, rebuild } from './components/hull.ts';
+import { buyBlock } from './components/hull.ts';
 import type { Ship } from './components/hull.ts';
 import { GUNS } from './kinds/guns.ts';
 import type { GunId } from './kinds/guns.ts';
@@ -8,9 +8,10 @@ import { fitPart, orderSail, partBlock } from './components/sails.ts';
 import { partDef } from './kinds/parts.ts';
 import type { PartSlot } from './kinds/parts.ts';
 import { byId } from './entities.ts';
-import { spend, teleport } from './game.ts';
+import type { Entity } from './entities.ts';
+import { buyShip, spend, teleport } from './game.ts';
 import type { Game, Player } from './game.ts';
-import { kindDef, KINDS } from './kinds.ts';
+import { KINDS } from './kinds.ts';
 import type { KindId } from './kinds.ts';
 
 // Commands: everything a player can do besides holding the controls. A client
@@ -23,8 +24,8 @@ export type Command =
   | { c: 'fire'; x: number; y: number; type?: MountType }
   /** Stand another gun on one of the mounts of a ship of yours, in place of the one there. `mount` is its place in her kind's list of mounts. */
   | { c: 'fit'; ship: number; mount: number; gun: GunId }
-  /** Change a ship of yours for one of another kind, where she lies, for that kind's price in gold. */
-  | { c: 'upgrade-ship'; ship: number; to: KindId }
+  /** Buy a ship of a kind you have not got, for its price in gold. You are in her at once, where you are, and the ship you were sailing is laid up. */
+  | { c: 'buy-ship'; kind: KindId }
   /** Have a part fitted to a ship of yours, in place of the one she has in that slot, for its price in gold: a row of SAILCLOTH for `cloth`, of RUDDERS for `rudder`. */
   | { c: 'fit-part'; ship: number; slot: PartSlot; part: string }
   /** An admin puts their ship at a spot in the world. */
@@ -47,6 +48,11 @@ export function applyCommands(game: Game): void {
   }
 }
 
+/** The entity with this id, which may also be one of the player's ships that is laid up. */
+function shipCalled(game: Game, who: Player, id: number): Entity | undefined {
+  return who.laidUp.find((s) => s.id === id) ?? byId(game, id);
+}
+
 /** Carry out a command for a player. Anything malformed or not allowed is ignored. */
 export function applyCommand(game: Game, who: Player, raw: unknown): void {
   if (typeof raw !== 'object' || raw === null) return;
@@ -64,7 +70,7 @@ export function applyCommand(game: Game, who: Player, raw: unknown): void {
       if (afloat && num(cmd.x) && num(cmd.y)) orderFire(ship, cmd.x, cmd.y, cmd.type === 'tube' ? 'tube' : 'gun');
       return;
     case 'fit': {
-      const s = num(cmd.ship) ? byId(game, cmd.ship) : undefined;
+      const s = num(cmd.ship) ? shipCalled(game, who, cmd.ship) : undefined;
       if (!s?.guns || !s.hull || !Number.isInteger(cmd.mount) || typeof cmd.gun !== 'string' || !Object.hasOwn(GUNS, cmd.gun)) return;
       const mount = cmd.mount as number;
       const gun = cmd.gun as GunId;
@@ -74,18 +80,14 @@ export function applyCommand(game: Game, who: Player, raw: unknown): void {
       fit(s as Ship, mount, gun);
       return;
     }
-    case 'upgrade-ship': {
-      const s = num(cmd.ship) ? byId(game, cmd.ship) : undefined;
-      if (!s?.hull || !s.guns || typeof cmd.to !== 'string' || !Object.hasOwn(KINDS, cmd.to)) return;
-      const to = cmd.to as KindId;
-      if (becomeBlock(s as Ship, to, who) !== '') return;
-      // becomeBlock has seen that her kind may be changed for this one, so it is a ship with a price, and that the player has the gold.
-      spend(who, kindDef(to).hull!.price!);
-      rebuild(s as Ship, to);
+    case 'buy-ship': {
+      if (typeof cmd.kind !== 'string' || !Object.hasOwn(KINDS, cmd.kind)) return;
+      const kind = cmd.kind as KindId;
+      if (buyBlock(kind, who) === '') buyShip(game, who, kind);
       return;
     }
     case 'fit-part': {
-      const s = num(cmd.ship) ? byId(game, cmd.ship) : undefined;
+      const s = num(cmd.ship) ? shipCalled(game, who, cmd.ship) : undefined;
       const row = partDef(cmd.slot, cmd.part);
       if (!s?.hull || !s.guns || !s.sails || !row) return;
       const slot = cmd.slot as PartSlot;

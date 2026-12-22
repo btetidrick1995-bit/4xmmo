@@ -31,10 +31,8 @@ export interface HullDef {
    * ram, gives the circles that cover it.
    */
   circles?: [number, number, number][];
-  /** What a player pays, in gold, to change their ship for one of this kind. Left out for a kind that nothing is changed for. */
+  /** What a player pays for one, in gold. Left out for a kind that is not for sale. */
   price?: number;
-  /** The kinds of ship one of this kind may be changed for, by id. Each must have a price. Left out for a kind that is changed for nothing. */
-  upgradeTo?: string[];
 }
 
 /** A hull as its questions need it: the circles, and how far from midships anything of her reaches. */
@@ -100,12 +98,18 @@ export function createShip(game: World & { nextId: number }, kind: KindId, x: nu
   }) as Ship;
 }
 
-/** Why a player cannot change a ship for one of another kind, or '' if they can. `by` is the player. It may be done wherever she is, and is paid for out of the player's gold. */
-export function becomeBlock(ship: Ship, to: KindId, by: Player): string {
-  if (ship.owner !== by.id) return 'Not your ship';
-  if (ship.hull.sinking > 0) return 'She is sinking';
-  if (!def(ship, 'hull').upgradeTo?.includes(to)) return 'She cannot be changed for that';
-  if (by.gold < kindDef(to).hull!.price!) return 'Not enough gold';
+/** A ship of a kind that is in no world: one that is laid up, or only to be looked at. */
+export function shipApart(kind: KindId, id = 0, owner?: number): Ship {
+  return createShip({ time: 0, players: [], entities: [], nextId: id }, kind, 0, 0, owner);
+}
+
+/** Why a player cannot buy a ship of a kind, or '' if they can. She takes the place of the one they are sailing, wherever that is, so not while it is sinking. */
+export function buyBlock(kind: KindId, by: Player): string {
+  const { price } = kindDef(kind).hull ?? {};
+  if (price === undefined) return 'Not for sale';
+  if ([by.ship, ...by.laidUp].some((s) => s.kind === kind)) return 'You have one already';
+  if (by.ship.hull.sinking > 0) return 'Your ship is sinking';
+  if (by.gold < price) return 'Not enough gold';
   return '';
 }
 
@@ -114,7 +118,7 @@ export function becomeBlock(ship: Ship, to: KindId, by: Player): string {
  * id, her owner, her place, her heading, her way and the sail she has set.
  * Everything her kind decides is the new kind's: she is unhurt,
  * she carries its standard guns, loaded, its standard sailcloth and rudder, and nothing fitted to
- * her before. The `upgrade-ship` command calls this, once `becomeBlock` has nothing against it.
+ * her before. `buyShip` calls this, once she has been laid up as she was.
  *
  * Her hull may now lie over land or another ship: the systems that ground ships and
  * part them push her clear over the ticks that follow.

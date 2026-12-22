@@ -94,11 +94,6 @@ export function checkKinds(): string[] {
       if (!circles.every(([x, y, r]) => Number.isFinite(x) && Number.isFinite(y) && r > 0)) say('every circle of a hull needs a place and a radius of more than 0');
     }
     if (kind.hull?.price !== undefined && !(Number.isFinite(kind.hull.price) && kind.hull.price >= 0)) say(`hull.price must be a number, 0 or more: ${kind.hull.price}`);
-    for (const better of kind.hull?.upgradeTo ?? []) {
-      const to = (KINDS as Record<string, KindDef>)[better];
-      if (!to?.hull || better === id) say(`hull.upgradeTo names a kind that is not another ship: ${better}`);
-      else if (!(Number.isFinite(to.hull.price) && to.hull.price! >= 0)) say(`hull.upgradeTo names a ship that has no price: ${better}`);
-    }
     if (kind.sails) {
       if (!kind.hull) say('sails need a hull');
       const { speed, accel, turn, masts } = kind.sails;

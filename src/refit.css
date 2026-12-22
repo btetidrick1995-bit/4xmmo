@@ -8,14 +8,30 @@
   border: 1.5px solid #8a5a10; background: radial-gradient(circle at 35% 30%, #fff3b8, #ffd257 45%, #c98a1c); box-shadow: inset 0 0 0 1.5px #ffe48a;
 }
 
-/* The ships there are to look at: the player's own, and those she can be changed for. */
-.refit .tabs { position: absolute; top: 0; left: 20px; display: flex; gap: 4px; }
-.refit .tabs button {
-  padding: 8px 24px 10px; border: 0; border-radius: 0 0 8px 8px; cursor: pointer; text-align: center; font: 700 var(--large)/1.1 var(--display); color: var(--paper);
-  background: linear-gradient(var(--wood-dark), var(--wood)); box-shadow: 0 0 0 2px var(--brass-dark), 0 4px 10px rgba(0, 0, 0, 0.4);
+/* The menu of ships. It covers the page for a ship, but for the gold and the way out. */
+.menu { position: absolute; inset: 0; display: grid; place-content: center; gap: 24px; color: var(--ink); background: radial-gradient(ellipse at 50% 40%, #f3e4bf, var(--paper) 55%, var(--paper-dark)); }
+.menu h2 { margin: 0; font: 700 38px/1 var(--display); }
+.menu h2 small { margin-left: 10px; font: 600 var(--large)/1 var(--display); opacity: 0.6; }
+.menu .fleet { display: grid; grid-template-columns: repeat(3, min(290px, 28vw)); gap: 24px; }
+.menu .fleet button {
+  position: relative; display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 10px; padding: 8px; border: 3px solid var(--brass-dark); border-radius: 10px; cursor: pointer; text-align: left;
+  color: var(--paper); background: linear-gradient(var(--wood), var(--wood-dark)); box-shadow: 0 6px 14px rgba(42, 23, 12, 0.45); transition: scale 0.15s, box-shadow 0.15s;
 }
-.refit .tabs button small { display: block; font: 600 var(--small) system-ui, sans-serif; opacity: 0.75; }
-.refit .tabs button.chosen { color: var(--ink); background: linear-gradient(#f6dc93, var(--brass) 55%, #a87626); }
+.menu .fleet button:hover { scale: 1.04; z-index: 1; box-shadow: 0 10px 24px rgba(42, 23, 12, 0.55); }
+.menu img { grid-column: 1 / -1; width: 100%; height: min(165px, 20vh); object-fit: cover; border-radius: 5px; }
+.menu .name { padding-left: 6px; font: 700 24px/1 var(--display); }
+.menu .do { padding: 9px 14px 10px; border-radius: 6px; font: 700 var(--large)/1 var(--display); color: var(--ink); background: linear-gradient(#f6dc93, var(--brass) 55%, #a87626); }
+.menu .owned { border-color: var(--brass); }
+.menu .owned .do { color: var(--paper); background: none; box-shadow: inset 0 0 0 2px var(--brass); }
+.menu .owned .coin { margin: 0 0 0 8px; }
+/* A ship that is not theirs is faded until she is pointed at, and her price more so if it cannot be paid. */
+.menu .unowned img { filter: grayscale(0.75) brightness(0.8); }
+.menu .unowned:hover img { filter: none; }
+.menu .dear { color: #b9a78a; background: rgba(0, 0, 0, 0.35); }
+.menu .flag { position: absolute; z-index: 1; left: 16px; top: 0; padding: 6px 14px 8px; border-radius: 0 0 6px 6px; font: 700 var(--size)/1 var(--display); color: var(--ink); background: linear-gradient(#f6dc93, var(--brass)); }
+.all-ships { position: absolute; left: 20px; top: 12px; padding: 9px 20px 11px 16px; border: 2px solid var(--brass); border-radius: 24px; cursor: pointer; font: 700 var(--large)/1 var(--display); color: var(--paper); background: linear-gradient(var(--wood), var(--wood-dark)); box-shadow: 0 0 0 2px var(--wood-dark), 0 5px 12px rgba(0, 0, 0, 0.45); }
+.refit.choosing .purse { color: var(--ink); text-shadow: none; }
+
 .refit .purse { position: absolute; top: 10px; right: 20px; font: 700 24px var(--display); color: var(--accent); text-shadow: 0 1px 3px #000, 0 0 10px rgba(0, 0, 0, 0.6); }
 .refit .purse button {
   margin-left: 18px; padding: 7px 18px 9px; border: 2px solid var(--brass); border-radius: 24px; cursor: pointer; font: 700 var(--large)/1 var(--display); color: var(--paper); vertical-align: 3px;
@@ -57,6 +73,7 @@
 .refit .foot { position: absolute; left: 0; right: 0; bottom: 22px; display: grid; justify-items: center; pointer-events: none; }
 .refit .foot > * { pointer-events: auto; }
 .name-plate { text-align: center; font: 700 38px/1 var(--display); color: var(--paper); text-shadow: 0 2px 6px rgba(0, 0, 0, 0.8); }
+.name-plate small { display: block; margin-top: 4px; font: 600 var(--size)/1 system-ui, sans-serif; }
 .name-plate .hull-left { width: 260px; height: 9px; margin: 10px auto 0; border-radius: 5px; overflow: hidden; background: var(--empty); }
 .name-plate .hull-left i { display: block; height: 100%; background: var(--text); }
 .name-plate .hull-left.low i { background: var(--bad); }

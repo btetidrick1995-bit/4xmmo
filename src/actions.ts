@@ -34,23 +34,23 @@ export function takeWorld(s: State, world: World, you: number): State {
   const more = me.gold - s.me.gold;
   const next = { ...s, world, me };
   if (s.refit) {
-    const { buying, looking } = s.refit;
+    const { buying } = s.refit;
     if (more >= 0 || !buying) return next;
-    return refit(looking ? lookAt(next, null) : next, { buying: null, prize: { card: buying, at: s.now } });
+    return refit(next, { buying: null, prize: { card: buying, at: s.now } });
   }
   return more ? say(next, `${more > 0 ? '+' : '−'}${Math.abs(more)} gold: you have ${me.gold}`) : next;
 }
 
 /**
  * What is open has to still make sense: a ship with no torpedo tube goes back to firing her guns.
- * The refit screen shuts when the ship begins to sink. When she has been changed for another kind,
- * it stops looking at one she can no longer be changed for, and at a label or a gun she has not got.
+ * The refit screen shuts when the ship begins to sink. When the player has bought the ship whose page
+ * is open, it is the page for the one they are sailing, and no label or gun she has not got is open.
  */
 export function closeStale(s: State): State {
   const next: State = { ...s, firing: tubeFitted(s) ? s.firing : 'gun' };
   if (!s.refit || !refitting(s)) return { ...next, refit: null };
   const { looking, topic, gun } = s.refit;
-  if (looking && !def(s.me.ship, 'hull').upgradeTo?.includes(looking)) return lookAt(next, null);
+  if (looking === s.me.ship.kind) return lookAt(next, null);
   const open = topicOpen(s);
   if (topic && !open) return shutTopic(next);
   return gun !== null && !open?.dots.some((d) => d.mount === gun) ? refit(next, { gun: null }) : next;
@@ -86,9 +86,9 @@ export function setMuted(s: State, muted: boolean): State {
 
 // --- What is open ---------------------------------------------------------------
 
-/** Open the refit screen on the player's own ship, or put it away. It does not open for a ship that is sinking. */
+/** Open the refit screen on the menu of ships, or put it away. It does not open for a ship that is sinking. */
 export function showRefit(s: State, open: boolean): State {
-  return { ...s, refit: open && refitting(s) ? { looking: null, topic: null, gun: null, turn: 0.55, buying: null, prize: null } : null };
+  return { ...s, refit: open && refitting(s) ? { menu: true, looking: null, topic: null, gun: null, turn: 0.55, buying: null, prize: null } : null };
 }
 
 /** Change what is open on the refit screen, if it is up. */
@@ -96,9 +96,14 @@ function refit(s: State, change: Partial<Refit>): State {
   return s.refit ? { ...s, refit: { ...s.refit, ...change } } : s;
 }
 
-/** Look at a kind of ship she can be changed for, or at the player's own. */
+/** Go back to the menu of ships. */
+export function openMenu(s: State): State {
+  return refit(s, { menu: true, looking: null, topic: null, gun: null });
+}
+
+/** Open the page for a kind of ship, or for the one the player is sailing. */
 export function lookAt(s: State, looking: KindId | null): State {
-  return refit(s, { looking, topic: null, gun: null });
+  return refit(s, { menu: false, looking, topic: null, gun: null });
 }
 
 /** Open a label on the ship that is shown, and turn her so that it can be seen. */

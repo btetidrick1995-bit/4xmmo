@@ -16,7 +16,9 @@ export type Firing = 'gun' | 'tube';
 
 /** What is open on the refit screen. */
 export interface Refit {
-  /** The kind of ship that is looked at, or null for the player's own. */
+  /** The menu of ships is up. Otherwise it is the page for one of them. */
+  menu: boolean;
+  /** The kind of ship whose page it is, or null for the one the player is sailing. */
   looking: KindId | null;
   /** The label on her that is open. */
   topic: TopicKey | null;

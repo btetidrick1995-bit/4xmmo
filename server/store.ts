@@ -22,6 +22,8 @@ export interface SavedShip {
 export interface SavedPlayer {
   kills: number;
   ship: SavedShip;
+  /** The other ships they own. A save from before a player could own more than one has none. */
+  laidUp?: SavedShip[];
 }
 
 /**
