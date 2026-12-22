@@ -221,18 +221,23 @@ function gunLoaded(g: Gun): number {
   return 1 - g.reload / GUNS[g.gun].reload;
 }
 
-/** The guns of hers that could hit a point in the world, loaded or not: how far each is loaded, 0 to 1, bow first. It must bear on the point and throw that far. For showing the player what a shot there would be worth. */
-export function gunsReaching(ship: Ship, x: number, y: number, type: MountType = 'gun'): number[] {
+/**
+ * Her guns on the side a point in the world is on, and those on her middle line, bow first: whether
+ * each could hit the point, loaded or not, and how far it is loaded, 0 to 1. To hit it a gun must
+ * bear on it and throw that far, and not be broken. For showing the player what a shot there would be worth.
+ */
+export function gunsToward(ship: Ship, x: number, y: number, type: MountType = 'gun'): { reaches: boolean; loaded: number }[] {
   const { mounts } = def(ship, 'guns');
+  const side: Side = Math.sin(Math.atan2(y - ship.pos.y, x - ship.pos.x) - ship.heading) < 0 ? 0 : 1;
   return mounts
     .map((m, i) => ({ m, g: ship.guns.mounts[i] }))
-    .filter(({ m, g }) => {
-      if (g.gun === null || g.wrecked || !firedWith(m.type, type) || !bears(ship, m, x, y)) return false;
-      const from = muzzle(ship, m, g);
-      return Math.hypot(x - from.x, y - from.y) <= GUNS[g.gun].range;
-    })
+    .filter(({ m, g }) => g.gun !== null && firedWith(m.type, type) && (sideOf(m) ?? side) === side)
     .sort((a, b) => b.m.x - a.m.x)
-    .map(({ g }) => gunLoaded(g));
+    .map(({ m, g }) => {
+      const from = muzzle(ship, m, g);
+      const near = g.gun !== null && Math.hypot(x - from.x, y - from.y) <= GUNS[g.gun].range;
+      return { reaches: near && !g.wrecked && bears(ship, m, x, y), loaded: gunLoaded(g) };
+    });
 }
 
 /** How ready a battery is to fire, 0 to 1: the average of its guns, each as far loaded as it is. 0 for a battery with no gun in it. */

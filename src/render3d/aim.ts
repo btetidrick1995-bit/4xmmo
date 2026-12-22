@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { bears, firedWith, gunsReaching, pivot } from '../sim/components/guns.ts';
+import { bears, firedWith, gunsToward, pivot } from '../sim/components/guns.ts';
 import type { Ship } from '../sim/components/hull.ts';
 import { def } from '../sim/kinds.ts';
 import { GUNS } from '../sim/kinds/guns.ts';
@@ -12,7 +12,7 @@ import { colour } from './batches.ts';
 import type { Brush } from './brush.ts';
 
 // Aiming, as the player at the helm sees it: the water her guns can reach on the side they are
-// pointing at, and round the cursor a ring that says how many guns reach that spot and how
+// pointing at, and round the cursor a ring that says which guns reach that spot and how
 // near each is to being loaded.
 
 /** Is the player aiming her guns now? */
@@ -74,15 +74,15 @@ export function paintRange(b: Brush, s: State): void {
 
 const READY = '#ffffff';
 const LOADING = '#ffc857';
-const EMPTY = 'rgba(255, 255, 255, 0.28)';
-const NONE = '#ff7a6b';
+const EMPTY = 'rgba(255, 200, 87, 0.3)';
+const OUT_OF_REACH = 'rgba(150, 162, 170, 0.6)';
 const SHADE = 'rgba(8, 24, 36, 0.55)';
 /** In pixels: how far out the ring is, how thick, and the gap between one gun and the next. */
 const RADIUS = 20;
 const THICK = 4;
 const GAP = 4;
 
-/** Draw the ring round the cursor: a piece for each gun that reaches the spot, filling as it loads. A thin red ring where none does. */
+/** Draw the ring round the cursor: a piece for each gun on that side of her, filling as it loads, and grey if it cannot reach the spot. */
 export function drawReloadRing(ctx: CanvasRenderingContext2D, s: State): void {
   const ship = aiming(s);
   if (!ship) return;
@@ -96,20 +96,15 @@ export function drawReloadRing(ctx: CanvasRenderingContext2D, s: State): void {
     ctx.lineWidth = width;
     ctx.stroke();
   };
-  const guns = gunsReaching(ship, spot.x, spot.y);
-  if (!guns.length) {
-    piece(0, Math.PI * 2, SHADE, 4);
-    piece(0, Math.PI * 2, NONE, 1.5);
-    return;
-  }
+  const guns = gunsToward(ship, spot.x, spot.y);
   const each = (Math.PI * 2) / guns.length;
   const gap = guns.length > 1 ? GAP / RADIUS : 0;
-  guns.forEach((loaded, i) => {
+  guns.forEach(({ reaches, loaded }, i) => {
     // From the top, clockwise.
     const from = -Math.PI / 2 + i * each + gap / 2;
     const long = each - gap;
     piece(from, from + long, SHADE, THICK + 2);
-    piece(from, from + long, EMPTY, THICK);
-    if (loaded > 0) piece(from, from + long * loaded, loaded >= 1 ? READY : LOADING, THICK);
+    piece(from, from + long, reaches ? EMPTY : OUT_OF_REACH, THICK);
+    if (reaches && loaded > 0) piece(from, from + long * loaded, loaded >= 1 ? READY : LOADING, THICK);
   });
 }

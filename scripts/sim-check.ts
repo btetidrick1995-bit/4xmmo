@@ -41,7 +41,7 @@ import { handling } from '../src/sim/components/sails.ts';
 import { fireTorpedo } from '../src/sim/components/torpedo.ts';
 import { GUNS } from '../src/sim/kinds/guns.ts';
 import type { GunDef } from '../src/sim/kinds/guns.ts';
-import { batteryLoaded, batteryOf, bears, canFire, fit, fitBlock, gunReach, gunsReaching, hasBattery, makeReady, muzzle, muzzleOn, pivot as pivotOf, restoreGuns, orderFire, shotSpeed, sideOf } from '../src/sim/components/guns.ts';
+import { batteryLoaded, batteryOf, bears, canFire, fit, fitBlock, gunReach, gunsToward, hasBattery, makeReady, muzzle, muzzleOn, pivot as pivotOf, restoreGuns, orderFire, shotSpeed, sideOf } from '../src/sim/components/guns.ts';
 import type { Mount } from '../src/sim/components/guns.ts';
 import { becomeBlock, collideShip, hullMetBetween, hullShape, pointInHull, rebuild, separateShips, SINK_TIME } from '../src/sim/components/hull.ts';
 import type { Ship } from '../src/sim/components/hull.ts';
@@ -479,10 +479,11 @@ check('out of range falls short', far.hulk.health.hp === def(far.hulk, 'health')
   check('firing one side loads that side only', mounts.every((m, i) => (m.face > 0 ? brig.guns.mounts[i].reload > 0 : brig.guns.mounts[i].reload === 0)), brig.guns.mounts.map((gun) => gun.reload.toFixed(1)).join(' '));
   {
     // Straight out from each side of her, near and then too far.
-    const out = (side: 1 | -1, far: number) => gunsReaching(brig, brig.pos.x - Math.sin(brig.heading) * side * far, brig.pos.y + Math.cos(brig.heading) * side * far);
+    const out = (side: 1 | -1, far: number) => gunsToward(brig, brig.pos.x - Math.sin(brig.heading) * side * far, brig.pos.y + Math.cos(brig.heading) * side * far);
     const [fired, fresh, beyond] = [out(1, 100), out(-1, 100), out(-1, 400)];
-    const ahead = gunsReaching(brig, brig.pos.x + Math.cos(brig.heading) * 100, brig.pos.y + Math.sin(brig.heading) * 100);
-    check('she can tell which of her guns reach a point, and how far each is loaded', fired.length === 4 && fired.every((l) => l < 0.9) && fresh.length === 4 && fresh.every((l) => l === 1) && !beyond.length && !ahead.length, `fired side ${fired.map((l) => l.toFixed(2)).join(' ')}; other side ${fresh.join(' ')}; ${beyond.length} at 400 m, ${ahead.length} dead ahead`);
+    const ahead = gunsToward(brig, brig.pos.x + Math.cos(brig.heading) * 100, brig.pos.y + Math.sin(brig.heading) * 100);
+    const none = (guns: typeof fired) => guns.length === 4 && guns.every((o) => !o.reaches);
+    check('she can tell which guns on a side reach a point, and how far each is loaded', fired.length === 4 && fired.every((o) => o.reaches && o.loaded < 0.9) && fresh.length === 4 && fresh.every((o) => o.reaches && o.loaded === 1) && none(beyond) && none(ahead), `fired side ${fired.map((o) => o.loaded.toFixed(2)).join(' ')}; other side ${fresh.map((o) => o.loaded).join(' ')}; at 400 m ${beyond.filter((o) => o.reaches).length} of ${beyond.length}, dead ahead ${ahead.filter((o) => o.reaches).length} of ${ahead.length}`);
   }
   check('a side that has fired is less loaded than one that has not', batteryLoaded(brig, 'starboard') < 0.9 && batteryLoaded(brig, 'port') === 1, `starboard ${batteryLoaded(brig, 'starboard').toFixed(2)}, port ${batteryLoaded(brig, 'port').toFixed(2)}`);
   const sloop = fire('sloop', 1);
