@@ -185,6 +185,18 @@ type Recipe = (fx: Effects, e: Impact) => void;
 /** Dust thrown up where something hard is struck. */
 const dust: Recipe = (fx, e) => fx.burst(e.x, e.y, 4, [2, 7], { life: 0.9, r0: 0.8, r1: 2.6, color: '215, 195, 140', alpha: 0.7, drag: 3 });
 
+/** A torpedo going off: a flash and flying sparks, water thrown up in a tall white column and out in wide rings, and dark smoke that hangs there. */
+const torpedoBlast: Recipe = (fx, e) => {
+  fx.add({ x: e.x, y: e.y, life: 1.6, r0: 2, r1: 22, color: '240, 250, 255', alpha: 0.8, ring: true });
+  fx.add({ x: e.x, y: e.y, life: 0.9, r0: 1, r1: 13, color: '240, 250, 255', alpha: 0.9, ring: true });
+  fx.burst(e.x, e.y, 9, [1, 6], { life: 2.8, r0: 2, r1: 6.5, color: '60, 54, 52', alpha: 0.5, drag: 1.5 });
+  // The column, seen from above: a white heart that swells, and heavy spray falling all round it.
+  fx.add({ x: e.x, y: e.y, life: 1.3, r0: 2.5, r1: 8, color: '240, 250, 255', alpha: 0.85 });
+  fx.burst(e.x, e.y, 22, [8, 26], { life: 1.2, r0: 1.2, r1: 0.4, color: '240, 250, 255', alpha: 0.9, drag: 2.2 });
+  fx.burst(e.x, e.y, 12, [16, 40], { life: 0.5, r0: 0.5, r1: 0.1, color: '255, 190, 80', drag: 3 });
+  fx.add({ x: e.x, y: e.y, life: 0.3, r0: 3, r1: 8, color: '255, 215, 130', alpha: 0.95 });
+};
+
 /**
  * What each sort of shot throws up where it comes down, by what it came down on. A shot with
  * no row of its own throws up what a cannonball does. A new sort of shot is a new row here.
@@ -211,5 +223,19 @@ const IMPACTS: Partial<Record<KindId, Record<Surface, Recipe>>> & { cannonball: 
       fx.add({ x: e.x, y: e.y, life: 0.8, r0: 0.5, r1: 5, color: '240, 250, 255', alpha: 0.7, ring: true });
       fx.add({ x: e.x, y: e.y, life: 0.35, r0: 1.3, r1: 0.3, color: '240, 250, 255', alpha: 0.9 });
     },
+  },
+  torpedo: {
+    // The blast, and pieces of the ship thrown back the way it came.
+    hull: (fx, e) => {
+      torpedoBlast(fx, e);
+      fx.cone(e.x, e.y, e.dir + Math.PI, 1.3, 14, [8, 28], { life: 1.1, r0: 0.7, r1: 0.25, color: '74, 58, 46', drag: 2 });
+    },
+    structure: torpedoBlast,
+    land: (fx, e) => {
+      torpedoBlast(fx, e);
+      dust(fx, e);
+    },
+    // Its run is over and it goes down without going off: a few bubbles.
+    water: (fx, e) => fx.burst(e.x, e.y, 7, [0.5, 2.5], { life: 1.2, r0: 0.25, r1: 0.7, color: '240, 250, 255', alpha: 0.6, drag: 2 }),
   },
 };

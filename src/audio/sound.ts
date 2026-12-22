@@ -15,7 +15,7 @@ import { isAboard, isSwimming } from '../sim/components/place.ts';
 export type SoundId =
   | 'cannon' | 'splash' | 'hit' | 'thud' | 'sunk'
   | 'swing' | 'punch' | 'gunshot' | 'bow' | 'tick' | 'creatureDie' | 'hurt' | 'death'
-  | 'toss' | 'explosion'
+  | 'toss' | 'explosion' | 'torpedoBlast'
   | 'pickup' | 'noRoom' | 'docked' | 'castOff' | 'refused'
   | 'hammer' | 'built' | 'demolished' | 'sail'
   | 'click' | 'place' | 'error' | 'open';
@@ -109,6 +109,8 @@ const DEFS: Record<SoundId, Def> = {
   toss: { reach: 25, bus: 'effects', length: 0.2, make: (v) => noise(v, 'bandpass', 400, 1100, 1.2, 0.18, 0.6, 0, 0.06) },
   // A grenade: a sharp crack over a short boom. Smaller than a cannon, and heard less far.
   explosion: { reach: 250, bus: 'effects', length: 0.5, make: (v) => { noise(v, 'highpass', 1800, 1800, 0.7, 0.04, 0.5, 0, 0.002); tone(v, 'sine', 110, 40, 0.35, 0.6, 0, 0.003); noise(v, 'lowpass', 1200, 150, 0.7, 0.4, 0.6); } },
+  // A torpedo going off: a deep boom felt more than heard, and a long fall of water after it. The loudest thing at sea.
+  torpedoBlast: { reach: 600, bus: 'effects', length: 1.7, make: (v) => { noise(v, 'highpass', 1500, 1500, 0.7, 0.05, 0.25, 0, 0.002); tone(v, 'sine', 85, 28, 0.9, 0.55, 0, 0.004); noise(v, 'lowpass', 900, 80, 0.7, 0.8, 0.5); noise(v, 'bandpass', 700, 1800, 0.8, 1.3, 0.4, 0.3, 0.25); } },
   bow: { reach: 40, bus: 'effects', length: 0.25, make: (v) => { tone(v, 'triangle', 330, 290, 0.2, 0.3, 0, 0.002); noise(v, 'bandpass', 1500, 3000, 2, 0.08, 0.12, 0, 0.02); } },
   tick: { reach: 40, bus: 'effects', length: 0.06, make: (v) => noise(v, 'bandpass', 1400, 700, 2, 0.04, 1.2, 0, 0.002) },
   punch: { reach: 30, bus: 'effects', length: 0.12, make: (v) => { tone(v, 'sine', 180, 70, 0.09, 0.5, 0, 0.002); noise(v, 'highpass', 1500, 1500, 0.7, 0.03, 0.2); } },
@@ -145,6 +147,8 @@ const EVENT_SOUND: Record<Exclude<GameEvent['type'], 'impact'>, SoundId> = {
 
 /** The sound of shot coming down on each sort of thing. */
 const IMPACT_SOUND: Record<Surface, SoundId> = { hull: 'hit', structure: 'thud', land: 'thud', water: 'splash' };
+/** The same for a torpedo, which goes off against anything but the end of its run. */
+const TORPEDO_SOUND: Record<Surface, SoundId> = { hull: 'torpedoBlast', structure: 'torpedoBlast', land: 'torpedoBlast', water: 'splash' };
 
 /** No more than this many sounds at once; beyond it, new ones are dropped rather than piling up. */
 const MAX_VOICES = 24;
@@ -270,7 +274,7 @@ export class Sound {
 
   /** The sound of something that happened in the world. */
   event(e: GameEvent, ears: { x: number; y: number }): void {
-    const id = e.type === 'impact' ? IMPACT_SOUND[e.surface] : e.type === 'shoot' && ITEMS[e.item].weapon?.style === 'bow' ? 'bow' : EVENT_SOUND[e.type];
+    const id = e.type === 'impact' ? (e.shot === 'torpedo' ? TORPEDO_SOUND : IMPACT_SOUND)[e.surface] : e.type === 'shoot' && ITEMS[e.item].weapon?.style === 'bow' ? 'bow' : EVENT_SOUND[e.type];
     this.play(id, 'x' in e ? e : undefined, ears);
   }
 
