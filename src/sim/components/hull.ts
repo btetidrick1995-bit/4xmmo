@@ -18,6 +18,8 @@ import { shift } from './pos.ts';
 import { furled, lower, orderSail, standardParts } from './sails.ts';
 import { spill } from './stack.ts';
 
+import { unbroken } from './breakage.ts';
+
 // Hull: the body of a ship, and the room she takes up on the water. What she runs into, what
 // can hit her, and her going down when she has taken all she can, are here.
 
@@ -78,14 +80,14 @@ export interface Hull {
 }
 
 /** A ship: an entity with a hull, and everything every ship has along with one. */
-export type Ship = With<'pos' | 'heading' | 'motion' | 'health' | 'storage' | 'hull' | 'sails' | 'guns'>;
+export type Ship = With<'pos' | 'heading' | 'motion' | 'health' | 'storage' | 'hull' | 'sails' | 'guns' | 'breakage'>;
 
 /** Seconds a ship takes to go down. After that she is gone. */
 export const SINK_TIME = 5;
 
 /** Every ship in the world, whoever's she is, oldest first. */
 export function ships(world: World): Ship[] {
-  return [...each(world, 'pos', 'heading', 'motion', 'health', 'storage', 'hull', 'sails', 'guns')];
+  return [...each(world, 'pos', 'heading', 'motion', 'health', 'storage', 'hull', 'sails', 'guns', 'breakage')];
 }
 
 /** Put a new ship of a kind into the world: heading north, stopped, whole and empty. `owner` is the player she belongs to, if anyone. */
@@ -101,6 +103,7 @@ export function createShip(game: World & { nextId: number }, kind: KindId, x: nu
     hull: { aground: false, sinking: 0 },
     sails: furled(d.sails!),
     guns: loaded(d.guns!),
+    breakage: unbroken(kind),
     intent: idle(),
     // Only a ship that is someone's can be given orders.
     ...(owner === undefined ? {} : { orders: [] }),
@@ -135,6 +138,7 @@ export function rebuild(ship: Ship, to: KindId): void {
   ship.kind = to;
   mend(ship.health, d.health!);
   ship.guns = loaded(d.guns!);
+  ship.breakage = unbroken(to);
   standardParts(ship.sails, d.sails!);
   resize(ship.storage, d.storage!.capacity);
   clearOrders(ship);

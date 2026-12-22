@@ -20,7 +20,7 @@ import type { Sails } from '../sim/components/sails.ts';
 // Server -> client:  welcome, then snap (what has changed in the world as you may see it) several
 //                    times a second. changes.ts works out what has, and puts it together again.
 
-export const PROTOCOL_VERSION = 29;
+export const PROTOCOL_VERSION = 30;
 export const TICK_HZ = 60;
 export const SNAPSHOT_HZ = 20;
 export const MAX_PLAYERS = 20;
@@ -132,7 +132,7 @@ export type ServerMessage = Welcome | Update | ErrorMessage;
 // A new kind needs nothing added. A new component is put in one of these lists, or in neither.
 
 /** Components everyone may be shown. */
-const PUBLIC: Component[] = ['pos', 'heading', 'motion', 'health', 'flight', 'stack', 'cannonball', 'torpedo', 'bullet', 'creature', 'building', 'hull', 'sails', 'guns', 'mooring', 'place', 'fighter'];
+const PUBLIC: Component[] = ['pos', 'heading', 'motion', 'health', 'flight', 'stack', 'cannonball', 'torpedo', 'bullet', 'creature', 'building', 'hull', 'sails', 'guns', 'breakage', 'mooring', 'place', 'fighter'];
 /** Components shown only to the player the entity belongs to. */
 const OWNER: Component[] = ['storage', 'thrower', 'orders'];
 // A component in neither list is the server's own, and is never sent.

@@ -1,3 +1,4 @@
+import type { Breakage } from './components/breakage.ts';
 import type { Building } from './components/building.ts';
 import type { Bullet } from './components/bullet.ts';
 import type { Cannonball } from './components/cannonball.ts';
@@ -42,6 +43,7 @@ export interface Entity {
   owner?: number;
 
   // One optional field for each component that has state. Each is described in its own file in components/.
+  breakage?: Breakage;
   building?: Building;
   bullet?: Bullet;
   cannonball?: Cannonball;

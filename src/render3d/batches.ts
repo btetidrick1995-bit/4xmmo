@@ -27,11 +27,17 @@ export function colour(name: string): THREE.Color {
 export class Batches {
   readonly group = new THREE.Group();
   private solid = new Map<THREE.BufferGeometry, Batch>();
+  /** What is too far off for its shadow to be seen, so that none is worked out for it. */
+  private far = new Map<THREE.BufferGeometry, Batch>();
+  private from = { x: 0, y: 0, shaded: 0 };
   private soft = new Map<THREE.BufferGeometry, Batch>();
 
   /** Put a shape down. `tint` multiplies its own colours. */
   put(shape: THREE.BufferGeometry, at: THREE.Matrix4, tint: THREE.Color = WHITE): void {
-    const b = this.next(this.solid, shape, false);
+    // The last column of a matrix is where it puts things.
+    const [x, y] = [at.elements[12], at.elements[14]];
+    const near = Math.hypot(x - this.from.x, y - this.from.y) < this.from.shaded;
+    const b = this.next(near ? this.solid : this.far, shape, false);
     b.mesh.setMatrixAt(b.count, at);
     b.mesh.setColorAt(b.count++, tint);
   }
@@ -52,7 +58,8 @@ export class Batches {
     const mesh = new THREE.InstancedMesh(soft ? shape.clone() : shape, soft ? SOFT : SOLID, room);
     mesh.setColorAt(0, WHITE);
     mesh.frustumCulled = false;
-    mesh.castShadow = mesh.receiveShadow = !soft;
+    mesh.castShadow = kept === this.solid;
+    mesh.receiveShadow = !soft;
     let fade: THREE.InstancedBufferAttribute | null = null;
     if (soft) mesh.geometry.setAttribute('fade', (fade = new THREE.InstancedBufferAttribute(new Float32Array(room), 1)));
     if (b) {
@@ -73,14 +80,15 @@ export class Batches {
     if (b.fade) b.mesh.geometry.dispose();
   }
 
-  /** Before a frame's painting. */
-  begin(): void {
-    for (const kept of [this.solid, this.soft]) for (const b of kept.values()) b.count = 0;
+  /** Before a frame's painting. Shadows are cast by what is within `shaded` metres of a place on the map. */
+  begin(x: number, y: number, shaded: number): void {
+    this.from = { x, y, shaded };
+    for (const kept of [this.solid, this.far, this.soft]) for (const b of kept.values()) b.count = 0;
   }
 
   /** After it: hand over what was put down. */
   end(): void {
-    for (const kept of [this.solid, this.soft]) for (const [shape, b] of kept) {
+    for (const kept of [this.solid, this.far, this.soft]) for (const [shape, b] of kept) {
       b.mesh.count = b.count;
       b.mesh.visible = b.count > 0;
       b.idle = b.count ? 0 : b.idle + 1;

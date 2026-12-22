@@ -102,7 +102,7 @@ export function drawMarks3D(ctx: CanvasRenderingContext2D, s: State): void {
     let bearing = 0;
     mounts.forEach((m, i) => {
       const g = ship.guns.mounts[i];
-      if (g.gun === null) return;
+      if (g.gun === null || g.wrecked) return;
       const reach = GUNS[g.gun].range;
       if (gunReady(g)) fans.set(`${m.face} ${reach}`, { face: m.face, arc: m.arc, reach });
       if (!firedWith(m.type, 'gun') || !takesOrder(g) || !bears(ship, m, at.x, at.y)) return;

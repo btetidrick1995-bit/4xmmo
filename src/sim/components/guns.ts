@@ -4,6 +4,7 @@ import type { KindId } from '../kinds.ts';
 import { clamp, wrapAngle } from '../math.ts';
 import { GUNS } from '../kinds/guns.ts';
 import type { GunDef, GunId, GunSize } from '../kinds/guns.ts';
+import { replaced } from './breakage.ts';
 import { fireCannonball } from './cannonball.ts';
 import { fireTorpedo } from './torpedo.ts';
 import { ships } from './hull.ts';
@@ -53,6 +54,8 @@ export interface Gun {
   fireIn: number;
   /** How far it is swung from the way its mount faces, in radians: negative toward her port hand of that, positive toward her starboard, and never more than the mount's arc. A cannon or a tube is swung as it fires; a turret swings at its own rate, after the point it follows or to the aim it is ordered to fire at. Either stays where it was last pointed. 0 for a gun that has not fired since it was put there. */
   train: number;
+  /** Broken by a hit: it neither fires nor turns until her crew have put it right or another stands in its place. */
+  wrecked?: true;
 }
 
 /** A ship's guns. */
@@ -85,7 +88,7 @@ export function firedWith(type: MountType, asked: MountType): boolean {
 /** The rows of the guns that stand now on her mounts of one sort, bow to stern as her kind lists them. An empty mount adds nothing. */
 function fitted(ship: Ship, type: MountType): GunDef[] {
   const { mounts } = def(ship, 'guns');
-  return ship.guns.mounts.flatMap((g, i) => (g.gun === null || !firedWith(mounts[i].type, type) ? [] : [GUNS[g.gun]]));
+  return ship.guns.mounts.flatMap((g, i) => (g.gun === null || g.wrecked || !firedWith(mounts[i].type, type) ? [] : [GUNS[g.gun]]));
 }
 
 /** Does she have a gun standing on any mount of this sort? */
@@ -142,7 +145,7 @@ export function fitBlock(ship: Ship, i: number, gun: GunId, by: Player): string 
   if (ship.hull.sinking > 0) return 'She is sinking';
   const m = def(ship, 'guns').mounts[i];
   if (!m) return 'She has no such mount';
-  if (ship.guns.mounts[i].gun === gun) return 'That gun is there already';
+  if (ship.guns.mounts[i].gun === gun && !ship.guns.mounts[i].wrecked) return 'That gun is there already';
   // Asked of the row as a `GunDef`, so that its sort is compared as any sort of mount there is.
   const row: GunDef = GUNS[gun];
   if (row.type !== m.type) return 'Wrong sort of mount';
@@ -162,6 +165,18 @@ export function fit(ship: Ship, i: number, gun: GunId): void {
   g.fireIn = -1;
   g.reload = GUNS[gun].reload;
   g.train = 0;
+  replaced(ship, i);
+}
+
+/** The gun on a mount is broken: it will not fire, and any order it had to is dropped. */
+export function wreckGun(guns: Guns, i: number): void {
+  guns.mounts[i].wrecked = true;
+  guns.mounts[i].fireIn = -1;
+}
+
+/** The gun on a mount is put right. */
+export function mendGun(guns: Guns, i: number): void {
+  delete guns.mounts[i].wrecked;
 }
 
 /** A mount that faces within this of dead ahead or dead astern is on her middle line and on neither side. It is the sine of the angle, so about half a degree. */
@@ -208,7 +223,8 @@ export function batteryLoaded(ship: Ship, battery: Battery): number {
     const g = ship.guns.mounts[i];
     if (g.gun === null) continue;
     // A turret still swinging to its aim is loaded all the while.
-    total += g.fireIn >= 0 && !swings(g) ? 0 : 1 - g.reload / GUNS[g.gun].reload;
+    // A broken one counts as one that is not loaded.
+    total += g.wrecked ? 0 : g.fireIn >= 0 && !swings(g) ? 0 : 1 - g.reload / GUNS[g.gun].reload;
     guns++;
   }
   return guns ? total / guns : 0;
@@ -247,7 +263,7 @@ export function bears(ship: Ship, m: Mount, x: number, y: number): boolean {
 
 /** Is there a gun on this mount, loaded and not already ordered to fire? */
 export function gunReady(g: Gun): boolean {
-  return g.gun !== null && g.reload <= 0 && g.fireIn < 0;
+  return g.gun !== null && !g.wrecked && g.reload <= 0 && g.fireIn < 0;
 }
 
 /** Is there a gun on this mount that takes time to swing to its aim? */
@@ -317,7 +333,7 @@ export function stepGuns(game: Game, dt: number): void {
     const { mounts } = def(s, 'guns');
     for (let i = 0; i < mounts.length; i++) {
       const g = s.guns.mounts[i];
-      if (g.gun === null) continue;
+      if (g.gun === null || g.wrecked) continue;
       if (g.reload > 0) g.reload = Math.max(0, g.reload - dt);
       const gun: GunDef = GUNS[g.gun];
       if (g.fireIn < 0) {

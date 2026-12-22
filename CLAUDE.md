@@ -124,6 +124,7 @@ These words are used with their usual meaning, and each has exactly one meaning 
 | **Kind** | A sort of entity: a brig, a crab, a sawmill. Data, written once, never changed while the game runs. | `KindDef`, `KindId`, `KINDS`, `src/sim/kinds/` |
 | **Tick** | One advance of the world by the server. | `stepGame` |
 | **Intent** | What an entity is trying to do this tick: where to steer, what to shoot at. | `entity.intent` |
+| **Spot** | Something on a ship that can be broken: a mast, a gun, a funnel, her rudder. A kind has a list of them; a ship holds what has been done to each. | `spotsOf`, `entity.breakage`, `src/sim/components/breakage.ts` |
 | **Order** | What a player has told a unit to do. Queued on the unit. | `Order`, `src/sim/orders/` |
 | **Command** | What a client sends the server. Some commands give orders. | `Command`, `applyCommand` |
 | **Storage** | Goods held by an entity: a hold, a pack, a storehouse. | `entity.storage`, `Storage` |

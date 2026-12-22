@@ -7,37 +7,37 @@ import type { KindDef } from '../kinds.ts';
 // on: how long it takes to load, how fast and how far it throws what it fires, how wide it
 // strays, and which kind of shot it fires. Where a gun stands on the ship is for the ship's row.
 
-/** Everything a ship's gun or tube fires, each a kind of entity. The `damage` of a row is what a hit takes off a hull, before the `power` of the gun it came from. */
+/** Everything a ship's gun or tube fires, each a kind of entity. The `damage` of a row is what a hit takes off a hull, before the `power` of the gun it came from, and its `hole` is how big a hole it makes, in metres from the middle. */
 export const AMMO = {
   /** What a cannon fires. */
   cannonball: {
     name: 'Cannonball',
     family: 'cannonball',
-    cannonball: { damage: 8 },
+    cannonball: { damage: 8, hole: 0.7 },
   },
   /** What a light cannon fires. */
   'light-cannonball': {
     name: 'Light cannonball',
     family: 'cannonball',
-    cannonball: { damage: 5 },
+    cannonball: { damage: 5, hole: 0.6 },
   },
   /** What a heavy cannon fires. */
   'heavy-cannonball': {
     name: 'Heavy cannonball',
     family: 'cannonball',
-    cannonball: { damage: 12 },
+    cannonball: { damage: 12, hole: 0.9 },
   },
   /** What a deck gun fires. It flies as a cannonball does, and has a painter of its own. */
   shell: {
     name: 'Shell',
     family: 'shell',
-    cannonball: { damage: 18 },
+    cannonball: { damage: 18, hole: 1.2 },
   },
   /** What a torpedo tube launches. It runs through the water, where the others fly. */
   torpedo: {
     name: 'Torpedo',
     family: 'torpedo',
-    torpedo: { damage: 120 },
+    torpedo: { damage: 120, hole: 3.2 },
   },
 } satisfies Record<string, KindDef>;
 

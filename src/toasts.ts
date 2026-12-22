@@ -1,4 +1,5 @@
 import type { GameEvent } from './sim/game.ts';
+import type { SpotSort } from './sim/components/breakage.ts';
 import { ITEMS } from './sim/items.ts';
 
 // Toasts: short messages that float up from the bottom of the screen, e.g. "+3 Timber".
@@ -21,6 +22,15 @@ export const TOAST_MS = 2600;
 export const MAX_TOASTS = 5;
 /** Picking up more of the same thing this soon adds to the toast already showing. */
 const MERGE_MS = 1200;
+
+/** What a player reads when something on their ship is broken. */
+const LOST: Record<SpotSort, string> = {
+  mast: 'A mast is down: she is slower',
+  gun: 'A gun is knocked out',
+  funnel: 'A funnel is gone: she is slower',
+  house: 'The bridge is wrecked',
+  rudder: 'The rudder is hit: she turns slowly',
+};
 
 /** A line of plain text among the messages. */
 export function textToast(text: string, now: number): Toast {
@@ -48,6 +58,7 @@ export function toastFor(e: GameEvent, me: number, showing: readonly Toast[], no
   }
   if (e.type === 'built') return { toast: { key: 'built', text: `Built: ${e.name}`, tone: 'good', at: now, qty: 0 } };
   if (e.type === 'demolished') return plain('built', `Removed: ${e.name}`);
+  if (e.type === 'broke') return { toast: { key: `broke:${e.what}`, text: LOST[e.what], tone: 'bad', at: now, qty: 0 } };
   if (e.type === 'docked') return plain('harbor', `Docked at ${e.harbor}`);
   if (e.type === 'cast-off') return plain('harbor', `Cast off from ${e.harbor}`);
   if (e.type === 'player-die' && e.player === me) {

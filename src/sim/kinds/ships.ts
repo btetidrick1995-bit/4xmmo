@@ -151,6 +151,13 @@ export const SHIPS = {
       wheel: 9,
     },
     sails: { speed: 1.5, accel: 1.3, turn: 0.75, masts: [] },
+    breakage: {
+      also: [
+        { sort: 'funnel', n: 0, x: 3.4, y: 0, r: 1.3, top: 8.5, health: 40 },
+        { sort: 'funnel', n: 1, x: -7.8, y: 0, r: 1.3, top: 8.5, health: 40 },
+        { sort: 'house', n: 0, x: 10.2, y: 0, r: 2.4, top: 7.4, health: 90 },
+      ],
+    },
     health: { max: 180 },
     guns: {
       mounts: [

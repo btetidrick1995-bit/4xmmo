@@ -1,3 +1,4 @@
+import { spotsOf } from './components/breakage.ts';
 import { canBoard } from './components/place.ts';
 import { board, holdAction, holdInteract, ownerOf } from './game.ts';
 import { byId, each } from './entities.ts';
@@ -208,6 +209,9 @@ const ship: Inspectable<Ship> = {
       { t: 'text', left: 'Guns', right: String(s.guns.mounts.filter((g) => g.gun !== null).length) },
       { t: 'text', left: 'Hold', right: mine ? `${storageUsed(s.storage)} / ${s.storage.capacity}` : String(s.storage.capacity) },
     );
+    // What has been shot away, which anyone can see.
+    const lost = s.breakage.broken.map((i) => spotsOf(s.kind)[i].sort);
+    if (lost.length) lines.push({ t: 'text', left: 'Broken', right: [...new Set(lost)].map((sort) => `${lost.filter((l) => l === sort).length} ${sort}`).join(', '), tone: 'bad' });
     // What you know depends on whose ship it is.
     if (mine) for (const st of storageStacks(s.storage).slice(0, 6)) lines.push({ t: 'text', left: ITEMS[st.id].name, right: String(st.qty) });
     else lines.push({ t: 'text', left: 'Cargo unknown until she is sunk', tone: 'dim' });

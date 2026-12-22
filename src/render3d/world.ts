@@ -19,7 +19,7 @@ import { Ground } from './ground.ts';
 import { drawMarks3D } from './marks.ts';
 import { NIGHT } from './parts.ts';
 import { Sea, Wake } from './sea.ts';
-import { paintShip } from './ship.ts';
+import { beginShips, paintShip } from './ship.ts';
 import { lightAt, Sky } from './sky.ts';
 import { paintBall, paintBuilding, paintBullet, paintCreature, paintDrop, paintGhost, paintGrenade, paintPerson, paintPier, paintRock, paintShell, paintTorpedo, paintTree } from './things.ts';
 
@@ -81,10 +81,11 @@ export class World3D {
 
     const b: Brush = { batches: this.batches, t: world.time, x: cam.x, y: cam.y };
     const whose = (ship: Ship) => (ship.owner === me.id ? 'mine' : ship.owner !== undefined ? 'other' : 'enemy');
-    this.batches.begin();
+    this.batches.begin(cam.x, cam.y, SHADED * 1.5);
+    beginShips(new Set(ships(world).map((ship) => ship.id)));
     // Everything in the world. What is in front of what is the camera's business, so the order is only for reading.
     for (const ship of ships(world)) {
-      paintShip(b, ship, whose(ship));
+      paintShip(b, ship, whose(ship), s.dt);
       const left = ship.health.hp / def(ship, 'health').max;
       if (left < 0.5 && ship.hull.sinking === 0) this.effects.smoke(ship.pos.x, ship.pos.y, def(ship, 'hull').height + 1, 1 - left, s.dt);
     }

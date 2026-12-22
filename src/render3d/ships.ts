@@ -156,6 +156,7 @@ function mastAt(ship: THREE.Group, x: number, y: number): THREE.Group {
   const mast = new THREE.Group();
   mast.position.set(x, y, 0);
   mast.userData.mast = true;
+  mast.userData.spot = `mast${ship.children.filter((c) => c.userData.mast).length}`;
   ship.add(mast);
   return mast;
 }
@@ -262,9 +263,12 @@ function destroyer(): THREE.Group {
 
   // The bridge: a house, a wheelhouse with lit windows, and wings out to each side.
   box(g, '#a4adb1', 6.4, 2.6, 4.6, 10.2, LOW, 0);
-  box(g, '#b9c1c3', 4.4, 2.2, 3.6, 10.4, LOW + 2.6, 0);
-  add(g, new THREE.BoxGeometry(4.5, 0.7, 3.7), GLOW, 10.4, LOW + 4, 0);
-  box(g, '#7a3328', 5, 0.25, 4.2, 10.4, LOW + 4.8, 0);
+  const house = new THREE.Group();
+  house.userData.spot = 'house0';
+  g.add(house);
+  box(house, '#b9c1c3', 4.4, 2.2, 3.6, 10.4, LOW + 2.6, 0);
+  add(house, new THREE.BoxGeometry(4.5, 0.7, 3.7), GLOW, 10.4, LOW + 4, 0);
+  box(house, '#7a3328', 5, 0.25, 4.2, 10.4, LOW + 4.8, 0);
   box(g, '#a4adb1', 1.8, 0.9, 7, 9.4, LOW + 2.6, 0);
   // Her mast, with its yard, crow's nest and lamp.
   const mast = mastAt(g, 6.6, LOW);
@@ -276,8 +280,12 @@ function destroyer(): THREE.Group {
 
   for (const x of [3.6, -7.6]) {
     box(g, '#98a2a6', 4.6, 1.1, 2.9, x, LOW, 0);
+    // Everything of a funnel is put in one group, so that it can go whole.
+    const funnel = new THREE.Group();
+    funnel.userData.spot = `funnel${x > 0 ? 0 : 1}`;
+    g.add(funnel);
     for (const [colour, from, high] of [['#7d888d', 1.1, 3.5], ['#a5402f', 4.6, 0.8], ['#24282c', 5.4, 0.7]] as const) {
-      const f = post(g, colour, 1.35, 1.3, high, x - from * 0.09, LOW + from, 0, 10);
+      const f = post(funnel, colour, 1.35, 1.3, high, x - from * 0.09, LOW + from, 0, 10);
       f.scale.z = 0.72;
     }
   }

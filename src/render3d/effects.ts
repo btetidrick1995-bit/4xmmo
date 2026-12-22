@@ -92,7 +92,7 @@ export class Effects3D {
   private impact(e: Extract<GameEvent, { type: 'impact' }>): void {
     const back = e.dir + Math.PI;
     const big = e.shot === ('torpedo' satisfies KindId);
-    const high: Record<Surface, number> = { hull: big ? 0.3 : SIDE, structure: 1.2, land: groundHeight(e.x, e.y), water: 0 };
+    const high: Record<Surface, number> = { hull: big ? 0.3 : (e.z ?? SIDE), structure: 1.2, land: groundHeight(e.x, e.y), water: 0 };
     const at = { x: e.x, y: e.y, z: Math.max(0, high[e.surface]) };
     if (big && e.surface !== 'water') {
       this.blast(at, 7);

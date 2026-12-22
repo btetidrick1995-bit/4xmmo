@@ -38,6 +38,8 @@ import { ENEMY_KINDS, MAX_ENEMIES, respawnEnemies, spawnEnemy, stepPatrols } fro
 import { availableAction, canBoard, createPerson, goOverboard, interact as personInteract, isAboard, isAtHelm, putAshore, stepWalking } from './components/place.ts';
 import type { Action, Person } from './components/place.ts';
 import { place } from './components/pos.ts';
+import { makeWhole, stepBreakage } from './components/breakage.ts';
+import type { SpotSort } from './components/breakage.ts';
 import { stepSails, stow } from './components/sails.ts';
 import { getHarbor, HOME } from './islands.ts';
 import type { Harbor } from './islands.ts';
@@ -49,8 +51,10 @@ export type Surface = 'hull' | 'structure' | 'land' | 'water';
 type Happening =
   | { type: 'fire'; x: number; y: number; dir: number }
   | { type: 'splash'; x: number; y: number }
-  /** Shot came down: `shot` is its kind, `surface` is what on, `dir` the way it was going. On a hull, `ship` is hers; on a structure, `on` is its kind. */
-  | { type: 'impact'; x: number; y: number; shot: KindId; surface: Surface; dir: number; ship?: number; on?: KindId }
+  /** Shot came down: `shot` is its kind, `surface` is what on, `dir` the way it was going. On a hull, `ship` is hers and `z` how high it struck; on a structure, `on` is its kind. */
+  | { type: 'impact'; x: number; y: number; shot: KindId; surface: Surface; dir: number; ship?: number; on?: KindId; z?: number }
+  /** Something on a ship is broken by a hit: told to whoever she belongs to. */
+  | { type: 'broke'; x: number; y: number; what: SpotSort }
   | { type: 'sunk'; x: number; y: number }
   | { type: 'swing'; x: number; y: number; dir: number; armed: boolean }
   | { type: 'shoot'; x: number; y: number; dir: number; item: ItemId }
@@ -372,6 +376,7 @@ function refloat(game: Game, who: Player, s: Ship): void {
   const wasAboard = who.ship === s && isAboard(who.person);
   mend(s.health, def(s, 'health'));
   makeReady(s.guns);
+  makeWhole(s);
   bringHome(game, s);
   if (wasAboard) {
     bringAshore(who.person);
@@ -416,6 +421,7 @@ export function stepGame(game: Game, dt: number): void {
   stepFighters(game, dt);
   stepBullets(game, dt);
   stepHealth(game, dt);
+  stepBreakage(game, dt);
   stepCreatures(game, dt);
   separateCreatures(game);
   respawnCreatures(game, dt);

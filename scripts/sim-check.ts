@@ -35,6 +35,9 @@ import { damageShip } from '../src/sim/components/hull.ts';
 import { BUILD_REACH, WORK_TIME, cancelJob, checkPlacement, demolishBlock, jobProgress, markDemolish, markUpgrade, placeGhost as place, upgradeBlock } from '../src/sim/components/building.ts';
 import { fireCannonball } from '../src/sim/components/cannonball.ts';
 import { heightOf } from '../src/sim/components/flight.ts';
+import { breakAt, isBroken, MENDS_IN, REST, rigMet, spotsOf } from '../src/sim/components/breakage.ts';
+import { gunReady, takesOrder } from '../src/sim/components/guns.ts';
+import { handling } from '../src/sim/components/sails.ts';
 import { fireTorpedo } from '../src/sim/components/torpedo.ts';
 import { GUNS } from '../src/sim/kinds/guns.ts';
 import type { GunDef } from '../src/sim/kinds/guns.ts';
@@ -3235,6 +3238,66 @@ check('every kind is well formed', checkKinds().length === 0, checkKinds().join(
   for (let i = 0; i < 2 / STEP; i++) stepGame(g, STEP);
   const back = standing('tree').find((e) => e.pos.x === tree.pos.x && e.pos.y === tree.pos.y);
   check('what was felled comes back where it stood after its time, whole, and is in the way again', ordered && notYet && !!back && back.id !== tree.id && back.health.hp === kindDef('tree').health!.max && g.regrowth.length === 1 && distanceToNearestObstacle(g, tree.pos.x, tree.pos.y, 'ground') < 0, `waiting: ${queue.join(', ')}; a second before its time, back: ${!notYet}; a second after: ${!!back}; ${g.regrowth.length} still waiting`);
+}
+
+// Breakage: what a hit does to a ship besides taking from her health.
+{
+  /** A brig lying east of a player's brig and broadside on to them, and balls fired by hand at a place on her, given in her own frame, at a height. */
+  const range = (kind: KindId = 'brig') => {
+    const g = soloGame(1, SPAWN);
+    g.maxEnemies = 0; g.ships = [g.player];
+    const hulk = shipAt(g, g.player.pos.x + 60, g.player.pos.y, kind, 1000);
+    const spots = spotsOf(kind);
+    const at = (x: number, y: number) => [hulk.pos.x + Math.cos(hulk.heading) * x - Math.sin(hulk.heading) * y, hulk.pos.y + Math.sin(hulk.heading) * x + Math.cos(hulk.heading) * y] as const;
+    const hit = (x: number, y: number, z: number, damage = 8, hole = 0.7) => breakAt(g, hulk, ...at(x, y), z, damage, hole);
+    return { g, hulk, spots, hit };
+  };
+
+  const a = range();
+  const before = topSpeed(a.hulk);
+  const mast = a.spots.find((s) => s.sort === 'mast')!;
+  let hits = 0;
+  while (!isBroken(a.hulk, 'mast', 0) && hits < 50) { a.hit(mast.x, -4, 2); hits++; }
+  check('hits by the foot of a mast bring it down, and she is slower by its share of her sail', hits === Math.ceil(mast.health / 8) && topSpeed(a.hulk) < before * 0.8 && topSpeed(a.hulk) > before * 0.5 && !isBroken(a.hulk, 'mast', 1), `down after ${hits} hits; top speed ${before.toFixed(1)} → ${topSpeed(a.hulk).toFixed(1)} m/s`);
+
+  const b = range();
+  const gun = b.spots.find((s) => s.sort === 'gun')!;
+  b.hit(gun.x, gun.y, 3, 100);
+  const mount = b.hulk.guns.mounts[gun.n];
+  const fought = canFire(b.hulk, b.hulk.pos.x + Math.cos(b.hulk.heading + def(b.hulk, 'guns').mounts[gun.n].face) * 50, b.hulk.pos.y + Math.sin(b.hulk.heading + def(b.hulk, 'guns').mounts[gun.n].face) * 50);
+  const others = b.hulk.guns.mounts.filter((m) => m.wrecked).length;
+  check('a broken gun is not ready and takes no order, and the guns of her other side are untouched', !!mount.wrecked && !gunReady(mount) && !takesOrder(mount) && fought && others <= 2 && b.hulk.guns.mounts.every((m, i) => !m.wrecked || Math.sign(def(b.hulk, 'guns').mounts[i].y) === Math.sign(gun.y)), `${others} of ${b.hulk.guns.mounts.length} guns broken`);
+
+  const c = range();
+  const turn = handling(c.hulk).turn;
+  c.hit(-def(c.hulk, 'hull').length / 2, 0, 0.5, 100);
+  check('with her rudder broken she turns slowly, but turns', isBroken(c.hulk, 'rudder') && handling(c.hulk).turn < turn * 0.5 && handling(c.hulk).turn > 0, `turn ${turn} → ${handling(c.hulk).turn.toFixed(2)}`);
+
+  // Her crew put things right one at a time once she is let alone, but the holes stay until she is made new.
+  a.hit(gun.x, gun.y, 3, 100);
+  const wrong = a.hulk.breakage.broken.length;
+  a.hulk.health.sinceHurt = 0;
+  const mended: number[] = [];
+  for (let i = 0; i < (REST + MENDS_IN * (wrong + 1)) / STEP; i++) { stepGame(a.g, STEP); if (wrong - a.hulk.breakage.broken.length > mended.length) mended.push(a.g.time); }
+  check('left alone, her crew put right what is broken one thing at a time, and the holes stay', wrong >= 2 && mended.length === wrong && Math.abs(mended[1] - mended[0] - MENDS_IN) < 0.1 && a.hulk.breakage.holes.length > 0 && !a.hulk.guns.mounts.some((m) => m.wrecked) && Math.abs(topSpeed(a.hulk) - before) < 1e-9, `${wrong} things broken, put right at ${mended.map((t) => t.toFixed(0)).join(', ')} s; ${a.hulk.breakage.holes.length} holes`);
+
+  // A ball too high for her side goes over her, unless a mast is in the way.
+  const aloftAt = (x: number) => {
+    const { g, hulk, spots } = range('galleon');
+    const z = def(hulk, 'hull').height + 3;
+    const met = rigMet(hulk, hulk.pos.x - 10, hulk.pos.y - x, hulk.pos.x + 10, hulk.pos.y - x, z);
+    return { met, spots, g };
+  };
+  const inLine = aloftAt(12).met;
+  const between = aloftAt(6).met;
+  check('above her side a ball meets a mast, and goes between two', inLine !== null && between === null, `in line with one: ${inLine ? 'met' : 'missed'}; between: ${between ? 'met' : 'missed'}`);
+
+  // Every client is told the same holes, and no more than so many are kept.
+  const d = range();
+  for (let i = 0; i < 40; i++) d.hit(-10 + i / 2, 4, 1.5, 0.01);
+  const seen = seenOf(d.g, d.g.local).entities.find((e) => e.id === d.hulk.id)!;
+  const size = JSON.stringify(d.hulk.breakage).length;
+  check('every client sees her holes where they are, and only the latest are kept', JSON.stringify(seen.breakage) === JSON.stringify(d.hulk.breakage) && d.hulk.breakage.holes.length < 20 && size < 420, `${d.hulk.breakage.holes.length} holes after 40 hits, ${size} bytes`);
 }
 
 // Walls: lengths that face any way, join end to end, and keep out whoever walks and whatever is shot.

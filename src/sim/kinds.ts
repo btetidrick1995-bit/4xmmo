@@ -17,6 +17,7 @@ import type { SailsDef } from './components/sails.ts';
 import type { StorageDef } from './components/storage.ts';
 import type { SupplyDef } from './components/supply.ts';
 import type { StackDef } from './components/stack.ts';
+import type { BreakageDef } from './components/breakage.ts';
 import type { TorpedoDef } from './components/torpedo.ts';
 import type { Entity } from './entities.ts';
 import { each } from './entities.ts';
@@ -48,6 +49,7 @@ export interface KindDef {
 
   // One optional field for each component that has numbers. Each is described in its own file in components/.
   body?: BodyDef;
+  breakage?: BreakageDef;
   building?: BuildingDef;
   burst?: BurstDef;
   cannonball?: CannonballDef;
@@ -192,8 +194,10 @@ export function checkKinds(): string[] {
     }
     if (kind.footprint && !kind.footprint.blocks.every((l) => LAYERS.includes(l))) say('footprint.blocks names a layer there is not');
     if (kind.burst && !(kind.burst.radius > 0 && kind.burst.damage > 0)) say('burst.radius and burst.damage must be more than 0');
-    if (kind.cannonball && !(kind.cannonball.damage > 0)) say('cannonball.damage must be more than 0');
-    if (kind.torpedo && !(kind.torpedo.damage > 0)) say('torpedo.damage must be more than 0');
+    if (kind.cannonball && !(kind.cannonball.damage > 0 && kind.cannonball.hole > 0)) say('cannonball.damage and cannonball.hole must be more than 0');
+    if (kind.torpedo && !(kind.torpedo.damage > 0 && kind.torpedo.hole > 0)) say('torpedo.damage and torpedo.hole must be more than 0');
+    if (kind.breakage && !kind.hull) say('only a ship has breakage');
+    if (!(kind.breakage?.also ?? []).every((s) => s.health > 0 && s.r > 0 && s.top > 0)) say('everything in breakage.also needs a radius, a top and a health of more than 0');
     if (kind.drift && !(kind.drift.drag >= 0)) say('drift.drag must be 0 or more');
     if (kind.stack) {
       const { life, settle, bundle } = kind.stack;

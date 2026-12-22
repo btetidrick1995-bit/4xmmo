@@ -1,4 +1,5 @@
 import { helmPosition } from '../../sim/components/place.ts';
+import { isBroken } from '../../sim/components/breakage.ts';
 import { bears, firedWith, muzzle, muzzleOn, gunReady, takesOrder } from '../../sim/components/guns.ts';
 import { GUNS } from '../../sim/kinds/guns.ts';
 import type { GunDef, GunId } from '../../sim/kinds/guns.ts';
@@ -156,7 +157,7 @@ export function drawShip(f: Frame, ship: Ship, whose: keyof typeof PALETTES): vo
     ctx.save();
     ctx.translate(m.x, m.y);
     ctx.rotate(m.face);
-    if (g.gun !== null) {
+    if (g.gun !== null && !g.wrecked) {
       ctx.rotate(g.train);
       drawGun(ctx, g.gun);
     } else if (art?.port) art.port(ctx, m);
@@ -166,6 +167,7 @@ export function drawShip(f: Frame, ship: Ship, whose: keyof typeof PALETTES): vo
 
   // Masts, yards and sails.
   for (let i = 0; i < masts.length; i++) {
+    if (isBroken(ship, 'mast', i)) continue;
     const m = masts[i];
     ctx.save();
     ctx.translate(m.x, 0);
@@ -230,7 +232,7 @@ export function drawFiringArcs(f: Frame, ship: Ship): void {
   };
   const lots = new Map<string, number[]>();
   mounts.forEach((m, i) => {
-    if (ship.guns.mounts[i].gun === null) return;
+    if (ship.guns.mounts[i].gun === null || ship.guns.mounts[i].wrecked) return;
     const lot = `${m.type} ${m.face} ${reachOf(i)}`;
     lots.set(lot, [...(lots.get(lot) ?? []), i]);
   });

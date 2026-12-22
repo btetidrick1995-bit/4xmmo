@@ -1,4 +1,4 @@
-import type { With } from '../entities.ts';
+import { driveLeft, isBroken } from './breakage.ts';
 import { def } from '../kinds.ts';
 import { approach, wrapAngle } from '../math.ts';
 import { face } from './heading.ts';
@@ -67,6 +67,8 @@ const MIN_STEER = 0.5; // rudder authority when dead in the water
 const RUDDER_RATE = 5; // how fast the rudder goes over (1/s)
 const RUDDER_RETURN = 4; // how fast it centres when released (1/s)
 const SAIL_RATE = 1; // how fast sails are set or furled (1/s)
+const LIMPS = 0.3; // how much of her speed is left with every mast or funnel down
+const ADRIFT = 0.4; // how much of her turning is left without her rudder
 const HELM_RESPONSE = 5; // how quickly turn rate follows the rudder (1/s)
 
 /** The parts a ship of this kind has when she is new. */
@@ -79,15 +81,18 @@ function standard(d: SailsDef): Fitted {
  * quickly she turns, each as a multiple of a brig's with standard parts. It is her kind's
  * number times that of the part fitted.
  */
-export function handling(ship: With<'sails'>): { speed: number; accel: number; turn: number } {
+export function handling(ship: Ship): { speed: number; accel: number; turn: number } {
   const d = def(ship, 'sails');
   const cloth = SAILCLOTH[ship.sails.fitted.cloth];
   const rudder = RUDDERS[ship.sails.fitted.rudder];
-  return { speed: d.speed * cloth.speed, accel: d.accel * cloth.accel, turn: d.turn * rudder.turn };
+  // With nothing left to drive her she still makes a little way, and with her rudder gone she is steered with her sails.
+  const drive = LIMPS + (1 - LIMPS) * driveLeft(ship);
+  const steers = isBroken(ship, 'rudder') ? ADRIFT : 1;
+  return { speed: d.speed * cloth.speed * drive, accel: d.accel * cloth.accel * drive, turn: d.turn * rudder.turn * steers };
 }
 
 /** The speed a ship settles at with this much sail set (0..1), as she is fitted now. */
-export function topSpeed(ship: With<'sails'>, set = 1): number {
+export function topSpeed(ship: Ship, set = 1): number {
   return TOP_SPEED * handling(ship).speed * set;
 }
 
@@ -178,7 +183,7 @@ export function stepSails(world: World, dt: number): void {
 }
 
 /** A ship sails for this long with the wheel held at `turn`: -1 to port, 1 to starboard. */
-export function sail(s: With<'pos' | 'heading' | 'motion' | 'sails'>, turn: number, dt: number): void {
+export function sail(s: Ship, turn: number, dt: number): void {
   const now = handling(s);
   const sails = s.sails;
   // A little lag on the wheel and sails so the ship still has some weight.
