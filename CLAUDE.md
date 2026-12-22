@@ -58,7 +58,7 @@ src/render3d/   drawing in 3D, with three.js: used with ?3d, and to replace scen
   batches.ts    everything of one shape is drawn in one go, however many there are
   ships.ts      how each ship is built; ship.ts puts one down where she is
   things.ts     painters of people, creatures, trees, buildings, goods and shot
-  marks.ts      lines laid over the world on the HUD's canvas: aim, orders, names
+  marks.ts      lines laid over the world on the HUD's canvas: aim, orders, what is selected
 src/camera.ts   where a place is on the screen and back, for both views
 src/ground.ts   how high the ground is, for the eye alone
 src/            the client

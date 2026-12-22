@@ -2,12 +2,10 @@ import type { Action } from '../sim/components/place.ts';
 import type { Person } from '../sim/components/place.ts';
 import type { Player, World } from '../sim/game.ts';
 import { ITEMS, storageStacks, storageUsed } from '../sim/items.ts';
-import type { Storage } from '../sim/items.ts';
-import { TAU } from '../sim/math.ts';
 import type { BuildView } from '../build.ts';
 import type { Button } from '../buttons.ts';
 import type { State } from '../state.ts';
-import { buildView, drawDetailView, holdFraction } from '../view.ts';
+import { buildView, drawDetailView, holdFraction, shipAimedAt } from '../view.ts';
 import type { DetailView } from '../view.ts';
 import { TOAST_MS } from '../toasts.ts';
 import type { Toast } from '../toasts.ts';
@@ -26,7 +24,6 @@ import { batteryLoaded, hasBattery } from '../sim/components/guns.ts';
 import type { Battery } from '../sim/components/guns.ts';
 import { ships } from '../sim/components/hull.ts';
 import type { Ship } from '../sim/components/hull.ts';
-import { speed } from '../sim/components/motion.ts';
 import { SAIL_NOTCHES } from '../sim/components/sails.ts';
 import { toScreen } from '../camera.ts';
 import type { Camera } from '../camera.ts';
@@ -34,14 +31,12 @@ import type { Viewport } from './frame.ts';
 import { isAboard, isAtHelm, isSwimming } from '../sim/components/place.ts';
 import { drawRefit } from './refit.ts';
 
-const KNOTS = 1.944;
 const PANEL = 'rgba(8, 24, 36, 0.55)';
 const TEXT = '#e8f3f8';
 const DIM = 'rgba(232, 243, 248, 0.6)';
 const ACCENT = '#7fe0ff';
 const WARN = '#ffc857';
 const BAD = '#ff7a6b';
-const SHIP_BLUE = '#6aa5ff';
 const ACTION_LABEL: Record<Action, string> = {
   'leave-helm': 'Leave the helm',
   'take-helm': 'Take the helm',
@@ -53,7 +48,7 @@ const REFUSAL: Record<DockRefusal, (cls: string) => string> = {
   'too-big': (cls) => `No free berth is long enough for a ${cls}`,
 };
 const FONT = 'system-ui, sans-serif';
-const PANEL_H = 192;
+const PANEL_H = 130;
 const FOOT_PANEL_H = 126;
 
 /** Draw the HUD as the state has it, and say where its buttons are. Reads the state; changes nothing in it. */
@@ -69,25 +64,17 @@ export function drawHud(ctx: CanvasRenderingContext2D, state: State): Button[] {
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   const ship = me.ship;
   const c = me.person;
+  // Another ship's health shows only while it matters: when the cursor is on her, or she has just been hit.
+  const target = shipAimedAt(state);
   for (const s of ships(world)) {
     if (s === ship || s.hull.sinking > 0) continue;
-    if (s.owner === undefined) drawEnemyMarker(ctx, state.viewport, cam, c.pos, s);
-    else if (s.owner === me.id) {
-      // The rest of your fleet: point to each that is out of sight.
-      const { x: sx, y: sy } = toScreen(cam, state.viewport, s.pos.x, s.pos.y);
-      if (!onScreen(sx, sy, w, h)) edgePointer(ctx, w, h, sx, sy, SHIP_BLUE, `Your ${kindDef(s.kind).name.toLowerCase()} ${Math.hypot(s.pos.x - c.pos.x, s.pos.y - c.pos.y).toFixed(0)} m`);
-    }
+    if (s === target || s.health.sinceHurt < HIT_SHOWS) drawShipHealth(ctx, state.viewport, cam, s);
   }
-  drawCompass(ctx, w - 92, 92, 58, ship);
 
   if (isAboard(c)) {
     drawPanel(ctx, 16, h - 16 - PANEL_H, ship);
   } else {
-    // On foot the ship is easy to lose sight of: point back to it.
-    const range = Math.hypot(ship.pos.x - c.pos.x, ship.pos.y - c.pos.y);
-    const { x: sx, y: sy } = toScreen(cam, state.viewport, ship.pos.x, ship.pos.y);
-    if (!onScreen(sx, sy, w, h)) edgePointer(ctx, w, h, sx, sy, SHIP_BLUE, `Your ${kindDef(ship.kind).name.toLowerCase()} ${range.toFixed(0)} m`);
-    drawFootPanel(ctx, 16, h - 16 - FOOT_PANEL_H, c, range);
+    drawFootPanel(ctx, 16, h - 16 - FOOT_PANEL_H, c, Math.hypot(ship.pos.x - c.pos.x, ship.pos.y - c.pos.y));
     // Red at the screen edges for a moment after taking a hit.
     if (c.health.sinceHurt < 0.35) {
       const g = ctx.createRadialGradient(w / 2, h / 2, Math.min(w, h) * 0.35, w / 2, h / 2, Math.max(w, h) * 0.7);
@@ -97,7 +84,7 @@ export function drawHud(ctx: CanvasRenderingContext2D, state: State): Button[] {
       ctx.fillRect(0, 0, w, h);
     }
   }
-  // Say what F will do, except at the helm where the help bar already covers it.
+  // Say what F will do, except at the helm, where it would be on screen all the time.
   const action = keyAction(world, me);
   // While F is being held, show the jump filling up instead.
   // Holding F does something different by a harbour: say what, or why it can't.
@@ -124,84 +111,22 @@ export function drawHud(ctx: CanvasRenderingContext2D, state: State): Button[] {
   drawJobs(ctx, w / 2, 30, world);
   if (hammer) drawHammer(ctx, state.viewport, cam, hammer, menu, buttons);
 
-  drawCargo(ctx, w - 16 - 190, 204, ship.storage, c.storage);
   drawToasts(ctx, w / 2, h - 116, toasts, now);
 
-  ctx.fillStyle = PANEL;
-  ctx.beginPath();
-  ctx.roundRect(16, 16, 96, 30, 8);
-  ctx.fill();
-  ctx.fillStyle = TEXT;
+  // Gold, in a panel as wide as the number needs.
+  const gold = `Gold: ${me.gold}`;
   ctx.font = `600 13px ${FONT}`;
   ctx.textAlign = 'left';
   ctx.textBaseline = 'middle';
-  ctx.fillText(`Sunk: ${me.kills}`, 30, 32);
-  // Their gold stands beside it, in a panel as wide as the number needs.
-  const gold = `Gold: ${me.gold}`;
   ctx.fillStyle = PANEL;
   ctx.beginPath();
-  ctx.roundRect(120, 16, ctx.measureText(gold).width + 28, 30, 8);
+  ctx.roundRect(16, 16, ctx.measureText(gold).width + 28, 30, 8);
   ctx.fill();
   ctx.fillStyle = TEXT;
-  ctx.fillText(gold, 134, 32);
+  ctx.fillText(gold, 30, 32);
   // The refit screen goes over everything else, and its buttons over every other button.
   if (state.refit) buttons.push(...drawRefit(ctx, state));
   return buttons;
-}
-
-// --- Cargo ---------------------------------------------------------------------
-
-/** The ship's hold and what the player carries, one under the other. */
-function drawCargo(ctx: CanvasRenderingContext2D, x: number, y: number, hold: Storage, pack: Storage): void {
-  const W = 190;
-  const ROW = 18;
-  const sections: [string, Storage][] = [["SHIP'S HOLD", hold], ['ON YOU', pack]];
-  const height = (s: Storage) => 40 + Math.max(1, storageStacks(s).length) * ROW;
-  const H = sections.reduce((sum, [, s]) => sum + height(s), 0) + 4;
-  ctx.fillStyle = PANEL;
-  ctx.beginPath();
-  ctx.roundRect(x, y, W, H, 10);
-  ctx.fill();
-
-  let top = y;
-  for (const [title, s] of sections) {
-    const px = x + 14;
-    const used = storageUsed(s);
-    const full = used >= s.capacity;
-    ctx.textBaseline = 'alphabetic';
-    ctx.textAlign = 'left';
-    ctx.fillStyle = DIM;
-    ctx.font = `600 10px ${FONT}`;
-    ctx.fillText(title, px, top + 20);
-    ctx.textAlign = 'right';
-    ctx.fillStyle = full ? WARN : DIM;
-    ctx.fillText(`${used} / ${s.capacity}`, x + W - 14, top + 20);
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.12)';
-    ctx.fillRect(px, top + 26, W - 28, 4);
-    ctx.fillStyle = full ? WARN : TEXT;
-    ctx.fillRect(px, top + 26, (W - 28) * Math.min(1, used / s.capacity), 4);
-
-    const stacks = storageStacks(s);
-    ctx.font = `13px ${FONT}`;
-    let ry = top + 48;
-    if (stacks.length === 0) {
-      ctx.textAlign = 'left';
-      ctx.fillStyle = DIM;
-      ctx.fillText('Empty', px, ry);
-    }
-    for (const { id, qty } of stacks) {
-      const def = ITEMS[id];
-      ctx.fillStyle = `rgb(${def.color})`;
-      ctx.fillRect(px, ry - 9, 9, 9);
-      ctx.textAlign = 'left';
-      ctx.fillStyle = TEXT;
-      ctx.fillText(def.name, px + 16, ry);
-      ctx.textAlign = 'right';
-      ctx.fillText(`${qty}`, x + W - 14, ry);
-      ry += ROW;
-    }
-    top += height(s);
-  }
 }
 
 // --- Toasts ----------------------------------------------------------------------
@@ -236,70 +161,18 @@ function onScreen(sx: number, sy: number, w: number, h: number): boolean {
   return sx > 0 && sx < w && sy > 0 && sy < h;
 }
 
-/** An arrow on the screen edge pointing at something off screen, with a label. */
-function edgePointer(
-  ctx: CanvasRenderingContext2D,
-  w: number,
-  h: number,
-  sx: number,
-  sy: number,
-  color: string,
-  label: string,
-): void {
-  const m = 34;
-  const dx = sx - w / 2;
-  const dy = sy - h / 2;
-  // Extra room top and bottom so arrows clear the help bar.
-  const k = Math.min((w / 2 - m) / Math.abs(dx || 1e-6), (h / 2 - 2 * m) / Math.abs(dy || 1e-6));
-  const ex = w / 2 + dx * k;
-  const ey = h / 2 + dy * k;
-  const len = Math.hypot(dx, dy) || 1;
-  ctx.save();
-  ctx.translate(ex, ey);
-  ctx.rotate(Math.atan2(dy, dx));
-  ctx.fillStyle = color;
-  ctx.beginPath();
-  ctx.moveTo(12, 0);
-  ctx.lineTo(-6, 8);
-  ctx.lineTo(-2, 0);
-  ctx.lineTo(-6, -8);
-  ctx.closePath();
-  ctx.fill();
-  ctx.restore();
-  ctx.fillStyle = TEXT;
-  ctx.font = `600 11px ${FONT}`;
-  ctx.textBaseline = 'middle';
-  // Keep the label inside the screen whichever edge the arrow is on.
-  const lx = ex - (dx / len) * 22;
-  const ly = ey - (dy / len) * 22;
-  ctx.textAlign = lx < w * 0.25 ? 'left' : lx > w * 0.75 ? 'right' : 'center';
-  ctx.fillText(label, lx, ly);
-}
+/** How long a ship's health stays up after she is hit, in seconds. */
+const HIT_SHOWS = 3;
 
-/** Health bar over an enemy on screen, or an edge arrow with range if it's off screen. */
-function drawEnemyMarker(
-  ctx: CanvasRenderingContext2D,
-  view: Viewport,
-  cam: Camera,
-  from: { x: number; y: number },
-  s: Ship,
-): void {
-  const { width: w, height: h } = view;
+/** What is left of another ship's health, as a bar over her. */
+function drawShipHealth(ctx: CanvasRenderingContext2D, view: Viewport, cam: Camera, s: Ship): void {
   const { length, height } = def(s, 'hull');
   const { x: sx, y: sy, scale } = toScreen(cam, view, s.pos.x, s.pos.y);
-  if (!onScreen(sx, sy, w, h)) {
-    edgePointer(ctx, w, h, sx, sy, BAD, `${Math.hypot(s.pos.x - from.x, s.pos.y - from.y).toFixed(0)} m`);
-    return;
-  }
+  if (!onScreen(sx, sy, view.width, view.height)) return;
   const maxHp = def(s, 'health').max;
   const bw = 30 + maxHp * 0.24;
   // Clear of her whichever way she lies, or in 3D clear of her masts.
   const by = cam.tilt === null ? sy - length * 0.57 * scale - 12 : toScreen(cam, view, s.pos.x, s.pos.y, height + length * 0.7).y - 12;
-  ctx.fillStyle = TEXT;
-  ctx.font = `600 11px ${FONT}`;
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'alphabetic';
-  ctx.fillText(kindDef(s.kind).name, sx, by - 6);
   ctx.fillStyle = 'rgba(8, 24, 36, 0.7)';
   ctx.fillRect(sx - bw / 2 - 1, by - 1, bw + 2, 7);
   ctx.fillStyle = BAD;
@@ -647,52 +520,6 @@ function drawPrompt(
   ctx.fillText(text, cx - W / 2 + 44, cy + 1);
 }
 
-function drawCompass(
-  ctx: CanvasRenderingContext2D,
-  cx: number,
-  cy: number,
-  r: number,
-  ship: Ship,
-): void {
-  ctx.fillStyle = PANEL;
-  ctx.beginPath();
-  ctx.arc(cx, cy, r + 18, 0, TAU);
-  ctx.fill();
-
-  ctx.strokeStyle = DIM;
-  ctx.lineWidth = 1;
-  ctx.beginPath();
-  ctx.arc(cx, cy, r, 0, TAU);
-  for (let i = 0; i < 16; i++) {
-    const a = (i / 16) * TAU;
-    const inner = r - (i % 4 === 0 ? 8 : 4);
-    ctx.moveTo(cx + Math.cos(a) * inner, cy + Math.sin(a) * inner);
-    ctx.lineTo(cx + Math.cos(a) * r, cy + Math.sin(a) * r);
-  }
-  ctx.stroke();
-
-  ctx.fillStyle = TEXT;
-  ctx.font = `600 11px ${FONT}`;
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillText('N', cx, cy - r + 16);
-
-  // Ship heading needle.
-  ctx.save();
-  ctx.translate(cx, cy);
-  ctx.rotate(ship.heading);
-  ctx.fillStyle = TEXT;
-  ctx.beginPath();
-  ctx.moveTo(r - 22, 0);
-  ctx.lineTo(-10, 7);
-  ctx.lineTo(-5, 0);
-  ctx.lineTo(-10, -7);
-  ctx.closePath();
-  ctx.fill();
-  ctx.restore();
-
-}
-
 /**
  * The batteries the ship's panel has a reload bar for, in the order they stand across it. A ship
  * is shown the ones she has mounts for: a destroyer, whose guns are all on her middle line, has
@@ -718,61 +545,44 @@ function drawPanel(ctx: CanvasRenderingContext2D, x: number, y: number, ship: Sh
   ctx.textAlign = 'left';
   ctx.textBaseline = 'alphabetic';
 
-  ctx.fillStyle = DIM;
+  // Hull: what is left of her. The one word of warning is here too, since running aground is what would stop her dead.
+  const maxHp = def(ship, 'health').max;
+  const left = Math.max(0, ship.health.hp / maxHp);
   ctx.font = `600 10px ${FONT}`;
-  ctx.fillText('SPEED', px, y + 22);
-  ctx.fillStyle = TEXT;
-  ctx.font = `600 26px ${FONT}`;
-  const kn = (speed(ship.motion) * KNOTS).toFixed(1);
-  ctx.fillText(kn, px, y + 50);
-  const knW = ctx.measureText(kn).width;
-  ctx.font = `13px ${FONT}`;
   ctx.fillStyle = DIM;
-  ctx.fillText('kn', px + knW + 5, y + 50);
-
-  const bearing = (((ship.heading * 180) / Math.PI + 90) % 360 + 360) % 360;
+  ctx.fillText('HULL', px, y + 22);
   ctx.textAlign = 'right';
-  ctx.fillStyle = TEXT;
-  ctx.font = `600 15px ${FONT}`;
-  ctx.fillText(`${bearing.toFixed(0).padStart(3, '0')}°`, x + W - 14, y + 50);
-  ctx.fillStyle = DIM;
-  ctx.font = `600 10px ${FONT}`;
-  ctx.fillText('HEADING', x + W - 14, y + 22);
+  ctx.fillStyle = ship.hull.aground ? BAD : DIM;
+  ctx.fillText(ship.hull.aground ? 'AGROUND' : `${Math.ceil(ship.health.hp)} / ${maxHp}`, x + W - 14, y + 22);
   ctx.textAlign = 'left';
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.12)';
+  ctx.fillRect(px, y + 28, W - 28, 8);
+  ctx.fillStyle = left < 0.35 ? BAD : '#8fe38a';
+  ctx.fillRect(px, y + 28, (W - 28) * left, 8);
 
   // Sails: outlined notch = ordered, fill = actually set.
-  ctx.fillText('SAILS', px, y + 74);
+  ctx.fillStyle = DIM;
+  ctx.fillText('SAILS', px, y + 56);
   const segW = (W - 28 - (SAIL_NOTCHES - 1) * 4) / SAIL_NOTCHES;
   for (let i = 0; i < SAIL_NOTCHES; i++) {
     const sx = px + i * (segW + 4);
     const fill = Math.max(0, Math.min(1, ship.sails.set * SAIL_NOTCHES - i));
     ctx.fillStyle = 'rgba(255, 255, 255, 0.12)';
-    ctx.fillRect(sx, y + 80, segW, 8);
+    ctx.fillRect(sx, y + 62, segW, 8);
     ctx.fillStyle = '#f4ecd8';
-    ctx.fillRect(sx, y + 80, segW * fill, 8);
+    ctx.fillRect(sx, y + 62, segW * fill, 8);
     if (i < ship.sails.notch) {
       ctx.strokeStyle = 'rgba(244, 236, 216, 0.7)';
       ctx.lineWidth = 1;
-      ctx.strokeRect(sx + 0.5, y + 80.5, segW - 1, 7);
+      ctx.strokeRect(sx + 0.5, y + 62.5, segW - 1, 7);
     }
   }
-
-  // Rudder.
-  ctx.fillStyle = DIM;
-  ctx.fillText('RUDDER', px, y + 108);
-  const rw = W - 28;
-  ctx.fillStyle = 'rgba(255, 255, 255, 0.12)';
-  ctx.fillRect(px, y + 114, rw, 4);
-  ctx.fillStyle = TEXT;
-  ctx.fillRect(px + rw / 2 - 0.5, y + 112, 1, 8);
-  ctx.beginPath();
-  ctx.arc(px + rw / 2 + (ship.sails.rudder * rw) / 2, y + 116, 4, 0, TAU);
-  ctx.fill();
 
   // Guns: one reload bar for each battery she has mounts for, the bars narrower the more there are. A ship with no mounts is shown her two broadsides, empty.
   ctx.fillStyle = DIM;
   ctx.font = `600 10px ${FONT}`;
-  ctx.fillText('GUNS', px, y + 138);
+  ctx.fillText('GUNS', px, y + 90);
+  const rw = W - 28;
   const hers = BATTERIES.filter((b) => hasBattery(ship, b.id));
   const shown = hers.length ? hers : BATTERIES.filter((b) => b.always);
   const gw = (rw - 8 * (shown.length - 1)) / shown.length;
@@ -781,29 +591,10 @@ function drawPanel(ctx: CanvasRenderingContext2D, x: number, y: number, ship: Sh
     const loaded = batteryLoaded(ship, id);
     const ready = loaded === 1;
     ctx.fillStyle = 'rgba(255, 255, 255, 0.12)';
-    ctx.fillRect(gx, y + 144, gw, 8);
+    ctx.fillRect(gx, y + 96, gw, 8);
     ctx.fillStyle = ready ? '#8fe38a' : WARN;
-    ctx.fillRect(gx, y + 144, gw * loaded, 8);
+    ctx.fillRect(gx, y + 96, gw * loaded, 8);
     ctx.fillStyle = ready ? TEXT : DIM;
-    ctx.fillText(shown.length > 2 ? short : name, gx, y + 164);
+    ctx.fillText(shown.length > 2 ? short : name, gx, y + 116);
   }
-
-  // Status line.
-  let status = ship.sails.set < ship.sails.notch / SAIL_NOTCHES - 0.02 ? 'Making sail' : 'Under sail';
-  let color = TEXT;
-  if (ship.sails.notch === 0 && ship.sails.set < 0.02) {
-    status = 'Sails furled';
-    color = DIM;
-  }
-  if (ship.mooring) {
-    status = ship.mooring.t < 1 ? 'Docking' : 'Moored';
-    color = ship.mooring.t < 1 ? TEXT : DIM;
-  }
-  if (ship.hull.aground) {
-    status = 'Aground!';
-    color = BAD;
-  }
-  ctx.fillStyle = color;
-  ctx.font = `600 13px ${FONT}`;
-  ctx.fillText(status, px, y + 183);
 }

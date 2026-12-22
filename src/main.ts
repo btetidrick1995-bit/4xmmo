@@ -3,7 +3,6 @@ import type { Button } from './buttons.ts';
 import { debugJoin, debugStart } from './debug.ts';
 import { listen } from './events.ts';
 import type { Press } from './events.ts';
-import { showHelp } from './help.ts';
 import type { Output } from './outputs.ts';
 import { fitCanvas } from './render/frame.ts';
 import { drawHud } from './render/hud.ts';
@@ -28,7 +27,6 @@ import { isAboard } from './sim/components/place.ts';
 const params = new URLSearchParams(location.search);
 const canvas = document.getElementById('game') as HTMLCanvasElement;
 const ctx = canvas.getContext('2d')!;
-const help = document.getElementById('help')!;
 const connection = connect(params);
 const sound = new Sound();
 const scenery = createScenery();
@@ -88,6 +86,5 @@ function frame(now: number): void {
     drawScene(ctx, state, scenery);
   }
   buttons = drawHud(ctx, state);
-  showHelp(help, state);
 }
 requestAnimationFrame(frame);
