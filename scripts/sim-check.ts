@@ -989,7 +989,7 @@ check('out of range falls short', far.hulk.health.hp === def(far.hulk, 'health')
   const points = twin.ship.heading + twin.mounts[0].face + swung.train;
   const aside = shots(twin.g).map((s) => -(s.pos.x - mouth.x) * Math.sin(points) + (s.pos.y - mouth.y) * Math.cos(points)).sort((p, q) => p - q);
   const along = shots(twin.g).map((s) => (s.pos.x - mouth.x) * Math.cos(points) + (s.pos.y - mouth.y) * Math.sin(points));
-  check('a twin gun\'s two shells leave either side of its muzzle as it is swung', Math.abs(swung.train - 1.2) < 1e-9 && aside.length === 2 && Math.abs(aside[0] + 0.3) < 0.1 && Math.abs(aside[1] - 0.3) < 0.1 && along.every((d) => d >= 0 && d < 4), `trained ${swung.train.toFixed(2)}; shells ${aside.map((d) => d.toFixed(2)).join(' and ')} m to the side of the swung muzzle, ${along.map((d) => d.toFixed(2)).join(' and ')} m out from it`);
+  check('a twin gun\'s two shells leave either side of its muzzle as it is swung', Math.abs(swung.train - 1.2) < 1e-9 && aside.length === 2 && Math.abs(aside[0] + 0.3) < 0.1 && Math.abs(aside[1] - 0.3) < 0.1 && along.every((d) => d >= 0 && d < GUNS['twin-deck-gun'].speed * STEP * 1.05), `trained ${swung.train.toFixed(2)}; shells ${aside.map((d) => d.toFixed(2)).join(' and ')} m to the side of the swung muzzle, ${along.map((d) => d.toFixed(2)).join(' and ')} m out from it`);
 
   // What a client is sent says how each gun is trained.
   const sent = JSON.parse(toText(encode(stbd.g, stbd.g.local, 1, 0, [], false)));
