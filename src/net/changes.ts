@@ -79,6 +79,8 @@ export class Ledger {
       if (!row) this.rows.set(e.id, (row = { entity: e, fields: new Map(), sails: new Map(), mounts: new Map(), changed: 0 }));
       row.entity = e;
       const owner = row.fields.get('owner')?.text;
+      // Another kind has mounts of its own, so they are all told afresh. The client drops the old ones when it hears of the kind.
+      if (row.fields.has('kind') && row.fields.get('kind')!.text !== rounded(e.kind)) row.mounts.clear();
       this.note(row, row.fields, 'kind', e.kind);
       this.note(row, row.fields, 'owner', e.owner);
       this.note(row, row.fields, 'move', movement(e));
@@ -179,8 +181,9 @@ function changedBy(was: Entity | undefined, change: Change): Entity {
     if (vx !== null && vy !== null) next.motion = { vx, vy };
   }
   if (sails) next.sails = { ...was?.sails, ...sails } as Entity['sails'];
-  // What came with the guns is everything but the mounts, so those are put back from before.
-  if (next.guns && (mounts || fields.guns)) next.guns = { ...next.guns, mounts: Object.assign([...(was?.guns?.mounts ?? [])], mounts) };
+  // What came with the guns is everything but the mounts, so those are put back from before, unless she is now another kind of ship, with other mounts.
+  const had = change.kind === undefined ? (was?.guns?.mounts ?? []) : [];
+  if (next.guns && (mounts || fields.guns)) next.guns = { ...next.guns, mounts: Object.assign([...had], mounts) };
   return next;
 }
 

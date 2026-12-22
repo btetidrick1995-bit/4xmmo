@@ -2711,6 +2711,25 @@ check('every kind is well formed', checkKinds().length === 0, checkKinds().join(
 
 // A crowded sea on the wire: a hundred ships under way cost each client little, and lying still they cost next to nothing.
 {
+  // Her guns are sent a mount at a time, so a ship changed for one with fewer mounts must lose the rest on the client too.
+  const g = soloGame(1, SPAWN);
+  const ship = g.local.ship;
+  const ledger = new Ledger();
+  const told = toldNothing();
+  const picture = new Picture();
+  const wrong: string[] = [];
+  const kinds: KindId[] = ['galleon', 'destroyer', 'reaver', 'sloop', 'brig', 'cutter', 'destroyer', 'galleon'];
+  kinds.forEach((to, n) => {
+    rebuild(ship, to);
+    ledger.look(g);
+    const seen = picture.add(JSON.parse(ledger.tell(g, g.local, told, n, 0, []))).entities.find((e) => e.id === ship.id)!;
+    const guns = (list: { gun: string | null }[]) => list.map((m) => m?.gun).join();
+    if (guns(seen.guns!.mounts) !== guns(ship.guns.mounts)) wrong.push(`${to}: ${seen.guns!.mounts.length} mounts for ${ship.guns.mounts.length}`);
+  });
+  check('a client sees the guns of the new ship, and no others, when a ship is changed for another kind', !wrong.length, wrong.join('; ') || kinds.join(', '));
+}
+
+{
   const g = soloGame(1, SPAWN);
   g.maxEnemies = 0;
   const added = Array.from({ length: 100 }, (_, i) => {
