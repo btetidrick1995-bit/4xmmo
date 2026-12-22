@@ -37,7 +37,7 @@ export const AMMO = {
   torpedo: {
     name: 'Torpedo',
     family: 'torpedo',
-    torpedo: { damage: 40 },
+    torpedo: { damage: 120 },
   },
 } satisfies Record<string, KindDef>;
 

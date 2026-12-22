@@ -1063,13 +1063,13 @@ check('out of range falls short', far.hulk.health.hp === def(far.hulk, 'health')
 
     // A hulk 60 m off the tube: the torpedo holes her for what its kind does.
     const fight = armed();
-    const hulk = shipAt(fight.g, fight.at(60).x, fight.at(60).y, 'brig', 99);
+    const hulk = shipAt(fight.g, fight.at(60).x, fight.at(60).y, 'galleon', 99);
     hulk.sails.notch = 0;
     const whole = hulk.health.hp;
     orderFire(fight.ship, hulk.pos.x, hulk.pos.y, 'tube');
     for (let n = 0; n < 4 / STEP; n++) tick(fight.g, { turn: 0 }, STEP);
     const onHulk = met(fight.g).filter((e) => e.surface === 'hull' && e.ship === hulk.id);
-    check('a torpedo holes the first ship in its path for 40, and is gone', whole - hulk.health.hp === hit && hit === 40 && onHulk.length === 1 && torpedoes(fight.g).length === 0 && met(fight.g).length === 1, `the hulk lost ${whole - hulk.health.hp} of ${whole}; ${onHulk.length} torpedo struck her hull; ${torpedoes(fight.g).length} still running`);
+    check('a torpedo holes the first ship in its path for 120, and is gone', whole - hulk.health.hp === hit && hit === 120 && onHulk.length === 1 && torpedoes(fight.g).length === 0 && met(fight.g).length === 1, `the hulk lost ${whole - hulk.health.hp} of ${whole}; ${onHulk.length} torpedo struck her hull; ${torpedoes(fight.g).length} still running`);
 
     // One launched from the far side of the ship that fired it, straight through her: it passes through her and holes the hulk beyond. This one is made to sink her.
     const { kills, gold } = fight.g.local;
@@ -1084,9 +1084,9 @@ check('out of range falls short', far.hulk.health.hp === def(far.hulk, 'health')
     {
       const { g, hulk: other } = gunnery(60, 0);
       const before = other.health.hp;
-      fireTorpedo(g, g.player, g.player.pos.x, g.player.pos.y, 25, 0, 16, 'torpedo', 1.5);
+      fireTorpedo(g, g.player, g.player.pos.x, g.player.pos.y, 25, 0, 16, 'torpedo', 0.5);
       for (let n = 0; n < 4 / STEP; n++) tick(g, { turn: 0 }, STEP);
-      check('a hit by a torpedo takes off what it does, times the power of its tube', before - other.health.hp === 60, `a torpedo from a tube of power 1.5: ${before - other.health.hp}`);
+      check('a hit by a torpedo takes off what it does, times the power of its tube', before - other.health.hp === 60, `a torpedo from a tube of power 0.5: ${before - other.health.hp}`);
     }
 
     // Off the home shore, one is sent straight at the land, and a cannonball after it the same way to come down 20 m inland.
@@ -1124,7 +1124,7 @@ check('out of range falls short', far.hulk.health.hp === def(far.hulk, 'health')
     for (let n = 0; n < 3; n++) tick(net.g, { turn: 0 }, STEP);
     const snap = JSON.parse(JSON.stringify(encode(net.g, net.g.local, 1, 0, [], false)));
     const seen = [...eachOf(decode(snap, []), 'torpedo', 'pos', 'motion', 'flight')];
-    check('a torpedo reaches the client as an entity with its component, and is one for the torpedo painter', seen.length === 1 && seen[0].kind === 'torpedo' && seen[0].torpedo?.damage === 40 && seen[0].torpedo?.from === net.ship.id && Math.abs(Math.hypot(seen[0].motion.vx, seen[0].motion.vy) - 25) < 0.01 && Math.abs(seen[0].flight.life - 16) < 1e-9, `the client sees ${seen.length} ${seen[0]?.kind}: damage ${seen[0]?.torpedo?.damage}, from ship ${seen[0]?.torpedo?.from}, a run of ${seen[0]?.flight.life} s`);
+    check('a torpedo reaches the client as an entity with its component, and is one for the torpedo painter', seen.length === 1 && seen[0].kind === 'torpedo' && seen[0].torpedo?.damage === 120 && seen[0].torpedo?.from === net.ship.id && Math.abs(Math.hypot(seen[0].motion.vx, seen[0].motion.vy) - 25) < 0.01 && Math.abs(seen[0].flight.life - 16) < 1e-9, `the client sees ${seen.length} ${seen[0]?.kind}: damage ${seen[0]?.torpedo?.damage}, from ship ${seen[0]?.torpedo?.from}, a run of ${seen[0]?.flight.life} s`);
 
     // What a gun fires must be something that can be launched.
     (tube as GunDef).shot = 'grenade';
