@@ -215,6 +215,26 @@ export function hasBattery(ship: Ship, battery: Battery): boolean {
   return inBattery(ship, battery).length > 0;
 }
 
+/** How far a gun is loaded, 0 to 1. One that is about to go off counts as fired, but a turret still swinging to its aim is loaded all the while. 0 for a broken gun, or for none. */
+function gunLoaded(g: Gun): number {
+  if (g.gun === null || g.wrecked || (g.fireIn >= 0 && !swings(g))) return 0;
+  return 1 - g.reload / GUNS[g.gun].reload;
+}
+
+/** The guns of hers that could hit a point in the world, loaded or not: how far each is loaded, 0 to 1, bow first. It must bear on the point and throw that far. For showing the player what a shot there would be worth. */
+export function gunsReaching(ship: Ship, x: number, y: number, type: MountType = 'gun'): number[] {
+  const { mounts } = def(ship, 'guns');
+  return mounts
+    .map((m, i) => ({ m, g: ship.guns.mounts[i] }))
+    .filter(({ m, g }) => {
+      if (g.gun === null || g.wrecked || !firedWith(m.type, type) || !bears(ship, m, x, y)) return false;
+      const from = muzzle(ship, m, g);
+      return Math.hypot(x - from.x, y - from.y) <= GUNS[g.gun].range;
+    })
+    .sort((a, b) => b.m.x - a.m.x)
+    .map(({ g }) => gunLoaded(g));
+}
+
 /** How ready a battery is to fire, 0 to 1: the average of its guns, each as far loaded as it is. 0 for a battery with no gun in it. */
 export function batteryLoaded(ship: Ship, battery: Battery): number {
   let total = 0;
@@ -222,9 +242,7 @@ export function batteryLoaded(ship: Ship, battery: Battery): number {
   for (const i of inBattery(ship, battery)) {
     const g = ship.guns.mounts[i];
     if (g.gun === null) continue;
-    // A turret still swinging to its aim is loaded all the while.
-    // A broken one counts as one that is not loaded.
-    total += g.wrecked ? 0 : g.fireIn >= 0 && !swings(g) ? 0 : 1 - g.reload / GUNS[g.gun].reload;
+    total += gunLoaded(g);
     guns++;
   }
   return guns ? total / guns : 0;

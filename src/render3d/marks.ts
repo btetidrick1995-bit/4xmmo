@@ -1,20 +1,17 @@
 import { toScreen } from '../camera.ts';
 import { groundHeight } from '../ground.ts';
 import { ORDER_LINE, ORDER_RING } from '../render/draw/overlay.ts';
-import { bears, firedWith, muzzle, takesOrder } from '../sim/components/guns.ts';
 import { ships } from '../sim/components/hull.ts';
-import type { Ship } from '../sim/components/hull.ts';
 import { creatures } from '../sim/components/creature.ts';
 import { orderPoint } from '../sim/components/orders.ts';
 import { isAtHelm } from '../sim/components/place.ts';
 import { SUPPLY_RANGE, supplier } from '../sim/components/supply.ts';
 import { buildings } from '../sim/components/building.ts';
 import { def, kindDef } from '../sim/kinds.ts';
-import { GUNS } from '../sim/kinds/guns.ts';
 import type { State } from '../state.ts';
-import { buildView, pointerWorld, selectionRing, throwView } from '../view.ts';
+import { buildView, selectionRing, throwView } from '../view.ts';
 
-// Marks that are not things in the world: where a click would land, what is selected, what a
+// Marks that are not things in the world: what is selected, what a
 // ship has been told to do. They are lines on the flat sheet the HUD is drawn on,
 // laid where the camera sees them, so nothing in the world hides them.
 
@@ -80,22 +77,6 @@ export function drawMarks3D(ctx: CanvasRenderingContext2D, s: State): void {
       const supply = kindDef(e.kind).supply;
       if (supply) trace(arc(e.pos.x, e.pos.y, supply.range), 'rgba(216, 169, 58, 0.6)', 1.5, [8, 6]);
     }
-  }
-
-  if (isAtHelm(me.person) && me.ship.hull.sinking === 0) aim(me.ship);
-
-  /** Where a click would send her shot: a ring on the water, red where none of her guns can reach. */
-  function aim(ship: Ship): void {
-    const at = pointerWorld(s);
-    const reaches = def(ship, 'guns').mounts.some((m, i) => {
-      const g = ship.guns.mounts[i];
-      if (g.gun === null || !firedWith(m.type, 'gun') || !takesOrder(g) || !bears(ship, m, at.x, at.y)) return false;
-      const from = muzzle(ship, m, g);
-      return Math.hypot(at.x - from.x, at.y - from.y) <= GUNS[g.gun].range;
-    });
-    // How flat the ring looks says how far off it is.
-    const size = Math.max(3, 9 / (toScreen(cam, viewport, at.x, at.y).scale || 1));
-    trace(arc(at.x, at.y, size), reaches ? 'rgba(255, 255, 255, 0.9)' : 'rgba(255, 120, 110, 0.85)', 1.5);
   }
 
   // Health over a creature once it has been hurt.

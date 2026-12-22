@@ -63,12 +63,6 @@ function shipInSight(s: State): { x: number; y: number } | null {
   return first;
 }
 
-/** The ship the cursor is on, other than the player's own, or none. */
-export function shipAimedAt(s: State): Ship | null {
-  const at = pointerWorld(s);
-  return ships(s.world).find((ship) => ship !== s.me.ship && ship.hull.sinking === 0 && pointInHull(ship, at.x, at.y, 4 / s.cam.zoom)) ?? null;
-}
-
 /** Whatever is under a world point. Small things get a few pixels of grace so they stay clickable zoomed out. */
 export function pick(s: State, x: number, y: number): Ref | null {
   return pickAt(s.world, x, y, 4 / s.cam.zoom);

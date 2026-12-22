@@ -5,7 +5,7 @@ import { ITEMS, storageStacks, storageUsed } from '../sim/items.ts';
 import type { BuildView } from '../build.ts';
 import type { Button } from '../buttons.ts';
 import type { State } from '../state.ts';
-import { buildView, drawDetailView, holdFraction, shipAimedAt } from '../view.ts';
+import { buildView, drawDetailView, holdFraction } from '../view.ts';
 import type { DetailView } from '../view.ts';
 import { TOAST_MS } from '../toasts.ts';
 import type { Toast } from '../toasts.ts';
@@ -22,7 +22,6 @@ import type { DockRefusal } from '../sim/components/mooring.ts';
 import { getHarbor } from '../sim/islands.ts';
 import { batteryLoaded, hasBattery } from '../sim/components/guns.ts';
 import type { Battery } from '../sim/components/guns.ts';
-import { ships } from '../sim/components/hull.ts';
 import type { Ship } from '../sim/components/hull.ts';
 import { SAIL_NOTCHES } from '../sim/components/sails.ts';
 import { toScreen } from '../camera.ts';
@@ -64,13 +63,6 @@ export function drawHud(ctx: CanvasRenderingContext2D, state: State): Button[] {
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   const ship = me.ship;
   const c = me.person;
-  // Another ship's health shows only while it matters: when the cursor is on her, or she has just been hit.
-  const target = shipAimedAt(state);
-  for (const s of ships(world)) {
-    if (s === ship || s.hull.sinking > 0) continue;
-    if (s === target || s.health.sinceHurt < HIT_SHOWS) drawShipHealth(ctx, state.viewport, cam, s);
-  }
-
   if (isAboard(c)) {
     drawPanel(ctx, 16, h - 16 - PANEL_H, ship);
   } else {
@@ -155,28 +147,6 @@ function drawToasts(ctx: CanvasRenderingContext2D, cx: number, bottom: number, t
     y -= 30;
   }
   ctx.globalAlpha = 1;
-}
-
-function onScreen(sx: number, sy: number, w: number, h: number): boolean {
-  return sx > 0 && sx < w && sy > 0 && sy < h;
-}
-
-/** How long a ship's health stays up after she is hit, in seconds. */
-const HIT_SHOWS = 3;
-
-/** What is left of another ship's health, as a bar over her. */
-function drawShipHealth(ctx: CanvasRenderingContext2D, view: Viewport, cam: Camera, s: Ship): void {
-  const { length, height } = def(s, 'hull');
-  const { x: sx, y: sy, scale } = toScreen(cam, view, s.pos.x, s.pos.y);
-  if (!onScreen(sx, sy, view.width, view.height)) return;
-  const maxHp = def(s, 'health').max;
-  const bw = 30 + maxHp * 0.24;
-  // Clear of her whichever way she lies, or in 3D clear of her masts.
-  const by = cam.tilt === null ? sy - length * 0.57 * scale - 12 : toScreen(cam, view, s.pos.x, s.pos.y, height + length * 0.7).y - 12;
-  ctx.fillStyle = 'rgba(8, 24, 36, 0.7)';
-  ctx.fillRect(sx - bw / 2 - 1, by - 1, bw + 2, 7);
-  ctx.fillStyle = BAD;
-  ctx.fillRect(sx - bw / 2, by, (bw * s.health.hp) / maxHp, 5);
 }
 
 function drawFootPanel(

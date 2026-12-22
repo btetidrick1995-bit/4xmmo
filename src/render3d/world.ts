@@ -12,6 +12,7 @@ import type { GameEvent } from '../sim/game.ts';
 import { def, eachOf } from '../sim/kinds.ts';
 import type { State } from '../state.ts';
 import { buildView } from '../view.ts';
+import { drawReloadRing, paintRange } from './aim.ts';
 import { Batches } from './batches.ts';
 import type { Brush } from './brush.ts';
 import { Effects3D } from './effects.ts';
@@ -106,6 +107,7 @@ export class World3D {
     for (const e of eachOf(world, 'torpedo', 'pos', 'motion', 'flight')) paintTorpedo(b, e);
     for (const e of eachOf(world, 'grenade', 'pos', 'flight')) paintGrenade(b, e);
     for (const e of eachOf(world, 'shot', 'pos', 'motion', 'flight', 'bullet')) paintBullet(b, world, e);
+    paintRange(b, s);
     this.effects.paint(b);
     this.batches.end();
 
@@ -117,6 +119,7 @@ export class World3D {
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.clearRect(0, 0, v.width * v.dpr, v.height * v.dpr);
     drawMarks3D(ctx, s);
+    drawReloadRing(ctx, s);
   }
 
   /** Put the camera where the state has it. */
