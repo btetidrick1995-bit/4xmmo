@@ -18,7 +18,7 @@ export const SHIPS = {
   sloop: {
     name: 'Sloop',
     family: 'ship',
-    hull: { length: 20, beam: 6, price: 300, upgradeTo: ['brig'] },
+    hull: { length: 20, beam: 6, height: 3, price: 300, upgradeTo: ['brig'] },
     sails: { speed: 1.25, accel: 1.4, turn: 1.5, masts: [{ x: 1.5, yard: 6 }] },
     health: { max: 50 },
     guns: { mounts: broadside('light-cannon', [3, -3], 6) },
@@ -29,7 +29,7 @@ export const SHIPS = {
   cutter: {
     name: 'Cutter',
     family: 'ship',
-    hull: { length: 20, beam: 6, upgradeTo: ['sloop', 'brig'] },
+    hull: { length: 20, beam: 6, height: 3, upgradeTo: ['sloop', 'brig'] },
     sails: { speed: 1.25, accel: 1.4, turn: 1.5, masts: [{ x: 1.5, yard: 6 }] },
     health: { max: 50 },
     guns: { mounts: broadside('light-cannon', [4, 0, -4], 6, [0]) },
@@ -39,7 +39,7 @@ export const SHIPS = {
   brig: {
     name: 'Brig',
     family: 'ship',
-    hull: { length: 28, beam: 8, price: 600, upgradeTo: ['reaver', 'galleon'] },
+    hull: { length: 28, beam: 8, height: 3.6, price: 600, upgradeTo: ['reaver', 'galleon'] },
     sails: {
       speed: 1,
       accel: 1,
@@ -58,7 +58,7 @@ export const SHIPS = {
   galleon: {
     name: 'Galleon',
     family: 'ship',
-    hull: { length: 42, beam: 12, price: 1500, upgradeTo: ['destroyer'] },
+    hull: { length: 42, beam: 12, height: 4.6, price: 1500, upgradeTo: ['destroyer'] },
     sails: {
       speed: 0.7,
       accel: 0.6,
@@ -81,6 +81,7 @@ export const SHIPS = {
     hull: {
       length: 30,
       beam: 7.4,
+      height: 3.4,
       price: 1000,
       upgradeTo: ['destroyer'],
       // Her body, a bastion on each side for every gun, and her ram. Her horns are for show.
@@ -125,6 +126,7 @@ export const SHIPS = {
     hull: {
       length: 56,
       beam: 7,
+      height: 3.4,
       price: 3000,
       // She is eight times as long as she is wide, which the oval of a hull left to itself would leave gaps in: these follow her sides, bow first.
       circles: [

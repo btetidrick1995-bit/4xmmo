@@ -25,6 +25,8 @@ export interface HullDef {
   /** Length and beam, in metres. */
   length: number;
   beam: number;
+  /** How high her side stands out of the water, in metres. Shot that is higher than this as it crosses her goes over. Her guns fire from here. */
+  height: number;
   /**
    * What she takes up, as circles in her own frame: [metres forward of midships, metres to
    * starboard, radius]. Shot, bombs and clicks ask about these. Left out, her hull is an oval

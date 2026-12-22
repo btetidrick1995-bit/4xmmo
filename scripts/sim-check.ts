@@ -34,6 +34,7 @@ import type { Snapshot } from '../src/net/wire.ts';
 import { damageShip } from '../src/sim/components/hull.ts';
 import { BUILD_REACH, WORK_TIME, cancelJob, checkPlacement, demolishBlock, jobProgress, markDemolish, markUpgrade, placeGhost as place, upgradeBlock } from '../src/sim/components/building.ts';
 import { fireCannonball } from '../src/sim/components/cannonball.ts';
+import { heightOf } from '../src/sim/components/flight.ts';
 import { fireTorpedo } from '../src/sim/components/torpedo.ts';
 import { GUNS } from '../src/sim/kinds/guns.ts';
 import type { GunDef } from '../src/sim/kinds/guns.ts';
@@ -311,6 +312,23 @@ check('balls that miss come down in the water as impacts, none on a hull', impac
     return def(hulk, 'health').max - hulk.health.hp;
   };
   check('a hit takes off what the shot does, times the power of the gun', struck(1) === 8 && struck(1.25) === 10, `a cannonball from a gun of power 1: ${struck(1)}; of power 1.25: ${struck(1.25)}`);
+}
+{
+  // Shot rises and falls. Aimed 240 m off it is well up half-way there, and goes over a sloop but not into the sea before its time.
+  const over = (at: number, aim: number, kind: KindId = 'sloop') => {
+    const g = soloGame(1, SPAWN);
+    g.maxEnemies = 0; g.ships = [g.player];
+    const hulk = shipAt(g, g.player.pos.x + at, g.player.pos.y, kind, 1000);
+    let top = 0;
+    fireCannonball(g, g.player, g.player.pos.x, g.player.pos.y, 120, 0, aim / 120);
+    for (let i = 0; i < 3 / STEP; i++) { tick(g, { turn: 0 }, STEP); for (const b of each(g, 'cannonball', 'flight')) top = Math.max(top, heightOf(b.flight)); }
+    return { hit: hulk.health.hp < def(hulk, 'health').max, top, down: impacts(g, 'water').length };
+  };
+  const long = over(120, 240);
+  const at = over(240, 240);
+  const short = over(40, 80);
+  check('a long shot goes over a sloop half-way to its aim, and into one lying at it', !long.hit && long.down === 1 && at.hit && at.down === 0 && long.top > 4 && long.top < 9, `at its highest ${long.top.toFixed(1)} m; half-way ${long.hit ? 'hit' : 'missed'}, at the aim ${at.hit ? 'hit' : 'missed'}`);
+  check('a short shot is too low to go over anything', short.hit, `aimed 80 m off past a sloop at 40 m, ${short.top.toFixed(1)} m at its highest: ${short.hit ? 'hit' : 'went over'}`);
 }
 const far = gunnery(gunReach(port.g.player) + 60, 1);
 check('out of range falls short', far.hulk.health.hp === def(far.hulk, 'health').max, `target hp ${far.hulk.health.hp}`);

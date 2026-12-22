@@ -3,7 +3,7 @@ import { playerById } from '../game.ts';
 import type { Game, Player } from '../game.ts';
 import { firstObstacleBetween, onLand } from './footprint.ts';
 import { def, has } from '../kinds.ts';
-import { end, older, spent } from './flight.ts';
+import { arcDown, end, older, spent } from './flight.ts';
 import { place, shift } from './pos.ts';
 import { damageShip, pointInHull, ships } from './hull.ts';
 
@@ -19,13 +19,16 @@ export interface BurstDef {
   damage: number;
 }
 
+/** How high a hand is as it lets go, in metres. */
+const HAND = 1.5;
+
 /** Throw one from a point to a point, to be `life` seconds in the air. `by` is credited with whatever it sinks. */
 export function lob(game: Game, by: Player, from: { x: number; y: number }, to: { x: number; y: number }, life: number): void {
   create(game, 'grenade', {
     owner: by.id,
     pos: { x: from.x, y: from.y },
     motion: { vx: (to.x - from.x) / life, vy: (to.y - from.y) / life },
-    flight: { age: 0, life },
+    flight: { age: 0, life, arc: arcDown(HAND, life) },
   });
 }
 

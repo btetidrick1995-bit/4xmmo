@@ -138,6 +138,7 @@ export function checkKinds(): string[] {
       else if (to && to.building!.site !== site) say(`building.upgradeTo names a kind that stands somewhere else: ${upgradeTo}`);
     }
     if (kind.hull && !(kind.hull.length > 0 && kind.hull.beam > 0)) say('hull.length and hull.beam must be more than 0');
+    if (kind.hull && !(kind.hull.height > 0)) say('hull.height must be more than 0');
     if (kind.hull?.circles) {
       const { circles } = kind.hull;
       if (!circles.length || circles.length > MAX_HULL_CIRCLES) say(`hull.circles must have from 1 to ${MAX_HULL_CIRCLES} circles`);
