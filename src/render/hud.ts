@@ -20,10 +20,6 @@ import type { Tone } from '../sim/inspect.ts';
 import { dockCheck, freeBerths } from '../sim/components/mooring.ts';
 import type { DockRefusal } from '../sim/components/mooring.ts';
 import { getHarbor } from '../sim/islands.ts';
-import { batteryLoaded, hasBattery } from '../sim/components/guns.ts';
-import type { Battery } from '../sim/components/guns.ts';
-import type { Ship } from '../sim/components/hull.ts';
-import { SAIL_NOTCHES } from '../sim/components/sails.ts';
 import { toScreen } from '../camera.ts';
 import type { Camera } from '../camera.ts';
 import type { Viewport } from './frame.ts';
@@ -47,7 +43,6 @@ const REFUSAL: Record<DockRefusal, (cls: string) => string> = {
   'too-big': (cls) => `No free berth is long enough for a ${cls}`,
 };
 const FONT = 'system-ui, sans-serif';
-const PANEL_H = 130;
 const FOOT_PANEL_H = 126;
 
 /** Draw the HUD as the state has it, and say where its buttons are. Reads the state; changes nothing in it. */
@@ -63,9 +58,7 @@ export function drawHud(ctx: CanvasRenderingContext2D, state: State): Button[] {
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   const ship = me.ship;
   const c = me.person;
-  if (isAboard(c)) {
-    drawPanel(ctx, 16, h - 16 - PANEL_H, ship);
-  } else {
+  if (!isAboard(c)) {
     drawFootPanel(ctx, 16, h - 16 - FOOT_PANEL_H, c, Math.hypot(ship.pos.x - c.pos.x, ship.pos.y - c.pos.y));
     // Red at the screen edges for a moment after taking a hit.
     if (c.health.sinceHurt < 0.35) {
@@ -85,15 +78,15 @@ export function drawHud(ctx: CanvasRenderingContext2D, state: State): Button[] {
   let holdLabel = ACTION_LABEL.overboard;
   if (holdDoes === 'cast-off') holdLabel = `Cast off from ${getHarbor(world.harbors, ship.mooring!.harbor)?.name ?? 'harbour'}`;
   else if (holdDoes === 'dock') holdLabel = `Dock at ${check!.harbor.name}`;
-  if (check) drawHarborNote(ctx, w / 2, h - 106, check.harbor.name, freeBerths(world, check.harbor), check.harbor.berths.length, check.refusal ? REFUSAL[check.refusal](kindDef(ship.kind).name) : null);
+  if (check) drawHarborNote(ctx, w / 2, h - 146, check.harbor.name, freeBerths(world, check.harbor), check.harbor.berths.length, check.refusal ? REFUSAL[check.refusal](kindDef(ship.kind).name) : null);
   if (holdDoes === 'refused') {
     // Nothing to hold for: the note above explains.
-  } else if (hold > 0.15 && isAboard(c)) drawPrompt(ctx, w / 2, h - 72, 'F', holdLabel, hold);
-  else if (holdDoes === 'dock' || holdDoes === 'cast-off') drawPrompt(ctx, w / 2, h - 72, 'F', `Hold to ${holdLabel[0].toLowerCase()}${holdLabel.slice(1)}`);
-  else if (action && action !== 'leave-helm') drawPrompt(ctx, w / 2, h - 72, 'F', ACTION_LABEL[action]);
+  } else if (hold > 0.15 && isAboard(c)) drawPrompt(ctx, w / 2, h - 112, 'F', holdLabel, hold);
+  else if (holdDoes === 'dock' || holdDoes === 'cast-off') drawPrompt(ctx, w / 2, h - 112, 'F', `Hold to ${holdLabel[0].toLowerCase()}${holdLabel.slice(1)}`);
+  else if (action && action !== 'leave-helm') drawPrompt(ctx, w / 2, h - 112, 'F', ACTION_LABEL[action]);
 
   const box = !isAboard(c) ? nearContainer(world, me) : null;
-  if (box && !container && !(action && action !== 'leave-helm')) drawPrompt(ctx, w / 2, h - 72, 'F', `Open ${kindDef(box.kind).name.toLowerCase()}`);
+  if (box && !container && !(action && action !== 'leave-helm')) drawPrompt(ctx, w / 2, h - 112, 'F', `Open ${kindDef(box.kind).name.toLowerCase()}`);
   // The panels say where their buttons are as they draw them.
   const buttons: Button[] = [];
   // The refit screen stands where the detail view does, so the detail view waits until it is shut.
@@ -103,19 +96,8 @@ export function drawHud(ctx: CanvasRenderingContext2D, state: State): Button[] {
   drawJobs(ctx, w / 2, 30, world);
   if (hammer) drawHammer(ctx, state.viewport, cam, hammer, menu, buttons);
 
-  drawToasts(ctx, w / 2, h - 116, toasts, now);
+  drawToasts(ctx, w / 2, h - 156, toasts, now);
 
-  // Gold, in a panel as wide as the number needs.
-  const gold = `Gold: ${me.gold}`;
-  ctx.font = `600 13px ${FONT}`;
-  ctx.textAlign = 'left';
-  ctx.textBaseline = 'middle';
-  ctx.fillStyle = PANEL;
-  ctx.beginPath();
-  ctx.roundRect(16, 16, ctx.measureText(gold).width + 28, 30, 8);
-  ctx.fill();
-  ctx.fillStyle = TEXT;
-  ctx.fillText(gold, 30, 32);
   // The refit screen goes over everything else, and its buttons over every other button.
   if (state.refit) buttons.push(...drawRefit(ctx, state));
   return buttons;
@@ -488,83 +470,4 @@ function drawPrompt(
   ctx.textAlign = 'left';
   ctx.fillStyle = TEXT;
   ctx.fillText(text, cx - W / 2 + 44, cy + 1);
-}
-
-/**
- * The batteries the ship's panel has a reload bar for, in the order they stand across it. A ship
- * is shown the ones she has mounts for: a destroyer, whose guns are all on her middle line, has
- * no bar for either broadside. A ship with no mount at all is shown the two marked `always`.
- * `short` is the name used when there are more than two bars and no room for the whole word.
- */
-const BATTERIES: { id: Battery; name: string; short: string; always?: true }[] = [
-  { id: 'port', name: 'Port', short: 'Port', always: true },
-  { id: 'starboard', name: 'Starboard', short: 'Stbd', always: true },
-  { id: 'centre', name: 'Centre', short: 'Centre' },
-  { id: 'tubes', name: 'Tubes', short: 'Tubes' },
-];
-
-function drawPanel(ctx: CanvasRenderingContext2D, x: number, y: number, ship: Ship): void {
-  const W = 190;
-  const H = PANEL_H;
-  ctx.fillStyle = PANEL;
-  ctx.beginPath();
-  ctx.roundRect(x, y, W, H, 10);
-  ctx.fill();
-
-  const px = x + 14;
-  ctx.textAlign = 'left';
-  ctx.textBaseline = 'alphabetic';
-
-  // Hull: what is left of her. The one word of warning is here too, since running aground is what would stop her dead.
-  const maxHp = def(ship, 'health').max;
-  const left = Math.max(0, ship.health.hp / maxHp);
-  ctx.font = `600 10px ${FONT}`;
-  ctx.fillStyle = DIM;
-  ctx.fillText('HULL', px, y + 22);
-  ctx.textAlign = 'right';
-  ctx.fillStyle = ship.hull.aground ? BAD : DIM;
-  ctx.fillText(ship.hull.aground ? 'AGROUND' : `${Math.ceil(ship.health.hp)} / ${maxHp}`, x + W - 14, y + 22);
-  ctx.textAlign = 'left';
-  ctx.fillStyle = 'rgba(255, 255, 255, 0.12)';
-  ctx.fillRect(px, y + 28, W - 28, 8);
-  ctx.fillStyle = left < 0.35 ? BAD : '#8fe38a';
-  ctx.fillRect(px, y + 28, (W - 28) * left, 8);
-
-  // Sails: outlined notch = ordered, fill = actually set.
-  ctx.fillStyle = DIM;
-  ctx.fillText('SAILS', px, y + 56);
-  const segW = (W - 28 - (SAIL_NOTCHES - 1) * 4) / SAIL_NOTCHES;
-  for (let i = 0; i < SAIL_NOTCHES; i++) {
-    const sx = px + i * (segW + 4);
-    const fill = Math.max(0, Math.min(1, ship.sails.set * SAIL_NOTCHES - i));
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.12)';
-    ctx.fillRect(sx, y + 62, segW, 8);
-    ctx.fillStyle = '#f4ecd8';
-    ctx.fillRect(sx, y + 62, segW * fill, 8);
-    if (i < ship.sails.notch) {
-      ctx.strokeStyle = 'rgba(244, 236, 216, 0.7)';
-      ctx.lineWidth = 1;
-      ctx.strokeRect(sx + 0.5, y + 62.5, segW - 1, 7);
-    }
-  }
-
-  // Guns: one reload bar for each battery she has mounts for, the bars narrower the more there are. A ship with no mounts is shown her two broadsides, empty.
-  ctx.fillStyle = DIM;
-  ctx.font = `600 10px ${FONT}`;
-  ctx.fillText('GUNS', px, y + 90);
-  const rw = W - 28;
-  const hers = BATTERIES.filter((b) => hasBattery(ship, b.id));
-  const shown = hers.length ? hers : BATTERIES.filter((b) => b.always);
-  const gw = (rw - 8 * (shown.length - 1)) / shown.length;
-  for (const [n, { id, name, short }] of shown.entries()) {
-    const gx = px + n * (gw + 8);
-    const loaded = batteryLoaded(ship, id);
-    const ready = loaded === 1;
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.12)';
-    ctx.fillRect(gx, y + 96, gw, 8);
-    ctx.fillStyle = ready ? '#8fe38a' : WARN;
-    ctx.fillRect(gx, y + 96, gw * loaded, 8);
-    ctx.fillStyle = ready ? TEXT : DIM;
-    ctx.fillText(shown.length > 2 ? short : name, gx, y + 116);
-  }
 }

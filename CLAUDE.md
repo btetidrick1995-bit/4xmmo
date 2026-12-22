@@ -52,7 +52,8 @@ src/render/     drawing
   scenery.ts    smoke, splashes and wakes: kept between frames, read only by drawing
   draw/         one file per kind of thing drawn, with its own colours and constants
   draw/ships/   one file for each ship that has a drawing of her own, and the kit of parts they are made from
-  hud.ts        the HUD
+  strip.ts      the strip along the bottom: guns, hull and sails, as HTML; how it looks is in src/hud.css
+  hud.ts        the rest of the HUD
 src/render3d/   drawing in 3D, with three.js: used with ?3d, and to replace scene.ts and draw/
   world.ts      the view of the world and the list of what is painted, nothing else
   batches.ts    everything of one shape is drawn in one go, however many there are

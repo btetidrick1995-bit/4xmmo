@@ -34,7 +34,7 @@ const CHOSEN_FILL = 'rgba(40, 110, 190, 0.9)';
 const BUY_FILL = 'rgba(40, 110, 190, 0.35)';
 const FONT = 'system-ui, sans-serif';
 
-/** The panel stands at the left of the view, under the counts of ships sunk and of gold, so that the ship in the middle of the view can be seen as her guns change. */
+/** The panel stands at the left of the view, so that the ship in the middle of the view can be seen as her guns change. */
 const LEFT = 16;
 const TOP = 60;
 const WIDTH = 600;

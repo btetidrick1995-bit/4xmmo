@@ -1,9 +1,9 @@
-import { attack, closeContainer, openContainer, select, showMenu, showRefit, startHold, takeInHand, turnPiece } from './actions.ts';
+import { attack, chooseFiring, closeContainer, openContainer, select, showMenu, showRefit, startHold, takeInHand, turnPiece } from './actions.ts';
 import { step } from './outputs.ts';
 import type { Output, Step } from './outputs.ts';
 import { action as keyAction } from './sim/game.ts';
 import { nearContainer } from './sim/components/storage.ts';
-import type { Hand, State } from './state.ts';
+import type { Firing, Hand, State } from './state.ts';
 import { handsFree, hasGrenade, pick, planAt, pointerWorld, tubeFitted } from './view.ts';
 import { isAboard, isAtHelm } from './sim/components/place.ts';
 
@@ -80,14 +80,22 @@ const grenadeLayer: Layer = {
   },
 };
 
-// At the helm, a click fires the guns at the point under the mouse: every gun of the ship's
-// that is loaded and can bear on it. With Shift held it selects, as it does anywhere else.
+/** The number keys at the helm choose which of her guns a click fires. */
+const FIRING_KEYS: Record<string, Firing> = { Digit1: 'gun', Digit2: 'tube' };
+
+// At the helm, a click fires at the point under the mouse, from every gun of the sort chosen
+// that is loaded and can bear on it: 1 is her guns and 2 her torpedo tubes. With Shift held it selects, as it does anywhere else.
 // R opens the refit screen, where her guns are changed. Space launches her torpedoes at the same
-// point, from every tube that is loaded and can bear on it. A ship with no tube fitted has no use
+// point whichever is chosen. A ship with no tube fitted has no use
 // for Space, and it is passed on as any other key is.
 const helmLayer: Layer = {
   active: (s) => isAtHelm(s.me.person),
   key(s, code) {
+    const firing = FIRING_KEYS[code];
+    if (firing) {
+      const can = firing === 'gun' || tubeFitted(s);
+      return step(can ? chooseFiring(s, firing) : s, { play: can ? 'click' : 'error' });
+    }
     if (code === 'Space') {
       if (!tubeFitted(s)) return null;
       const { x, y } = pointerWorld(s);
@@ -101,7 +109,7 @@ const helmLayer: Layer = {
   click(s, shift) {
     if (shift) return null;
     const { x, y } = pointerWorld(s);
-    return step(s, { send: { c: 'fire', x, y } });
+    return step(s, { send: s.firing === 'tube' ? { c: 'fire', x, y, type: 'tube' } : { c: 'fire', x, y } });
   },
 };
 

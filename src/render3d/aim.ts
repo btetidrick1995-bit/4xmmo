@@ -42,7 +42,7 @@ function slice(arc: number): { within: THREE.BufferGeometry; edge: THREE.BufferG
   return made;
 }
 
-/** Paint the water her guns can reach. Only the guns that face the cursor count, or those that come nearest to it where none does: guns that face the same way and throw as far are one area. */
+/** Paint the water that can be reached by the guns a click would fire. Only the guns that face the cursor count, or those that come nearest to it where none does: guns that face the same way and throw as far are one area. */
 export function paintRange(b: Brush, s: State): void {
   const ship = aiming(s);
   if (!ship) return;
@@ -50,7 +50,7 @@ export function paintRange(b: Brush, s: State): void {
   const areas = new Map<string, { x: number; y: number; n: number; face: number; arc: number; reach: number; faces: boolean; off: number }>();
   def(ship, 'guns').mounts.forEach((m, i) => {
     const g = ship.guns.mounts[i];
-    if (g.gun === null || g.wrecked || !firedWith(m.type, 'gun')) return;
+    if (g.gun === null || g.wrecked || !firedWith(m.type, s.firing)) return;
     const from = pivot(ship, m);
     const reach = GUNS[g.gun].range;
     const off = Math.abs(wrapAngle(Math.atan2(at.y - ship.pos.y, at.x - ship.pos.x) - ship.heading - m.face)) - m.arc;
@@ -82,7 +82,7 @@ const RADIUS = 20;
 const THICK = 4;
 const GAP = 4;
 
-/** Draw the ring round the cursor: a piece for each gun on that side of her, filling as it loads, and grey if it cannot reach the spot. */
+/** Draw the ring round the cursor: a piece for each gun on that side of her that a click would fire, filling as it loads, and grey if it cannot reach the spot. */
 export function drawReloadRing(ctx: CanvasRenderingContext2D, s: State): void {
   const ship = aiming(s);
   if (!ship) return;
@@ -96,7 +96,7 @@ export function drawReloadRing(ctx: CanvasRenderingContext2D, s: State): void {
     ctx.lineWidth = width;
     ctx.stroke();
   };
-  const guns = gunsToward(ship, spot.x, spot.y);
+  const guns = gunsToward(ship, spot.x, spot.y, s.firing);
   const each = (Math.PI * 2) / guns.length;
   const gap = guns.length > 1 ? GAP / RADIUS : 0;
   guns.forEach(({ reaches, loaded }, i) => {

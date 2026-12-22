@@ -9,6 +9,7 @@ import { drawHud } from './render/hud.ts';
 import { drawScene } from './render/scene.ts';
 import { createScenery, updateScenery } from './render/scenery.ts';
 import type { World3D } from './render3d/world.ts';
+import { showStrip } from './render/strip.ts';
 import { drawWaiting } from './render/waiting.ts';
 import { connect } from './session.ts';
 import type { GameEvent, Player } from './sim/game.ts';
@@ -27,6 +28,7 @@ import { isAboard } from './sim/components/place.ts';
 const params = new URLSearchParams(location.search);
 const canvas = document.getElementById('game') as HTMLCanvasElement;
 const ctx = canvas.getContext('2d')!;
+const strip = document.getElementById('strip')!;
 const connection = connect(params);
 const sound = new Sound();
 const scenery = createScenery();
@@ -86,5 +88,6 @@ function frame(now: number): void {
     drawScene(ctx, state, scenery);
   }
   buttons = drawHud(ctx, state);
+  showStrip(strip, state);
 }
 requestAnimationFrame(frame);

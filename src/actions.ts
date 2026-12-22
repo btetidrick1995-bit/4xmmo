@@ -9,10 +9,10 @@ import { clamp, wrapAngle } from './sim/math.ts';
 import { nearContainer } from './sim/components/storage.ts';
 import { def } from './sim/kinds.ts';
 import type { KindId } from './sim/kinds.ts';
-import type { Hand, HoldKey, State } from './state.ts';
+import type { Firing, Hand, HoldKey, State } from './state.ts';
 import { MAX_TOASTS, TOAST_MS, textToast, toastFor } from './toasts.ts';
 import type { Toast } from './toasts.ts';
-import { dueHolds, handsFree, hasGrenade, mode, refitting } from './view.ts';
+import { dueHolds, handsFree, hasGrenade, mode, refitting, tubeFitted } from './view.ts';
 import { isAboard, isAtHelm } from './sim/components/place.ts';
 
 // Every change to the client's state is one of these. Each takes a state and returns the
@@ -26,15 +26,18 @@ export function tick(s: State, now: number, viewport: Viewport): State {
   return { ...s, now, dt: Math.min(0.1, (now - s.now) / 1000), viewport };
 }
 
-/** Take the server's picture of the world for this moment, and find this client's player in it. */
+/** Take the server's picture of the world for this moment, and find this client's player in it. If their gold has changed, a message says so. */
 export function takeWorld(s: State, world: World, you: number): State {
-  return { ...s, world, me: playerById(world, you)! };
+  const me = playerById(world, you)!;
+  const more = me.gold - s.me.gold;
+  const next = { ...s, world, me };
+  return more ? say(next, `${more > 0 ? '+' : '−'}${Math.abs(more)} gold: you have ${me.gold}`) : next;
 }
 
 /**
  * What is open has to still be there: walk away from a container, or lose it, and it closes,
  * and something that no longer exists deselects itself. What is in hand is put
- * away when it can no longer be held. The refit screen shuts when the player leaves the helm
+ * away when it can no longer be held, and a ship with no torpedo tube goes back to firing her guns. The refit screen shuts when the player leaves the helm
  * or the ship begins to sink, and if she has been changed for a kind of ship that has no such
  * mount as the one chosen, it goes back to her first.
  */
@@ -50,6 +53,7 @@ export function closeStale(s: State): State {
     container: s.container && at?.id === s.container.id ? at : null,
     selected: s.selected && inspect(s.world, s.selected, s.me) ? s.selected : null,
     hand,
+    firing: tubeFitted(s) ? s.firing : 'gun',
     menu: s.menu && hand === 'hammer',
     refit,
   };
@@ -163,6 +167,11 @@ export function attack(s: State): State {
 /** Take something in hand. Whatever was being done with the last thing stops. */
 export function takeInHand(s: State, hand: Hand): State {
   return { ...s, hand, attacking: false, menu: false };
+}
+
+/** Choose which of her guns a click fires. */
+export function chooseFiring(s: State, firing: Firing): State {
+  return { ...s, firing };
 }
 
 /** Choose what the hammer builds, which puts its list away. */

@@ -16,6 +16,9 @@ import { mode } from './view.ts';
 /** What the player has in hand, which decides what a click on the world does: fight, build, or throw. */
 export type Hand = 'weapon' | 'hammer' | 'grenade';
 
+/** Which of a ship's guns a click at the helm fires: her guns, her turrets among them, or her torpedo tubes. */
+export type Firing = 'gun' | 'tube';
+
 /** The keys that do one thing on a tap and another when held. */
 export type HoldKey = 'KeyF';
 
@@ -55,6 +58,8 @@ export interface State {
   /** The refit screen is open, and `mount` is the mount whose guns it lists, counted as the ship's kind lists them. Null while it is shut. */
   readonly refit: Readonly<{ mount: number | null }> | null;
 
+  /** Which of her guns a click fires at the helm. */
+  readonly firing: Firing;
   /** What is in hand. */
   readonly hand: Hand;
   /** What the hammer builds: the piece last chosen for it. */
@@ -95,6 +100,7 @@ export function defaults(world: World, you: number, viewport: Viewport, now: num
     selected: null,
     refit: null,
     holds: new Map(),
+    firing: 'gun',
     hand: 'weapon',
     piece: 'chest',
     pieceRot: 0,

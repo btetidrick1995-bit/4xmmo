@@ -1,7 +1,7 @@
 // Checks what the keyboard and the mouse lead to, with no browser: each check hands
 // handle() or update() a state and what the player did, and looks at the state and
 // the outputs that come back. Run with `npm run test:input`.
-import { chooseMount, closeStale, pinPointer, showMarks } from '../src/actions.ts';
+import { chooseMount, closeStale, pinPointer, showMarks, takeWorld } from '../src/actions.ts';
 import type { Button } from '../src/buttons.ts';
 import { toScreen, toWorld } from '../src/camera.ts';
 import type { Press } from '../src/events.ts';
@@ -224,6 +224,7 @@ const frame = (s: State, now: number, keyPresses: Press[] = [], events: GameEven
   const mounts = KINDS.brig.guns.mounts as Mount[];
   // A brig as she is built, asked first: she has no mount for a tube.
   const none = play(s, [{ on: 'mouse', x: 300, y: 200 }, key('Space')]);
+  const refused = play(s, [key('Digit2')]);
   mounts[0].type = 'tube';
   try {
     const g = soloGame(1, SEA);
@@ -235,12 +236,25 @@ const frame = (s: State, now: number, keyPresses: Press[] = [], events: GameEven
     check('at the helm of a ship with a tube fitted, Space launches torpedoes at the point under the mouse', sent(launched).length === 1 && torpedo?.c === 'fire' && torpedo.type === 'tube' && Math.abs(torpedo.x - over.x) < 0.01 && Math.abs(torpedo.y - over.y) < 0.01 && played(launched).length === 0, `sent ${JSON.stringify(torpedo)}; the mouse is over ${over.x.toFixed(1)}, ${over.y.toFixed(1)}`);
     const gun = sent(play(tubed, [{ on: 'mouse', x: 300, y: 200 }, click()]))[0] as { c: string; type?: string } | undefined;
     check('and a left click still fires her guns, with no sort named', gun?.c === 'fire' && !('type' in gun), `sent ${JSON.stringify(gun)}`);
+    const chosen = play(tubed, [key('Digit2')]);
+    const fires = (st: State) => (sent(play(st, [{ on: 'mouse', x: 300, y: 200 }, click()]))[0] as { type?: string } | undefined)?.type ?? 'guns';
+    const back = play(chosen.state, [key('Digit1')]);
+    check('at the helm 2 has a click launch torpedoes and 1 has it fire the guns again, and 2 is refused with no tube', fires(chosen.state) === 'tube' && fires(back.state) === 'guns' && refused.state.firing === 'gun' && played(refused)[0] === 'error', `after 2 a click fires ${fires(chosen.state)}, after 1 ${fires(back.state)}; with no tube, ${refused.state.firing} and "${played(refused)[0]}"`);
     // The tube taken off again: the mount is there and nothing stands on it.
     restoreGuns(g.local.ship.guns, def(g.local.ship, 'guns'), [null]);
     const empty = play(client(g), [{ on: 'mouse', x: 300, y: 200 }, key('Space')]);
+    const lost = closeStale({ ...client(g), firing: 'tube' });
+    check('a ship that has lost her tubes goes back to firing her guns', lost.firing === 'gun', `firing ${lost.firing}`);
     check('Space does nothing at all at the helm of a ship with no tube fitted', empty.outputs.length === 0 && none.outputs.length === 0, `with an empty tube mount: ${JSON.stringify(empty.outputs)}; with no tube mount: ${JSON.stringify(none.outputs)}`);
   } finally {
     mounts[0].type = 'gun';
+  }
+
+  {
+    const paid = atHelm();
+    const now = takeWorld(paid, { ...paid.world, players: paid.world.players.map((p) => ({ ...p, gold: p.gold + 50 })) }, paid.me.id);
+    const same = takeWorld(now, now.world, now.me.id);
+    check('a change in gold is said once, with what there is now', now.toasts.length === 1 && now.toasts[0].text.startsWith('+50 gold') && same.toasts.length === 1, now.toasts.map((t) => t.text).join('; '));
   }
 
   check('the marks over each ship are off until asked for, and asking changes nothing else', !s.marks && showMarks(s).marks && showMarks(s).hand === s.hand && showMarks(s).selected === s.selected, `off: ${s.marks}; asked for: ${showMarks(s).marks}`);
