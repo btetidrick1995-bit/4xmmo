@@ -122,15 +122,16 @@ function gun(to: THREE.Object3D, m: Mount, y: number): void {
 export function buildGun(id: GunId): THREE.Group {
   const row: GunDef = GUNS[id];
   const g = new THREE.Group();
+  const metal = id.startsWith('bronze') ? '#c8873a' : '#24282c';
   const barrel = (r: number, high: number, z: number, length = row.length) => {
-    const b = add(g, new THREE.CylinderGeometry(r * 0.8, r, length, 7), paint('#24282c'), length / 2, high, z);
+    const b = add(g, new THREE.CylinderGeometry(r * 0.8, r, length, 7), paint(metal), length / 2, high, z);
     b.rotation.z = -Math.PI / 2;
   };
   if (row.type === 'turret') {
     post(g, '#6d767c', 1.5, 1.4, 0.5, 0, 0, 0, 10);
     const house = post(g, '#a4adb1', 1.75, 1.25, 1.5, -0.1, 0.5, 0, 6);
     house.rotation.y = Math.PI / 6;
-    barrel(0.2, 1.3, 0, row.length + 1.4);
+    for (const z of row.barrels === 2 ? [-0.42, 0.42] : [0]) barrel(0.2, 1.3, z, row.length + 1.4);
     return g;
   }
   if (row.type === 'tube') {

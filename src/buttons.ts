@@ -1,38 +1,21 @@
 import type { KindId } from './sim/kinds.ts';
-import type { GunId } from './sim/kinds/guns.ts';
-import type { PartSlot } from './sim/kinds/parts.ts';
+import type { TopicKey } from './upgrades.ts';
 
-// Buttons: the parts of the HUD that take a click. The HUD says where each one is and
-// what pressing it means as it draws them; main.ts keeps them from one frame to the next, and
-// handle.ts decides what a press does.
-
-export interface Button {
-  /** Where it is on screen, in CSS pixels. */
-  x: number;
-  y: number;
-  w: number;
-  h: number;
-  press: Press;
-}
+// Buttons: the parts of the refit screen that take a click. render/refit.ts writes what pressing
+// each one means on the button itself, events.ts reads it when it is clicked, and handle.ts
+// decides what it does.
 
 /** What pressing a button means. */
-export type Press =
-  /** A panel's backing: takes the click so it does not reach the world behind. */
-  | { do: 'nothing' }
-  /** A mount's row on the refit screen: the screen lists the guns that could go on that mount. */
-  | { do: 'choose-mount'; mount: number }
-  /** A gun on the refit screen: has that gun stood on that mount of that ship, for its price in gold. */
-  | { do: 'fit'; ship: number; mount: number; gun: GunId }
-  /** A kind of ship on the refit screen: has that ship changed for one of that kind, for its price in gold. */
-  | { do: 'upgrade-ship'; ship: number; to: KindId }
-  /** A sailcloth or a rudder on the refit screen: has that part fitted to that ship, for its price in gold. */
-  | { do: 'fit-part'; ship: number; slot: PartSlot; part: string };
-
-/** The button at a point on screen, if there is one. Later ones are drawn on top, so they come first. */
-export function buttonAt(buttons: readonly Button[], x: number, y: number): Button | null {
-  for (let i = buttons.length - 1; i >= 0; i--) {
-    const b = buttons[i];
-    if (x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h) return b;
-  }
-  return null;
-}
+export type ButtonPress =
+  /** A tab: look at a kind of ship she can be changed for, or at the player's own if it is null. */
+  | { do: 'look'; kind: KindId | null }
+  /** A label on the ship: open it. */
+  | { do: 'open'; topic: TopicKey }
+  /** A gun's dot: choose that gun by itself, or no longer. */
+  | { do: 'gun'; mount: number }
+  /** Buy what is offered. */
+  | { do: 'buy' }
+  /** Shut the label that is open. */
+  | { do: 'back' }
+  /** Put the refit screen away. */
+  | { do: 'shut' };

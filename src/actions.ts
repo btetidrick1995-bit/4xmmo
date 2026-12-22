@@ -5,9 +5,12 @@ import { playerById } from './sim/game.ts';
 import type { GameEvent, World } from './sim/game.ts';
 import { clamp, wrapAngle } from './sim/math.ts';
 import { def } from './sim/kinds.ts';
-import type { Firing, State } from './state.ts';
+import type { KindId } from './sim/kinds.ts';
+import type { Firing, Refit, State } from './state.ts';
 import { MAX_TOASTS, TOAST_MS, textToast, toastFor } from './toasts.ts';
 import type { Toast } from './toasts.ts';
+import { shipShown, topicOpen } from './upgrades.ts';
+import type { Card, TopicKey } from './upgrades.ts';
 import { refitting, tubeFitted } from './view.ts';
 
 // Every change to the client's state is one of these. Each takes a state and returns the
@@ -21,24 +24,36 @@ export function tick(s: State, now: number, viewport: Viewport): State {
   return { ...s, now, dt: Math.min(0.1, (now - s.now) / 1000), viewport };
 }
 
-/** Take the server's picture of the world for this moment, and find this client's player in it. If their gold has changed, a message says so. */
+/**
+ * Take the server's picture of the world for this moment, and find this client's player in it. If
+ * their gold has changed, a message says so, unless the refit screen is up, which shows it.
+ * Gold gone while something is being bought means it is theirs: what was bought is shown.
+ */
 export function takeWorld(s: State, world: World, you: number): State {
   const me = playerById(world, you)!;
   const more = me.gold - s.me.gold;
   const next = { ...s, world, me };
+  if (s.refit) {
+    const { buying, looking } = s.refit;
+    if (more >= 0 || !buying) return next;
+    return refit(looking ? lookAt(next, null) : next, { buying: null, prize: { card: buying, at: s.now } });
+  }
   return more ? say(next, `${more > 0 ? '+' : '−'}${Math.abs(more)} gold: you have ${me.gold}`) : next;
 }
 
 /**
  * What is open has to still make sense: a ship with no torpedo tube goes back to firing her guns.
- * The refit screen shuts when the ship begins to sink, and if she has been changed for a kind of
- * ship that has no such mount as the one chosen, it goes back to her first.
+ * The refit screen shuts when the ship begins to sink. When she has been changed for another kind,
+ * it stops looking at one she can no longer be changed for, and at a label or a gun she has not got.
  */
 export function closeStale(s: State): State {
-  const ship = refitting(s);
-  const mounts = ship ? def(ship, 'guns').mounts : [];
-  const refit = !s.refit || !ship ? null : s.refit.mount !== null && mounts[s.refit.mount] ? s.refit : { mount: mounts.length ? 0 : null };
-  return { ...s, firing: tubeFitted(s) ? s.firing : 'gun', refit };
+  const next: State = { ...s, firing: tubeFitted(s) ? s.firing : 'gun' };
+  if (!s.refit || !refitting(s)) return { ...next, refit: null };
+  const { looking, topic, gun } = s.refit;
+  if (looking && !def(s.me.ship, 'hull').upgradeTo?.includes(looking)) return lookAt(next, null);
+  const open = topicOpen(s);
+  if (topic && !open) return shutTopic(next);
+  return gun !== null && !open?.dots.some((d) => d.mount === gun) ? refit(next, { gun: null }) : next;
 }
 
 /** Put up a message for each thing that has just happened and is worth one, and take down those that have had their time. */
@@ -71,21 +86,54 @@ export function setMuted(s: State, muted: boolean): State {
 
 // --- What is open ---------------------------------------------------------------
 
-/**
- * Open the refit screen, or put it away. It only opens for a ship that is not
- * sinking, and it opens on her first mount, so that there is always a list of guns to look at.
- */
+/** Open the refit screen on the player's own ship, or put it away. It does not open for a ship that is sinking. */
 export function showRefit(s: State, open: boolean): State {
-  const ship = open ? refitting(s) : null;
-  if (!ship) return { ...s, refit: null };
-  return { ...s, refit: { mount: def(ship, 'guns').mounts.length ? 0 : null } };
+  return { ...s, refit: open && refitting(s) ? { looking: null, topic: null, gun: null, turn: 0.55, buying: null, prize: null } : null };
 }
 
-/** Choose the mount whose guns the refit screen lists. Nothing happens if the screen is shut or she has no such mount. */
-export function chooseMount(s: State, i: number): State {
-  const ship = refitting(s);
-  if (!s.refit || !ship || !def(ship, 'guns').mounts[i]) return s;
-  return { ...s, refit: { mount: i } };
+/** Change what is open on the refit screen, if it is up. */
+function refit(s: State, change: Partial<Refit>): State {
+  return s.refit ? { ...s, refit: { ...s.refit, ...change } } : s;
+}
+
+/** Look at a kind of ship she can be changed for, or at the player's own. */
+export function lookAt(s: State, looking: KindId | null): State {
+  return refit(s, { looking, topic: null, gun: null });
+}
+
+/** Open a label on the ship that is shown, and turn her so that it can be seen. */
+export function openTopic(s: State, topic: TopicKey): State {
+  const next = refit(s, { topic, gun: null });
+  const open = topicOpen(next);
+  return open ? refit(next, { turn: facing(next, open.at[0], 0) }) : s;
+}
+
+/** Choose one gun of the open label by itself and turn her to show it, or no longer if it was chosen. */
+export function chooseGun(s: State, mount: number): State {
+  const dot = topicOpen(s)?.dots.find((d) => d.mount === mount);
+  if (!dot || s.refit!.gun === mount) return refit(s, { gun: null });
+  return refit(s, { gun: mount, turn: facing(s, dot.at[0], dot.at[1]) });
+}
+
+/** Shut the label that is open. */
+export function shutTopic(s: State): State {
+  return refit(s, { topic: null, gun: null });
+}
+
+/** Note what has been asked for, so that it can be shown when the server says it is hers. */
+export function awaitPrize(s: State, card: Card): State {
+  return refit(s, { buying: card });
+}
+
+/** Turn the ship on the refit screen, by how far the mouse was dragged. */
+export function turnShip(s: State, dx: number): State {
+  return s.refit ? refit(s, { turn: s.refit.turn - dx * 0.008 }) : s;
+}
+
+/** The way she must be seen from to show a place on her. What is on her middle line can be seen from either side, so she is not turned about for it. */
+function facing(s: State, x: number, y: number): number {
+  const from = x < -def(shipShown(s), 'hull').length * 0.4 ? -0.7 : 0.45;
+  return y < 0 || (y === 0 && Math.cos(s.refit!.turn) < 0) ? Math.PI - from : from;
 }
 
 // --- Keys and buttons -----------------------------------------------------------

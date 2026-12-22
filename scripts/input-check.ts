@@ -1,8 +1,8 @@
 // Checks what the keyboard and the mouse lead to, with no browser: each check hands
 // handle() or update() a state and what the player did, and looks at the state and
 // the outputs that come back. Run with `npm run test:input`.
-import { chooseMount, closeStale, takeWorld } from '../src/actions.ts';
-import type { Button } from '../src/buttons.ts';
+import { closeStale, takeWorld } from '../src/actions.ts';
+import type { ButtonPress } from '../src/buttons.ts';
 import { toScreen, toWorld } from '../src/camera.ts';
 import type { Press } from '../src/events.ts';
 import { handle } from '../src/handle.ts';
@@ -12,6 +12,7 @@ import { rebuild } from '../src/sim/components/hull.ts';
 import { restoreGuns } from '../src/sim/components/guns.ts';
 import type { Mount } from '../src/sim/components/guns.ts';
 import { def, KINDS } from '../src/sim/kinds.ts';
+import type { KindId } from '../src/sim/kinds.ts';
 import type { GameEvent, World } from '../src/sim/game.ts';
 import { distanceToNearestShoreline, HOME } from '../src/sim/islands.ts';
 import { groundHeight } from '../src/ground.ts';
@@ -54,10 +55,10 @@ search: for (let r = 1; r < 8; r++)
 const atSea = (): State => client(soloGame(1, SEA));
 
 /** Do several things one after another, freezing the state between them, and gather the outputs. */
-function play(s: State, presses: Press[], buttons: Button[] = []): Step {
+function play(s: State, presses: Press[]): Step {
   const outputs: Output[] = [];
   for (const p of presses) {
-    const st = handle(frozen(s), p, buttons);
+    const st = handle(frozen(s), p);
     s = st.state;
     outputs.push(...st.outputs);
   }
@@ -71,7 +72,7 @@ const played = (st: Step): string[] => st.outputs.flatMap((o) => ('play' in o ? 
 const at = (s: State, x: number, y: number): State => frozen({ ...s, mouse: toScreen(s.cam, VIEW, x, y) });
 /** One whole frame with nothing happening in the world. */
 const frame = (s: State, now: number, keyPresses: Press[] = [], events: GameEvent[] = [], world: World = s.world): Step =>
-  update(frozen(s), { now, world, you: s.me.id, events, keyPresses, viewport: VIEW, buttons: [] });
+  update(frozen(s), { now, world, you: s.me.id, events, keyPresses, viewport: VIEW });
 
 // --- Keys and sound ---------------------------------------------------------------------
 {
@@ -207,61 +208,74 @@ const frame = (s: State, now: number, keyPresses: Press[] = [], events: GameEven
 
 // --- The refit screen ----------------------------------------------------------------------
 {
-  const cutter = (): State => client(soloGame(1, SEA, 'cutter'));
-  const s = cutter();
+  const opened = (kind: KindId, gold = 0): State => {
+    const s = client(soloGame(1, SEA, kind));
+    s.me.gold = gold;
+    return play(s, [key('KeyR')]).state;
+  };
+  const press = (button: ButtonPress): Press => ({ on: 'button', press: button });
   const up: Press = { on: 'keyup', code: 'KeyR' };
-  const opened = play(s, [key('KeyR')]);
-  const again = play(opened.state, [up, key('KeyR')]);
-  const escaped = play(opened.state, [key('Escape')]);
-  check('R opens the refit screen on her first mount, and R or Escape shuts it', opened.state.refit?.mount === 0 && played(opened)[0] === 'open' && again.state.refit === null && escaped.state.refit === null, `R: ${JSON.stringify(opened.state.refit)}; R again: ${JSON.stringify(again.state.refit)}; Escape: ${JSON.stringify(escaped.state.refit)}`);
+  /** What is open, in short. */
+  const open = (s: State): string => (s.refit ? `${s.refit.looking ?? 'own'}/${s.refit.topic}/${s.refit.gun}` : 'shut');
 
-  // The buttons as the screen lays them out: its backing over the whole view, a row for a mount, and a gun.
-  const ship = s.me.ship;
-  const screen: Button[] = [
-    { x: 0, y: 0, w: VIEW.width, h: VIEW.height, press: { do: 'nothing' } },
-    { x: 30, y: 100, w: 200, h: 20, press: { do: 'choose-mount', mount: 3 } },
-    { x: 300, y: 100, w: 200, h: 40, press: { do: 'fit', ship: ship.id, mount: 3, gun: 'bronze-light-cannon' } },
-  ];
-  const chose = play(opened.state, [{ on: 'mouse', x: 40, y: 110 }, click()], screen);
-  const none = play(opened.state, [{ on: 'mouse', x: 40, y: 110 }, click()], [{ ...screen[1], press: { do: 'choose-mount', mount: 99 } }]);
-  const bought = play(chose.state, [{ on: 'mouse', x: 310, y: 110 }, click()], screen);
-  const fitted = sent(bought)[0] as Extract<Command, { c: 'fit' }> | undefined;
-  check('a click on a mount chooses it, and a click on a gun asks for it to be fitted there', chose.state.refit?.mount === 3 && sent(chose).length === 0 && none.state.refit?.mount === 0 && sent(bought).length === 1 && fitted?.c === 'fit' && fitted.ship === ship.id && fitted.mount === 3 && fitted.gun === 'bronze-light-cannon' && bought.state.refit?.mount === 3, `mount row: ${JSON.stringify(chose.state.refit)}; a mount she has not: ${JSON.stringify(none.state.refit)}; gun: sent ${JSON.stringify(fitted)}, still open on ${bought.state.refit?.mount}`);
+  const shut = client(soloGame(1, SEA, 'brig'));
+  const first = play(shut, [key('KeyR')]);
+  const again = play(first.state, [up, key('KeyR')]);
+  const sailed = play(first.state, [press({ do: 'shut' })]);
+  check('R opens the refit screen on the ship herself, and R or its button shuts it', open(first.state) === 'own/null/null' && played(first)[0] === 'open' && open(again.state) === 'shut' && open(sailed.state) === 'shut', `R: ${open(first.state)}; R again: ${open(again.state)}; the button: ${open(sailed.state)}`);
 
-  // A kind of ship she can be changed for, as the screen lays it out at its foot. A click asks for her to be changed, and the screen stays open.
-  const kinds: Button[] = [...screen, { x: 30, y: 300, w: 560, h: 40, press: { do: 'upgrade-ship', ship: ship.id, to: 'sloop' } }];
-  const changed = play(chose.state, [{ on: 'mouse', x: 40, y: 310 }, click()], kinds);
-  const asked = sent(changed)[0] as Extract<Command, { c: 'upgrade-ship' }> | undefined;
-  // The server then changes her: a cutter with her sixth mount chosen becomes a sloop, which has four, and the screen goes back to her first.
-  const five = chooseMount(play(cutter(), [key('KeyR')]).state, 5);
-  const kept = closeStale(five).refit;
-  rebuild(five.me.ship, 'sloop');
-  const after = closeStale(five);
-  check('a click on a kind of ship asks for her to be changed for it, and a mount she no longer has is not left chosen', sent(changed).length === 1 && asked?.c === 'upgrade-ship' && asked.ship === ship.id && asked.to === 'sloop' && played(changed).includes('click') && changed.state.refit?.mount === 3 && five.refit?.mount === 5 && kept?.mount === 5 && after.refit?.mount === 0, `sent ${JSON.stringify(asked)}, still open on ${changed.state.refit?.mount}; mount 5 of a cutter chosen: ${JSON.stringify(kept)}, and once she is a sloop: ${JSON.stringify(after.refit)}`);
+  // Escape goes back one thing at a time.
+  const deep = play(first.state, [press({ do: 'look', kind: 'galleon' }), press({ do: 'open', topic: 'gun' })]).state;
+  const back = play(deep, [key('Escape')]).state;
+  const own = play(back, [{ on: 'keyup', code: 'Escape' }, key('Escape')]).state;
+  const gone = play(own, [{ on: 'keyup', code: 'Escape' }, key('Escape')]).state;
+  check('Escape shuts the label, then goes back to her own ship, then shuts the screen', [deep, back, own, gone].map(open).join(' ') === 'galleon/gun/null galleon/null/null own/null/null shut', [deep, back, own, gone].map(open).join(', '));
 
-  // A sailcloth and a rudder, as the screen lays them out side by side under the guns. A click on one asks for it to be fitted, and the screen stays open on the mount it was on.
-  const parts: Button[] = [
-    ...screen,
-    { x: 30, y: 240, w: 270, h: 40, press: { do: 'fit-part', ship: ship.id, slot: 'cloth', part: 'fine' } },
-    { x: 310, y: 240, w: 270, h: 40, press: { do: 'fit-part', ship: ship.id, slot: 'rudder', part: 'balanced' } },
-  ];
-  const cloth = play(chose.state, [{ on: 'mouse', x: 40, y: 250 }, click()], parts);
-  const rudder = play(chose.state, [{ on: 'mouse', x: 320, y: 250 }, click()], parts);
-  const part = (st: Step) => sent(st)[0] as Extract<Command, { c: 'fit-part' }> | undefined;
-  check('a click on a sailcloth or a rudder asks for it to be fitted, and the screen stays open', sent(cloth).length === 1 && part(cloth)?.c === 'fit-part' && part(cloth)?.ship === ship.id && part(cloth)?.slot === 'cloth' && part(cloth)?.part === 'fine' && sent(rudder).length === 1 && part(rudder)?.slot === 'rudder' && part(rudder)?.part === 'balanced' && played(cloth).includes('click') && cloth.state.refit?.mount === 3 && rudder.state.refit?.mount === 3, `sent ${JSON.stringify(part(cloth))} and ${JSON.stringify(part(rudder))}, still open on ${cloth.state.refit?.mount}`);
+  // Buying: every gun of a sort, one gun by itself, a part, and a ship.
+  const rich = opened('brig', 9000);
+  const guns = play(rich, [press({ do: 'open', topic: 'gun' })]).state;
+  const all = play(guns, [press({ do: 'buy' })]);
+  const one = play(guns, [press({ do: 'gun', mount: 3 }), press({ do: 'buy' })]);
+  const cloth = play(rich, [press({ do: 'open', topic: 'cloth' }), press({ do: 'buy' })]);
+  const ship = play(rich, [press({ do: 'look', kind: 'galleon' }), press({ do: 'buy' })]);
+  const [fit, part, change] = [sent(one)[0], sent(cloth)[0], sent(ship)[0]];
+  const mounts = def(rich.me.ship, 'guns').mounts.length;
+  check('the button buys what is offered: all her guns, one gun, a part or a ship',
+    sent(all).length === mounts && sent(all).every((c) => c.c === 'fit') && sent(one).length === 1 && fit.c === 'fit' && fit.mount === 3 && fit.ship === rich.me.ship.id && sent(cloth).length === 1 && part.c === 'fit-part' && part.slot === 'cloth' && sent(ship).length === 1 && change.c === 'upgrade-ship' && change.to === 'galleon' && [all, one, cloth, ship].every((st) => st.state.refit !== null),
+    `all: ${sent(all).length} of ${mounts} guns; one: ${JSON.stringify(fit)}; sails: ${JSON.stringify(part)}; ship: ${JSON.stringify(change)}`);
 
-  // A click beside the panel would fire her guns if the screen were shut.
-  const stray = play(opened.state, [{ on: 'mouse', x: 900, y: 600 }, click()], screen);
-  const bare = play(opened.state, [{ on: 'mouse', x: 900, y: 600 }, click()]);
-  const sailed = play(opened.state, [key('KeyW')]);
-  check('with the screen open a click elsewhere does not fire, and she can still be sailed', sent(stray).length === 0 && sent(bare).length === 0 && stray.state.refit !== null && bare.state.refit !== null && sent(sailed)[0]?.c === 'sail' && sailed.state.refit !== null, `a click beside the panel: ${sent(stray).length} sent; with no buttons drawn: ${sent(bare).length} sent; W: sent ${sent(sailed)[0]?.c}`);
+  const poor = play(opened('brig', 10), [press({ do: 'open', topic: 'gun' }), press({ do: 'buy' })]);
+  const nothing = play(rich, [press({ do: 'buy' })]);
+  check('nothing is sent for what cannot be paid for, or with nothing offered', sent(poor).length === 0 && played(poor).includes('error') && sent(nothing).length === 0, `10 gold: ${sent(poor).length} sent, heard ${played(poor).join(', ')}; nothing offered: ${sent(nothing).length} sent`);
 
-  const sinking = cutter();
-  const open = play(sinking, [key('KeyR')]).state;
-  const kept2 = closeStale(open).refit;
+  // The server takes the gold and changes her. What was bought is then shown, and she is looked at as the player's own.
+  const paid = (s: State, gold: number): World => ({ ...s.world, players: s.world.players.map((p) => ({ ...p, gold })) });
+  const waiting = takeWorld(ship.state, paid(ship.state, 9000), ship.state.me.id);
+  rebuild(rich.me.ship, 'galleon');
+  const bought = closeStale(takeWorld(waiting, paid(waiting, 7500), waiting.me.id));
+  check('what was bought is shown once the gold for it has gone, and not before', waiting.refit?.prize === null && bought.refit?.prize?.card.name === 'Galleon' && bought.refit.buying === null && open(bought) === 'own/null/null' && bought.toasts.length === 0, `before: ${JSON.stringify(waiting.refit?.prize)}; after: ${bought.refit?.prize?.card.name}, on ${open(bought)}, ${bought.toasts.length} messages`);
+
+  // A cutter's sixth gun is chosen and she becomes a sloop, which has four. A galleon's guns are open and she becomes a destroyer, which has turrets.
+  const sixth = play(opened('cutter'), [press({ do: 'open', topic: 'gun' }), press({ do: 'gun', mount: 5 })]).state;
+  const kept = open(closeStale(sixth));
+  rebuild(sixth.me.ship, 'sloop');
+  const fewer = open(closeStale(sixth));
+  const old = play(opened('galleon'), [press({ do: 'open', topic: 'gun' })]).state;
+  rebuild(old.me.ship, 'destroyer');
+  check('a gun or a label she no longer has is not left open', kept === 'own/gun/5' && fewer === 'own/gun/null' && open(closeStale(old)) === 'own/null/null', `cutter: ${kept}, as a sloop: ${fewer}; galleon's guns, as a destroyer: ${open(closeStale(old))}`);
+
+  // Nothing is fired from behind the screen, but she can still be sailed. Dragging turns the ship there and not the camera.
+  const quiet = play(rich, [click(), key('Space'), key('Digit2')]);
+  const sail = play(rich, [key('KeyW')]);
+  const turned = play(rich, [{ on: 'turn', dx: 50, dy: 20 }, { on: 'wheel', deltaY: 300 }]).state;
+  check('with the screen open nothing is fired, she can still be sailed, and a drag turns the ship on it', sent(quiet).length === 0 && quiet.state.firing === 'gun' && sent(sail)[0]?.c === 'sail' && turned.refit!.turn !== rich.refit!.turn && turned.cam.turn === rich.cam.turn && turned.zoom === rich.zoom, `a click, Space and 2: ${sent(quiet).length} sent; W: sent ${sent(sail)[0]?.c}; turned from ${rich.refit!.turn} to ${turned.refit!.turn.toFixed(2)}`);
+
+  const sinking = client(soloGame(1, SEA, 'cutter'));
+  const before = play(sinking, [key('KeyR')]).state;
+  const afloat = open(closeStale(before));
   sinking.me.ship.hull.sinking = 1;
   const refused = play(sinking, [key('KeyR')]);
-  check('the refit screen shuts itself on a sinking ship, and will not open on one', kept2?.mount === 0 && closeStale(open).refit === null && refused.state.refit === null && played(refused)[0] === 'error', `afloat: ${JSON.stringify(kept2)}; sinking: ${JSON.stringify(closeStale(open).refit)}, R heard "${played(refused)[0]}"`);
+  check('the refit screen shuts itself on a sinking ship, and will not open on one', afloat === 'own/null/null' && open(closeStale(before)) === 'shut' && open(refused.state) === 'shut' && played(refused)[0] === 'error', `afloat: ${afloat}; sinking: ${open(closeStale(before))}, R heard "${played(refused)[0]}"`);
 }
 
 // --- An admin puts their ship somewhere ---------------------------------------------------

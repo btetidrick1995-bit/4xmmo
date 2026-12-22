@@ -23,7 +23,7 @@ export function debugStart(params: URLSearchParams): void {
 export function debugJoin(s: State, params: URLSearchParams): State {
   // &zoom=1 sets the starting zoom.
   if (params.has('zoom')) s = fixZoom(s, Number(params.get('zoom')));
-  // &refit=1 opens the refit screen, as R does, on her first mount.
+  // &refit=1 opens the refit screen, as R does.
   if (params.has('refit')) s = showRefit(s, true);
   return s;
 }

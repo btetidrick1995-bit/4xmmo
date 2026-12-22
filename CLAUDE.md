@@ -48,7 +48,8 @@ server/         the game server and its store
 src/render/     what is on the screen over the world
   frame.ts      Viewport, fitCanvas()
   strip.ts      the strip along the bottom: guns, hull and sails, as HTML; how it looks is in src/hud.css
-  hud.ts        the rest of the HUD; refit.ts is the refit screen
+  messages.ts   the messages, as HTML
+  refit.ts      the refit screen, as HTML, all but the ship on it; how it looks is in src/refit.css
 src/render3d/   the world, drawn in 3D with three.js
   world.ts      the view of the world and the list of what is painted, nothing else
   batches.ts    everything of one shape is drawn in one go, however many there are
@@ -56,9 +57,13 @@ src/render3d/   the world, drawn in 3D with three.js
   effects.ts    smoke, splashes and flashes; sea.ts has the wakes
   things.ts     painters of trees, rocks and shot
   aim.ts        the water her guns reach, and the ring at the cursor that shows them loading
+  yard.ts       the ship on the refit screen, and where the labels lie on her
+  portraits.ts  pictures of ships, guns and parts, for the refit screen
+src/upgrades.ts what there is to buy for a ship: the labels on the refit screen and what each offers
 src/camera.ts   where a place is on the screen and back
 src/ground.ts   how high the ground is, for the eye alone
 src/            the client
+demo/           under `npm run dev`, for working on how things look: /demo/ is the strip and the messages, /demo/ship.html the refit screen
 scripts/        sim-check.ts, server-check.ts and input-check.ts
 ```
 
@@ -76,8 +81,8 @@ Supporting conventions:
 - `State` (`state.ts`) is plain data with every field `readonly`. It is made when the first snapshot arrives, so `s.world` is always a world; the client only reads it.
 - `view.ts` holds reads of the state.
 - `events.ts` only turns what the keyboard and mouse did into `Press` values on a queue. It decides nothing.
-- The view of the world (`World3D`) is the one thing that changes itself between frames: it keeps the smoke, the wakes and the shapes it has made. It belongs to the shell and nothing else reads it.
-- `World3D.draw(ctx, s, events)`, `drawHud(ctx, s)` and `showStrip(strip, s)` read the state. The HUD returns where its buttons are, which `main.ts` hands back as input to the next frame.
+- The view of the world (`World3D`) and of the ship on the refit screen (`Yard`) are the two things that change themselves between frames: they keep the smoke, the wakes, the shapes they have made and where the refit screen's camera is. They belong to the shell and nothing else reads them.
+- `World3D.draw(ctx, s, events)`, `Yard.show(s)`, `showStrip(strip, s)` and `showMessages(el, s)` read the state. The HUD is HTML. A button on it carries what pressing it means (`ButtonPress` in `buttons.ts`) in `data-press`, which `events.ts` puts on the queue.
 - Three things are written as one ordered list each, in one place: what is painted (`render3d/world.ts`), the input layers (`layers.ts`), and the frame order (`update.ts`). Keep them as literal lists.
 - A painter called by the view takes `(b: Brush, thing)`, puts shapes down with `b.batches.put()`, and leaves out what is far off with `near()`.
 - Nothing enforces purity beyond `readonly`. Do not call `Math.random()`, `performance.now()` or anything on `window` from the core.

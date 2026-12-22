@@ -3,7 +3,9 @@ import type { Camera } from './camera.ts';
 import type { Viewport } from './render/frame.ts';
 import { playerById } from './sim/game.ts';
 import type { Player, World } from './sim/game.ts';
+import type { KindId } from './sim/kinds.ts';
 import type { Toast } from './toasts.ts';
+import type { Card, TopicKey } from './upgrades.ts';
 
 // Everything the client holds, as one plain value. It is made when the world first arrives (see main.ts).
 // It is never changed: each step of a frame returns a new one (see update.ts), built by actions.ts.
@@ -11,6 +13,22 @@ import type { Toast } from './toasts.ts';
 
 /** Which of a ship's guns a click fires: her guns, her turrets among them, or her torpedo tubes. */
 export type Firing = 'gun' | 'tube';
+
+/** What is open on the refit screen. */
+export interface Refit {
+  /** The kind of ship that is looked at, or null for the player's own. */
+  looking: KindId | null;
+  /** The label on her that is open. */
+  topic: TopicKey | null;
+  /** The mount of the gun that is chosen by itself, counted as her kind lists them. */
+  gun: number | null;
+  /** Which way she is seen from: 0 is straight out to starboard, and more is toward her bow. */
+  turn: number;
+  /** What has been asked for and not yet heard of from the server. */
+  buying: Card | null;
+  /** What was last bought, and when. */
+  prize: { card: Card; at: number } | null;
+}
 
 export interface State {
   /** The size of the view in CSS pixels, and how many device pixels each of them is. */
@@ -37,8 +55,8 @@ export interface State {
   readonly mouse: Readonly<{ x: number; y: number }>;
 
   // None of the rest is in the world: the server never hears of it except through the commands it leads to.
-  /** The refit screen is open, and `mount` is the mount whose guns it lists, counted as the ship's kind lists them. Null while it is shut. */
-  readonly refit: Readonly<{ mount: number | null }> | null;
+  /** What the refit screen has open. Null while it is shut. */
+  readonly refit: Readonly<Refit> | null;
 
   /** Which of her guns a click fires. */
   readonly firing: Firing;

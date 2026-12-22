@@ -9,10 +9,13 @@
       canvas { display: block; width: 100vw; height: 100vh; }
     </style>
     <link rel="stylesheet" href="/src/hud.css" />
+    <link rel="stylesheet" href="/src/refit.css" />
   </head>
   <body>
     <canvas id="game"></canvas>
     <div id="strip" class="strip" hidden></div>
+    <div id="refit" class="refit" hidden><canvas></canvas><div class="marks"></div><div class="labels"></div><div class="tabs"></div><div class="purse"></div><div class="foot"></div><div class="won"></div></div>
+    <div id="messages" class="messages"></div>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

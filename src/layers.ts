@@ -1,4 +1,4 @@
-import { chooseFiring, showRefit } from './actions.ts';
+import { chooseFiring, lookAt, showRefit, shutTopic } from './actions.ts';
 import { step } from './outputs.ts';
 import type { Output, Step } from './outputs.ts';
 import type { Firing, State } from './state.ts';
@@ -24,17 +24,23 @@ export function offer(s: State, take: (layer: Layer) => Step | null | undefined)
   return step(s);
 }
 
-// With the refit screen open, R or Escape puts it away, and the mouse works the screen: a click
-// that lands on none of its buttons (see handle.ts) does nothing. Every other key goes on to the
-// layer beneath, so she can still be steered and her sails set while it is open.
-const refitLayer: Layer = {
-  active: (s) => s.refit !== null,
-  key: (s, code) => (code === 'Escape' || code === 'KeyR' ? step(showRefit(s, false), { play: 'click' }) : null),
-  click: (s) => step(s),
-};
-
 /** The number keys choose which of her guns a click fires. */
 const FIRING_KEYS: Record<string, Firing> = { Digit1: 'gun', Digit2: 'tube' };
+
+// With the refit screen up, Escape shuts the label that is open, then goes back to the player's own
+// ship, and then puts the screen away, which R does at once. She can still be steered and her sails
+// set behind it, but nothing is fired, since where it would go cannot be seen.
+const refitLayer: Layer = {
+  active: (s) => s.refit !== null,
+  key(s, code) {
+    if (code === 'Space' || FIRING_KEYS[code]) return step(s);
+    if (code !== 'KeyR' && code !== 'Escape') return null;
+    const { topic, looking } = s.refit!;
+    const next = code === 'KeyR' || (!topic && !looking) ? showRefit(s, false) : topic ? shutTopic(s) : lookAt(s, null);
+    return step(next, { play: 'click' });
+  },
+  click: (s) => step(s),
+};
 
 /** Order one notch more sail, or one less. The sails are heard only if there is a notch to go. */
 function sail(s: State, d: 1 | -1): Step {
@@ -45,7 +51,7 @@ function sail(s: State, d: 1 | -1): Step {
 
 // A click fires at the point under the mouse, from every gun of the sort chosen
 // that is loaded and can bear on it: 1 is her guns and 2 her torpedo tubes.
-// R opens the refit screen, where her guns are changed. Space launches her torpedoes at the same
+// R opens the refit screen, where her guns and the ship herself are changed. Space launches her torpedoes at the same
 // point whichever is chosen, and does nothing on a ship with no tube fitted.
 const sailingLayer: Layer = {
   active: () => true,

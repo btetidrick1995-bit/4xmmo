@@ -158,7 +158,7 @@ function gunShape(id: GunId): THREE.BufferGeometry {
 }
 
 /** A sail one metre wide and one deep, hanging down from its yard and bellying forward: sewn from pieces in two shades. */
-const CLOTH = (() => {
+export const CLOTH = (() => {
   const f = new Faces();
   const at = (u: number, v: number): [number, number, number] => [Math.sin(Math.PI * Math.min(1, 0.12 + v * 0.88)) * 0.2 * (1 - (2 * u - 1) ** 2 * 0.6), v - 1, (u - 0.5) * (1 - v * 0.14)];
   const [light, dim] = [new THREE.Color('#ffffff'), new THREE.Color('#dedede')];
