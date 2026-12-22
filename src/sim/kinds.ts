@@ -12,7 +12,6 @@ import type { HealthDef } from './components/health.ts';
 import type { LootDef } from './components/loot.ts';
 import type { PatrolDef } from './components/patrol.ts';
 import type { PierDef } from './components/pier.ts';
-import type { ResourceDef } from './components/resource.ts';
 import type { SailsDef } from './components/sails.ts';
 import type { StorageDef } from './components/storage.ts';
 import type { SupplyDef } from './components/supply.ts';
@@ -62,7 +61,6 @@ export interface KindDef {
   loot?: LootDef;
   patrol?: PatrolDef;
   pier?: PierDef;
-  resource?: ResourceDef;
   sails?: SailsDef;
   storage?: StorageDef;
   supply?: SupplyDef;
@@ -186,12 +184,6 @@ export function checkKinds(): string[] {
     if (kind.storage && !(kind.storage.capacity > 0)) say('storage.capacity must be more than 0');
     if (kind.supply && !(kind.supply.range > 0)) say('supply.range must be more than 0');
     if (kind.footprint && !(kind.footprint.radius > 0 && kind.footprint.size.every((n) => n > 0))) say('footprint.size and footprint.radius must be more than 0');
-    if (kind.resource) {
-      if (!kind.health) say('a resource needs health, which is how much work it takes');
-      if (!kind.footprint) say('a resource needs a footprint');
-      if (!(kind.resource.gives in ITEMS)) say(`a resource gives an item that does not exist: ${kind.resource.gives}`);
-      if (!(kind.resource.qty > 0 && kind.resource.regrows > 0)) say('resource.qty and resource.regrows must be more than 0');
-    }
     if (kind.footprint && !kind.footprint.blocks.every((l) => LAYERS.includes(l))) say('footprint.blocks names a layer there is not');
     if (kind.burst && !(kind.burst.radius > 0 && kind.burst.damage > 0)) say('burst.radius and burst.damage must be more than 0');
     if (kind.cannonball && !(kind.cannonball.damage > 0 && kind.cannonball.hole > 0)) say('cannonball.damage and cannonball.hole must be more than 0');

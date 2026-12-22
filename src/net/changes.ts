@@ -21,7 +21,7 @@ const RATES: { within: number; every: number }[] = [
 ];
 /** Something that only makes a noise or a splash is not told to anyone further off than this. */
 const NOTICED_WITHIN = 2000;
-const FLEETING: GameEvent['type'][] = ['fire', 'splash', 'impact', 'swing', 'shoot', 'shot-spent', 'throw', 'explode', 'creature-hit', 'chop', 'felled'];
+const FLEETING: GameEvent['type'][] = ['fire', 'splash', 'impact', 'swing', 'shoot', 'shot-spent', 'throw', 'explode', 'creature-hit'];
 
 type Field = Component | 'kind' | 'owner' | 'move';
 

@@ -168,15 +168,6 @@ const nature: Inspectable<With<'pos'>> = {
       { t: 'text', left: 'Across', right: `${size[0].toFixed(1)} m` },
       { t: 'text', left: `In the way of ${blocks.map((layer) => STOPS[layer]).join(', and of ')}`, tone: 'dim' },
     ];
-    const resource = kindDef(e.kind).resource;
-    if (resource && e.health) {
-      // What can be got from it, and how much of it is left to work through.
-      lines.push({ t: 'head', text: 'TO BE HAD' });
-      lines.push({ t: 'text', left: ITEMS[resource.gives].name, right: String(resource.qty) });
-      lines.push({ t: 'bar', frac: e.health.hp / kindDef(e.kind).health!.max, tone: 'good' });
-      lines.push({ t: 'text', left: 'Stand by it on foot and swing at it', tone: 'dim' });
-      lines.push({ t: 'text', left: 'Goes to a storehouse in reach, or a ship of yours lying near', tone: 'dim' });
-    }
     return { title: kindDef(e.kind).name, lines };
   },
   actions: () => [],

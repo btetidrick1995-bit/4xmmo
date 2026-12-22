@@ -137,12 +137,6 @@ export class Effects3D {
       case 'explode':
         this.blast(feet, 3);
         break;
-      case 'chop':
-        this.spray(chest, 5, 0, Math.PI, [1, 4], [1, 4], { life: 0.7, r0: 0.12, r1: 0.1, tint: '#cdb482', form: 'chip', falls: 1 });
-        break;
-      case 'felled':
-        this.spray(feet, 9, 0, Math.PI, [1, 5], [0.5, 2], { life: 1, r0: 0.5, r1: 1.6, tint: DUST, drag: 2.5 });
-        break;
       case 'shoot': {
         if (ITEMS[e.item].weapon?.style !== 'gun') break;
         const at = { ...chest, x: e.x + Math.cos(e.dir) * 0.8, y: e.y + Math.sin(e.dir) * 0.8 };

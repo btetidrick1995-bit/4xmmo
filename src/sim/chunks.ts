@@ -1,4 +1,4 @@
-import { sprout } from './components/resource.ts';
+import { create } from './entities.ts';
 import type { Game } from './game.ts';
 import { distanceToNearestShoreline, keptClear } from './islands.ts';
 import { hash2 } from './math.ts';
@@ -10,7 +10,7 @@ import { hash2 } from './math.ts';
 // near it, and then stay.
 //
 // What a chunk holds follows from where it is, so the same chunk grows the same things every
-// time the server starts. Nothing yet remembers what has since been taken away.
+// time the server starts.
 
 /** The side of a chunk, in metres. */
 export const CHUNK = 256;
@@ -38,8 +38,8 @@ function grow(game: Game, cx: number, cy: number): void {
       const inland = -distanceToNearestShoreline(x, y);
       if (inland < ROCK_INLAND || keptClear(x, y)) continue;
       const pick = hash2(gx, gy, 43);
-      if (inland > TREE_INLAND && pick < TREES) sprout(game, 'tree', x, y);
-      else if (pick > 1 - ROCKS) sprout(game, 'rock', x, y);
+      if (inland > TREE_INLAND && pick < TREES) create(game, 'tree', { pos: { x, y } });
+      else if (pick > 1 - ROCKS) create(game, 'rock', { pos: { x, y } });
     }
   }
 }
