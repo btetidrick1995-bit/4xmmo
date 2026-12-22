@@ -256,11 +256,13 @@ function circlesInWorld(s: Ship): [number, number, number][] {
  */
 export function separateShips(world: World): void {
   const all = ships(world);
+  // Looked up once for each ship, not once for each pair: with 300 ships there are 45,000 pairs.
+  const reach = all.map((s) => hullShape(def(s, 'hull')).reach);
   for (let i = 0; i < all.length; i++) {
+    const a = all[i];
     for (let j = i + 1; j < all.length; j++) {
-      const a = all[i];
       const b = all[j];
-      const apartAtMost = hullShape(def(a, 'hull')).reach + hullShape(def(b, 'hull')).reach;
+      const apartAtMost = reach[i] + reach[j];
       if ((b.pos.x - a.pos.x) ** 2 + (b.pos.y - a.pos.y) ** 2 >= apartAtMost * apartAtMost) continue;
       let deepest = 0;
       let nx = 0;

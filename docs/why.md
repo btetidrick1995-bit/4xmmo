@@ -47,7 +47,7 @@ OpenRA's repository carries a notice that automated agents are not authorised to
 - **Conditions**, as OpenRA uses: named counters that switch components on and off from data. They replace a lot of special cases, but they are checked by string, not by the compiler. The two rules that would have used them ("cannot move while moored", "cannot steer while sinking") were a line of code each.
 - **Kinds in data files.** They are written in TypeScript, so the compiler checks every field, and there are no modders to serve.
 - **Every order in one file.** 0 A.D. did that, and the file is now 6,530 lines. Each kind of order has its own file for that reason.
-- **Indexes over the entities.** `each` scans the whole list, so that assigning to a component can never leave an index stale. If the scan is ever too slow, `each` can keep a list per set of names without any system changing.
+- **Indexes that have to be kept up to date.** `each` goes by lists worked out from the entities, which are thrown away and worked out again whenever an entity comes or goes. They cover only components that last as long as the entity does (`LASTING` in `entities.ts`), so assigning to a component can never leave one stale.
 
 ### Why some things are as they are
 
@@ -73,4 +73,4 @@ OpenRA's repository carries a notice that automated agents are not authorised to
 - **`KINDS` and `each` are registries**, where the style notes prefer a short literal list. Hundreds of kinds is the reason to depart from that here, and only here: the tick, the paint order and the wire lists stay literal.
 - **The hard part moved into the orders.** What a unit does next, across several components, collects in `src/sim/orders/`. That is where the code is hardest to follow.
 - **An entity removed mid-tick is still there until the sweep.** Every system after the removal must skip what is marked; `each` does this for them.
-- **Every system scans every entity.** This is item 3 of `docs/costs.md`.
+- **A component that comes and goes is still found by scanning**, or by scanning the list of another component asked for with it.

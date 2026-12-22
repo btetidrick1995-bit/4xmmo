@@ -21,8 +21,8 @@ import { applyCommand, queueCommand } from '../src/sim/commands.ts';
 import { BLAST_RADIUS, STARTING_GRENADES, THROW_RANGE, THROW_TIME, throwGrenade } from '../src/sim/components/thrower.ts';
 import { flatBuilding, loneShip, seenBy, shipAt, soloGame, buildingsOf } from './solo.ts';
 import { dropItems } from '../src/sim/components/stack.ts';
-import { each } from '../src/sim/entities.ts';
-import type { Entity } from '../src/sim/entities.ts';
+import { byId, each, remove as removeEntity } from '../src/sim/entities.ts';
+import type { Component, Entity } from '../src/sim/entities.ts';
 import { checkKinds, def, eachOf, kindDef, KINDS, MAX_HULL_CIRCLES } from '../src/sim/kinds.ts';
 import type { KindId } from '../src/sim/kinds.ts';
 import type { World } from '../src/sim/game.ts';
@@ -40,7 +40,7 @@ import { becomeBlock, collideShip, hullMetBetween, hullShape, pointInHull, rebui
 import type { Ship } from '../src/sim/components/hull.ts';
 import { drive, speed } from '../src/sim/components/motion.ts';
 import { ARRIVE } from '../src/sim/orders/move.ts';
-import { ENEMY_KINDS } from '../src/sim/components/patrol.ts';
+import { ENEMY_KINDS, spawnEnemy } from '../src/sim/components/patrol.ts';
 import { orderSail, partBlock, restoreParts, sail, stow, topSpeed } from '../src/sim/components/sails.ts';
 import { blobRadius, directionAwayFromShape, distanceToShape } from '../src/sim/shapes.ts';
 import type { Shape } from '../src/sim/shapes.ts';
@@ -352,6 +352,50 @@ check('out of range falls short', far.hulk.health.hp === def(far.hulk, 'health')
   const sloop = closing('sloop');
   const brig = closing('brig');
   check('sloop flees a nearby player', sloop > 150 && sloop > brig, `sloop ends ${sloop.toFixed(0)} m away, brig ${brig.toFixed(0)} m`);
+}
+
+// The lists kept of the entities say what looking through them all would, whatever has come and gone.
+{
+  const g = soloGame(1, SPAWN);
+  const scan = (...has: Component[]) => g.entities.filter((e) => !e.removed && has.every((k) => e[k] !== undefined)).map((e) => e.id).join();
+  const asks: Component[][] = [['hull'], ['pos', 'hull', 'guns'], ['cannonball', 'pos'], ['place'], ['creature', 'health'], ['building'], ['pos', 'patrol'], ['stack']];
+  const wrong: string[] = [];
+  const compare = (when: string) => {
+    for (const ask of asks) if ([...each(g, ...ask)].map((e) => e.id).join() !== scan(...ask)) wrong.push(`${ask.join('+')} ${when}`);
+    for (const e of g.entities) if (byId(g, e.id) !== (e.removed ? undefined : e)) wrong.push(`id ${e.id} ${when}`);
+  };
+  compare('at the start');
+  const e = spawnEnemy(g, 'brig');
+  compare('after one is made');
+  fireCannonball(g, e, e.pos.x, e.pos.y, 50, 0, 0.5);
+  compare('with a ball in the air');
+  removeEntity(e);
+  compare('after one is marked to leave');
+  tick(g, { turn: 0 }, STEP);
+  compare('after the sweep');
+  for (let i = 0; i < 120; i++) { tick(g, { turn: 0 }, STEP); if (i % 20 === 0) compare(`at tick ${i}`); }
+  check('the lists kept of the entities never fall out of step with them', wrong.length === 0, wrong.length ? wrong.slice(0, 5).join('; ') : `${asks.length} questions asked at 11 moments`);
+}
+
+// A crowded sea: what a step of the rules costs must not run away as ships are added. A step has
+// 16.7 ms, and is to take less than half of that here, so that a slower computer has room.
+{
+  const g = soloGame(1, SPAWN);
+  g.maxEnemies = 0;
+  for (let i = 0; i < 300; i++) {
+    const s = spawnEnemy(g, 'brig');
+    s.pos.x = 3000 + (i % 20) * 90;
+    s.pos.y = 3000 + Math.floor(i / 20) * 90;
+  }
+  for (let i = 0; i < 60; i++) tick(g, { turn: 0 }, STEP);
+  const times: number[] = [];
+  for (let i = 0; i < 120; i++) {
+    const began = performance.now();
+    tick(g, { turn: 0 }, STEP);
+    times.push(performance.now() - began);
+  }
+  const middle = times.sort((a, b) => a - b)[60];
+  check('a step with 300 more ships takes less than half the time it has', middle < 8.3, `${middle.toFixed(2)} ms of 16.7`);
 }
 
 // Starts with one of each class, and replaces losses to keep the count up.

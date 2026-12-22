@@ -22,11 +22,11 @@ The server also writes out every building as text, twenty times a second, to see
 
 **Where to start:** send by chunk. A client is told of the chunks near it, and of a chunk again only when something in that chunk changes. The server keeps a number for each chunk that goes up when it changes, in place of comparing text. This is the same idea as "interest management" in other networked games. What moves (ships, creatures, shot) could later be limited by distance in the same way. `encode` in `src/net/wire.ts` is the one place to change that. It is not needed at 20 players, and is needed before the world is large.
 
-## 3. Every system looks at every entity
+## 3. Every system looked at every entity (paid, 2026-12-21)
 
-`each(world, ...)` scans the whole list each time it is called, and about twenty-five systems call it every step. A step of the world with 20 players took 0.19 ms before there were trees and 0.41 ms with 280 of them. `byId` also scans the list.
+`each(world, ...)` scanned the whole list each time it was called, and `ships` was made afresh for every enemy on patrol. With 323 ships a step took 13.6 of the 16.7 ms it has. `each` and `byId` now go by lists kept beside the entities (`src/sim/entities.ts`), and the same step takes 2.9.
 
-**Where to start:** measure which systems cost most before changing anything. Two cheap things are likely to cover it: keep what stands in a list of its own, since almost no system cares about it, and keep a map from id to entity. `docs/ecs-plan.md` chose scanning on purpose, so that nothing kept could fall out of step with the entities; whatever replaces it has to keep that promise.
+**What keeps it honest:** `docs/ecs-plan.md` chose scanning so that nothing kept could fall out of step with the entities. The lists are worked out again whenever an entity is made or swept away, and hold only components an entity is made with or never has. `scripts/sim-check.ts` compares them with a scan, and times a step with 300 more ships. What is left is the ground: most of a step now goes on asking how far the nearest land and obstacles are.
 
 ## 4. An admin is whoever gives an admin's name
 

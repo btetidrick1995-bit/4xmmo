@@ -46,12 +46,11 @@ const ENEMY_OFFSHORE_SPREAD = 150;
 /** The kinds of ship that sail themselves: every kind that says how one patrols. */
 export const ENEMY_KINDS = (Object.keys(KINDS) as KindId[]).filter((kind) => kindDef(kind).patrol);
 
-/** The player's ship nearest to this one, if any player has one. */
-function nearestPlayerShip(world: World, s: Ship): Ship | null {
+/** Of the ships that belong to players, the nearest to this one, if there are any. */
+function nearestOf(owned: Ship[], s: Ship): Ship | null {
   let best: Ship | null = null;
   let bestD = Infinity;
-  for (const o of ships(world)) {
-    if (o.owner === undefined) continue;
+  for (const o of owned) {
     const d = Math.hypot(o.pos.x - s.pos.x, o.pos.y - s.pos.y);
     if (d < bestD) {
       bestD = d;
@@ -63,14 +62,16 @@ function nearestPlayerShip(world: World, s: Ship): Ship | null {
 
 /** Every ship on patrol, while she floats, decides where to hold her wheel. */
 export function stepPatrols(game: Game, dt: number): void {
-  for (const s of ships(game)) {
-    if (s.patrol && s.intent && s.hull.sinking === 0) s.intent.turn = patrolTurn(game, s, s.patrol, dt);
+  const all = ships(game);
+  const owned = all.filter((s) => s.owner !== undefined);
+  for (const s of all) {
+    if (s.patrol && s.intent && s.hull.sinking === 0) s.intent.turn = patrolTurn(game, s, s.patrol, owned, dt);
   }
 }
 
 /** Where a ship on patrol puts her wheel for this step, -1..1. She sets her own sail as she goes. With no player's ship in the world she holds the wheel amidships. */
-function patrolTurn(game: Game, ship: Ship, patrol: Patrol, dt: number): number {
-  const near = nearestPlayerShip(game, ship);
+function patrolTurn(game: Game, ship: Ship, patrol: Patrol, owned: Ship[], dt: number): number {
+  const near = nearestOf(owned, ship);
   if (!near) return 0;
   const behaviour = def(ship, 'patrol').behaviour;
   const dx = near.pos.x - ship.pos.x;
