@@ -29,7 +29,7 @@ import { NATURE } from './kinds/nature.ts';
 import { DROPS } from './kinds/drops.ts';
 import { PEOPLE } from './kinds/people.ts';
 import { PROJECTILES } from './kinds/projectiles.ts';
-import { GUNS } from './kinds/guns.ts';
+import { AMMO, GUNS } from './kinds/guns.ts';
 import type { GunDef } from './kinds/guns.ts';
 import { partDef, RUDDERS, SAILCLOTH } from './kinds/parts.ts';
 import { SHIPS } from './kinds/ships.ts';
@@ -69,7 +69,7 @@ export interface KindDef {
 }
 
 /** Every kind there is, by id. */
-export const KINDS = { ...DROPS, ...PROJECTILES, ...CREATURES, ...BUILDINGS, ...NATURE, ...SHIPS, ...PEOPLE } satisfies Record<string, KindDef>;
+export const KINDS = { ...DROPS, ...AMMO, ...PROJECTILES, ...CREATURES, ...BUILDINGS, ...NATURE, ...SHIPS, ...PEOPLE } satisfies Record<string, KindDef>;
 export type KindId = keyof typeof KINDS;
 
 /** The most circles a hull may have: every question asked of a hull goes through each of them. */

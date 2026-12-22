@@ -1,8 +1,45 @@
 import type { Mount, MountType } from '../components/guns.ts';
+import type { KindDef } from '../kinds.ts';
 
-// Guns: what a ship's gun is. A gun is a row here, and a ship's guns name the row each stands
+// Guns, and what they fire: every number of a ship's guns, her torpedo tubes, their shot and
+// their torpedoes is in this file. What a shot does to a hull is in its row in `AMMO`, and the
+// rest is in the gun's row in `GUNS`. A gun is a row here, and a ship's guns name the row each stands
 // on: how long it takes to load, how fast and how far it throws what it fires, how wide it
 // strays, and which kind of shot it fires. Where a gun stands on the ship is for the ship's row.
+
+/** Everything a ship's gun or tube fires, each a kind of entity. The `damage` of a row is what a hit takes off a hull, before the `power` of the gun it came from. */
+export const AMMO = {
+  /** What a cannon fires. */
+  cannonball: {
+    name: 'Cannonball',
+    family: 'cannonball',
+    cannonball: { damage: 8 },
+  },
+  /** What a light cannon fires. */
+  'light-cannonball': {
+    name: 'Light cannonball',
+    family: 'cannonball',
+    cannonball: { damage: 5 },
+  },
+  /** What a heavy cannon fires. */
+  'heavy-cannonball': {
+    name: 'Heavy cannonball',
+    family: 'cannonball',
+    cannonball: { damage: 12 },
+  },
+  /** What a deck gun fires. It flies and is drawn as a cannonball is. */
+  shell: {
+    name: 'Shell',
+    family: 'cannonball',
+    cannonball: { damage: 9 },
+  },
+  /** What a torpedo tube launches. It runs through the water, where the others fly. */
+  torpedo: {
+    name: 'Torpedo',
+    family: 'torpedo',
+    torpedo: { damage: 40 },
+  },
+} satisfies Record<string, KindDef>;
 
 /** How big a gun is, and how big a gun a mount has room for: 1 is small, 2 medium, 3 large. */
 export type GunSize = 1 | 2 | 3;
@@ -32,8 +69,8 @@ export interface GunDef {
   range: number;
   /** Half-angle of the random scatter of each shot, in radians. */
   spread: number;
-  /** The id of the kind of shot it fires: a kind that has a `cannonball` or a `torpedo`. `checkKinds` sees that it is one. */
-  shot: string;
+  /** What it fires: the id of a row in `AMMO`. */
+  shot: keyof typeof AMMO;
 }
 
 /** How fast shot leaves any of them, in metres a second. */
