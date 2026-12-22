@@ -1,7 +1,7 @@
 import type { Component, Entity } from '../sim/entities.ts';
 import type { Game, GameEvent, Player } from '../sim/game.ts';
 import type { Guns } from '../sim/components/guns.ts';
-import { counting, FIELDS, mayKnow, playersOf, resting, rounded, stands } from './wire.ts';
+import { counting, FIELDS, playersOf, resting, rounded, stands } from './wire.ts';
 import type { Change, Movement, Snapshot, Update, WirePlayer } from './wire.ts';
 
 // Sending only what has changed. The server keeps one ledger of what every entity last looked
@@ -21,7 +21,7 @@ const RATES: { within: number; every: number }[] = [
 ];
 /** Something that only makes a noise or a splash is not told to anyone further off than this. */
 const NOTICED_WITHIN = 2000;
-const FLEETING: GameEvent['type'][] = ['fire', 'splash', 'impact', 'swing', 'shoot', 'shot-spent', 'throw', 'explode', 'creature-hit'];
+const FLEETING: GameEvent['type'][] = ['fire', 'impact'];
 
 type Field = Component | 'kind' | 'owner' | 'move';
 
@@ -78,7 +78,6 @@ export class Ledger {
       let row = this.rows.get(e.id);
       if (!row) this.rows.set(e.id, (row = { entity: e, fields: new Map(), sails: new Map(), mounts: new Map(), changed: 0 }));
       row.entity = e;
-      const owner = row.fields.get('owner')?.text;
       // Another kind has mounts of its own, so they are all told afresh. The client drops the old ones when it hears of the kind.
       if (row.fields.has('kind') && row.fields.get('kind')!.text !== rounded(e.kind)) row.mounts.clear();
       this.note(row, row.fields, 'kind', e.kind);
@@ -95,8 +94,6 @@ export class Ledger {
           mounts.forEach((g, n) => this.note(row, row.mounts, String(n), g));
         } else this.note(row, row.fields, k, value);
       }
-      // Whoever it belongs to now may be told things that the last owner was told and they were not.
-      if (owner !== row.fields.get('owner')?.text) for (const f of row.fields.values()) f.changed = this.now;
     }
     for (const id of this.rows.keys()) if (!here.has(id)) this.rows.delete(id);
     this.players = rounded(playersOf(game));
@@ -111,16 +108,12 @@ export class Ledger {
     row.changed = this.now;
   }
 
-  /** What has changed of an entity since this snapshot, or all there is of it if that is undefined, as this player may be told it. */
-  private since(row: Row, who: Player, last: number | undefined): string {
+  /** What has changed of an entity since this snapshot, or all there is of it if that is undefined. */
+  private since(row: Row, last: number | undefined): string {
     const isNew = (p: Piece) => (last === undefined ? p.text !== 'null' : p.changed > last);
     const news = (pieces: Map<string, Piece>) => [...pieces].filter(([, p]) => isNew(p)).map(([k, p]) => `"${k}":${p.text}`).join();
     let text = '';
-    for (const [k, p] of row.fields) {
-      if (!isNew(p)) continue;
-      if (k !== 'kind' && k !== 'owner' && k !== 'move' && !mayKnow(row.entity, k, who)) continue;
-      text += `,"${k}":${p.text}`;
-    }
+    for (const [k, p] of row.fields) if (isNew(p)) text += `,"${k}":${p.text}`;
     const sails = news(row.sails);
     const mounts = news(row.mounts);
     if (sails) text += `,"sails":{${sails}}`;
@@ -130,7 +123,7 @@ export class Ledger {
 
   /** The message that brings one client up to date, as text, and a note in `told` that it has been. */
   tell(game: Game, who: Player, told: Told, tick: number, ack: number, events: GameEvent[]): string {
-    const from = who.person.pos;
+    const from = who.ship.pos;
     const changed: string[] = [];
     for (const [id, row] of this.rows) {
       const last = told.entities.get(id);
@@ -142,7 +135,7 @@ export class Ledger {
         if ((this.now + id) % every !== 0) continue;
         if (row.changed <= last.at && !(every > 1 && underWay(row.entity))) continue;
       }
-      let text = this.since(row, who, last?.at);
+      let text = this.since(row, last?.at);
       // A client that has been carrying it on is always told where it really is.
       if (last && (last.every > 1 || every > 1) && !text.includes(',"move":')) text += `,"move":${row.fields.get('move')?.text ?? 'null'}`;
       if ((last?.every ?? 1) !== every) text += `,"every":${every}`;

@@ -1,4 +1,3 @@
-import type { Ref } from './sim/inspect.ts';
 import type { KindId } from './sim/kinds.ts';
 import type { GunId } from './sim/kinds/guns.ts';
 import type { PartSlot } from './sim/kinds/parts.ts';
@@ -20,10 +19,6 @@ export interface Button {
 export type Press =
   /** A panel's backing: takes the click so it does not reach the world behind. */
   | { do: 'nothing' }
-  /** The detail view's close button. */
-  | { do: 'deselect' }
-  /** One of the detail view's actions on the thing selected. */
-  | { do: 'act'; ref: Ref; id: string }
   /** A mount's row on the refit screen: the screen lists the guns that could go on that mount. */
   | { do: 'choose-mount'; mount: number }
   /** A gun on the refit screen: has that gun stood on that mount of that ship, for its price in gold. */

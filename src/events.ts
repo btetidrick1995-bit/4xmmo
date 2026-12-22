@@ -9,21 +9,19 @@ export type Press =
   | { on: 'keyup'; code: string }
   /** The mouse is somewhere new, in CSS pixels from the canvas corner. */
   | { on: 'mouse'; x: number; y: number }
-  /** A mouse button went down on the canvas: 0 left, 2 right. */
-  | { on: 'click'; button: 0 | 2; shift: boolean }
-  /** The left button came up. */
-  | { on: 'release' }
+  /** The left button went down on the canvas. */
+  | { on: 'click' }
   | { on: 'wheel'; deltaY: number }
   /** The mouse was dragged with the right button down, by this many pixels. */
   | { on: 'turn'; dx: number; dy: number }
-  /** The window lost the keyboard: keys and buttons may never be seen to come back up. */
+  /** The window lost the keyboard: keys may never be seen to come back up. */
   | { on: 'blur' };
 
 /**
  * Start listening to the window, adding to `queue` whatever the player does. Two things cannot
  * wait for the frame, because browsers only allow them while the key or button is still going
  * down: waking the sound, and stopping the browser's own answer to a key or click.
- * The right button turns the camera when it is dragged, and is a click only if it is let go where it went down.
+ * The right button turns the camera while it is dragged, and does nothing else.
  */
 export function listen(canvas: HTMLCanvasElement, queue: Press[], sound: Sound): void {
   const mouse = (e: MouseEvent): Press => {
@@ -37,31 +35,24 @@ export function listen(canvas: HTMLCanvasElement, queue: Press[], sound: Sound):
     queue.push({ on: 'key', code: e.code });
   });
   window.addEventListener('keyup', (e) => queue.push({ on: 'keyup', code: e.code }));
-  /** How far the mouse has gone since the right button went down, in pixels, or null if it is up. */
-  let dragged: number | null = null;
+  /** The right button is down. */
+  let turning = false;
   window.addEventListener('mousemove', (e) => {
     queue.push(mouse(e));
-    if (dragged === null) return;
-    dragged += Math.hypot(e.movementX, e.movementY);
-    if (dragged > 4) queue.push({ on: 'turn', dx: e.movementX, dy: e.movementY });
+    if (turning) queue.push({ on: 'turn', dx: e.movementX, dy: e.movementY });
   });
   canvas.addEventListener('contextmenu', (e) => e.preventDefault());
   canvas.addEventListener('mousedown', (e) => {
     sound.unlock();
-    if (e.button === 2) dragged = 0;
-    // The right button waits to see if it is dragged: see below.
+    if (e.button === 2) turning = true;
     if (e.button !== 0) return;
-    queue.push(mouse(e), { on: 'click', button: 0, shift: e.shiftKey });
+    queue.push(mouse(e), { on: 'click' });
   });
   window.addEventListener('mouseup', (e) => {
-    if (e.button === 0) queue.push({ on: 'release' });
-    if (e.button === 2 && dragged !== null) {
-      if (dragged <= 4) queue.push(mouse(e), { on: 'click', button: 2, shift: e.shiftKey });
-      dragged = null;
-    }
+    if (e.button === 2) turning = false;
   });
   window.addEventListener('blur', () => {
-    dragged = null;
+    turning = false;
     queue.push({ on: 'blur' });
   });
   window.addEventListener(

@@ -1,27 +1,26 @@
 // Checks what the keyboard and the mouse lead to, with no browser: each check hands
 // handle() or update() a state and what the player did, and looks at the state and
 // the outputs that come back. Run with `npm run test:input`.
-import { chooseMount, closeStale, pinPointer, takeWorld } from '../src/actions.ts';
+import { chooseMount, closeStale, takeWorld } from '../src/actions.ts';
 import type { Button } from '../src/buttons.ts';
 import { toScreen, toWorld } from '../src/camera.ts';
 import type { Press } from '../src/events.ts';
 import { handle } from '../src/handle.ts';
 import type { Output, Step } from '../src/outputs.ts';
 import type { Command } from '../src/sim/commands.ts';
-import { addShip } from '../src/sim/game.ts';
 import { rebuild } from '../src/sim/components/hull.ts';
 import { restoreGuns } from '../src/sim/components/guns.ts';
 import type { Mount } from '../src/sim/components/guns.ts';
 import { def, KINDS } from '../src/sim/kinds.ts';
 import type { GameEvent, World } from '../src/sim/game.ts';
 import { distanceToNearestShoreline, HOME } from '../src/sim/islands.ts';
-import { groundHeight, standHeight } from '../src/ground.ts';
+import { groundHeight } from '../src/ground.ts';
 import { defaults } from '../src/state.ts';
 import type { State } from '../src/state.ts';
 import { TOAST_MS } from '../src/toasts.ts';
 import { update } from '../src/update.ts';
 import { pointerWorld, readInput } from '../src/view.ts';
-import { soloGame } from './solo.ts';
+import { shipAt, soloGame } from './solo.ts';
 
 let failures = 0;
 function check(name: string, ok: boolean, detail: string): void {
@@ -36,16 +35,15 @@ const VIEW = { width: 1280, height: 800, dpr: 1 };
  * it was given would throw. The world is left alone: the checks set it up as they go.
  */
 function frozen(s: State): State {
-  for (const v of [s.viewport, s.toasts, s.cam, s.zoom, s.mouse, s.pinned, s.refit]) if (v) Object.freeze(v);
+  for (const v of [s.viewport, s.toasts, s.cam, s.mouse, s.refit]) if (v) Object.freeze(v);
   return Object.freeze(s);
 }
 
-/** A fresh client looking at a world, on foot on the home beach. */
 /** A fresh client looking at a world as the one player in it. */
 const client = (g: ReturnType<typeof soloGame>): State => frozen(defaults(g, g.local.id, VIEW, 1000, false));
-const ashore = (): State => client(soloGame());
+const atHome = (): State => client(soloGame());
 
-// Open water, for a client at the helm: the first cell centre with no island within 450 m.
+// Open water: the first cell centre with no island within 450 m.
 let SEA = { x: 0, y: 0 };
 search: for (let r = 1; r < 8; r++)
   for (let cy = -r; cy <= r; cy++)
@@ -53,7 +51,7 @@ search: for (let r = 1; r < 8; r++)
       const p = { x: (cx + 0.5) * 700, y: (cy + 0.5) * 700 };
       if (distanceToNearestShoreline(p.x, p.y) >= 450) { SEA = p; break search; }
     }
-const atHelm = (): State => client(soloGame(1, SEA));
+const atSea = (): State => client(soloGame(1, SEA));
 
 /** Do several things one after another, freezing the state between them, and gather the outputs. */
 function play(s: State, presses: Press[], buttons: Button[] = []): Step {
@@ -66,122 +64,37 @@ function play(s: State, presses: Press[], buttons: Button[] = []): Step {
   return { state: frozen(s), outputs };
 }
 const key = (code: string): Press => ({ on: 'key', code });
-const click = (button: 0 | 2 = 0, shift = false): Press => ({ on: 'click', button, shift });
+const click = (): Press => ({ on: 'click' });
 const sent = (st: Step): Command[] => st.outputs.flatMap((o) => ('send' in o ? [o.send] : []));
 const played = (st: Step): string[] => st.outputs.flatMap((o) => ('play' in o ? [o.play] : []));
-/** The same state with the cursor held at a world point. */
-const at = (s: State, x: number, y: number): State => frozen(pinPointer(s, x, y));
+/** The same state with the mouse over a world point. */
+const at = (s: State, x: number, y: number): State => frozen({ ...s, mouse: toScreen(s.cam, VIEW, x, y) });
 /** One whole frame with nothing happening in the world. */
 const frame = (s: State, now: number, keyPresses: Press[] = [], events: GameEvent[] = [], world: World = s.world): Step =>
   update(frozen(s), { now, world, you: s.me.id, events, keyPresses, viewport: VIEW, buttons: [] });
 
-// --- What is in hand ---------------------------------------------------------------
+// --- Keys and sound ---------------------------------------------------------------------
 {
-  const grenade = play(ashore(), [key('Digit3')]);
-  const back = play(grenade.state, [key('Digit1')]);
-  check('1 and 3 take the weapon and a grenade in hand', grenade.state.hand === 'grenade' && back.state.hand === 'weapon' && played(grenade)[0] === 'click', `3: ${grenade.state.hand}; then 1: ${back.state.hand}`);
-
-  const wheel = play(atHelm(), [key('Digit3')]);
-  check('nothing can be taken in hand at the wheel', wheel.state.hand === 'weapon' && played(wheel)[0] === 'error', `3 at the helm: holding the ${wheel.state.hand}, heard "${played(wheel)[0]}"`);
-
-  const none = ashore();
-  none.me.person.storage.items.grenade = 0;
-  const refused = play(none, [key('Digit3')]);
-  const spent = grenade.state;
-  spent.me.person.storage.items.grenade = 0;
-  check('a grenade is only in hand while there is one', refused.state.hand === 'weapon' && played(refused)[0] === 'error' && closeStale(spent).hand === 'weapon', `3 with none: holding the ${refused.state.hand}; the last one thrown: holding the ${closeStale(spent).hand}`);
-}
-
-// --- Orders --------------------------------------------------------------------------
-{
-  const g = soloGame();
-  const sloop = addShip(g, g.local, 'sloop');
-  const enemy = g.ships.find((o) => o.owner === undefined)!;
-  const s = client(g);
-  const c = s.me.person;
-  const chosen = play(at(s, sloop.pos.x, sloop.pos.y), [click()]).state;
-  const there = { x: c.pos.x + 40, y: c.pos.y + 300 };
-  const sentTo = play(at(chosen, there.x, there.y), [click(2)]);
-  const added = play(at(chosen, there.x, there.y), [click(2, true)]);
-  const order = sent(sentTo)[0] as Extract<Command, { c: 'order' }> | undefined;
-  const nothing = play(at(s, there.x, there.y), [click(2)]);
-  const theirs = play(at(play(at(s, enemy.pos.x, enemy.pos.y), [click()]).state, there.x, there.y), [click(2)]);
-  check('a right click with a ship of yours selected sends her to the cursor', chosen.selected?.id === sloop.id && order?.c === 'order' && order.unit === sloop.id && order.order.x === there.x && order.order.y === there.y && !order.queue && (sent(added)[0] as { queue?: boolean }).queue === true && played(sentTo)[0] === 'click' && sent(nothing).length === 0 && sent(theirs).length === 0, `sent ${JSON.stringify(order)}; with shift, queue: ${(sent(added)[0] as { queue?: boolean })?.queue}; nothing selected: ${sent(nothing).length} sent; an enemy selected: ${sent(theirs).length} sent`);
-  const against = sent(play(at(chosen, enemy.pos.x, enemy.pos.y), [click(2)]))[0] as Extract<Command, { c: 'order' }> | undefined;
-  const own = sent(play(at(chosen, g.player.pos.x, g.player.pos.y), [click(2)]))[0] as Extract<Command, { c: 'order' }> | undefined;
-  check('a right click on another ship sends her against it, and on one of your own sends her there', against?.order.do === 'attack' && against.order.target === enemy.id && against.unit === sloop.id && own?.order.do === 'move', `on an enemy: ${JSON.stringify(against?.order)}; on your other ship: ${JSON.stringify(own?.order)}`);
-}
-
-// --- Grenades ------------------------------------------------------------------------
-{
-  const s = play(ashore(), [key('Digit3')]).state;
-  const c = s.me.person;
-  const thrown = play(at(s, c.pos.x + 5, c.pos.y), [click()]);
-  const t = sent(thrown)[0];
-  c.thrower.cooldown = 1;
-  const tooSoon = play(at(s, c.pos.x + 5, c.pos.y), [click()]);
-  check('a click with a grenade in hand throws it to the cursor, and keeps them in hand', t?.c === 'throw' && t.x === c.pos.x + 5 && thrown.state.hand === 'grenade' && sent(tooSoon).length === 0 && played(tooSoon)[0] === 'error', `sent ${JSON.stringify(t)}, still holding the ${thrown.state.hand}; straight after a throw: ${sent(tooSoon).length} sent, heard "${played(tooSoon)[0]}"`);
-}
-
-// --- What is in front takes Escape first ------------------------------------------------
-{
-  const s = ashore();
-  const all: State = frozen({ ...s, selected: { kind: 'ship', id: s.me.ship.id }, hand: 'grenade' });
-  const seen: string[] = [];
-  let st = all;
-  for (let i = 0; i < 2; i++) {
-    // Each Escape is a fresh press: the key comes up in between.
-    st = play(st, [key('Escape'), { on: 'keyup', code: 'Escape' }]).state;
-    seen.push(`${st.selected ? 'details ' : ''}${st.hand}`);
-  }
-  check('Escape puts away one thing at a time, the one in front first', seen.join(' | ') === 'grenade | weapon', seen.join(' | '));
-
-  const held = play(atHelm(), [key('KeyW'), key('KeyW'), key('KeyW')]);
+  const held = play(atSea(), [key('KeyW'), key('KeyW'), key('KeyW')]);
   check('a key held down counts once', sent(held).length === 1 && sent(held)[0].c === 'sail', `three keydowns of W without a keyup: ${sent(held).length} sent`);
-}
+  const furled = atSea();
+  furled.me.ship.sails.notch = 0;
+  const [more, less] = [play(furled, [key('ArrowUp')]), play(furled, [key('KeyS')])];
+  check('W asks for more sail and S for less, and the sails are heard only if there is a notch to go', (sent(more)[0] as { d?: number }).d === 1 && played(more).join() === 'sail' && (sent(less)[0] as { d?: number }).d === -1 && played(less).length === 0, `with none set: up sent ${JSON.stringify(sent(more))} and played "${played(more)}"; down sent ${JSON.stringify(sent(less))} and played "${played(less)}"`);
+  const steering = readInput(play(furled, [key('KeyD')]).state).turn;
+  check('D puts the rudder over to starboard and A to port', steering === 1 && readInput(play(furled, [key('KeyA')]).state).turn === -1, `D: ${steering}`);
 
-// --- The world and the panels ---------------------------------------------------------
-{
-  const s = ashore();
-  const c = s.me.person;
-  const swing = play(at(s, c.pos.x + 2, c.pos.y), [click()]);
-  const input = readInput(swing.state);
-  const let_go = play(swing.state, [{ on: 'release' }]);
-  check('a click on bare ground swings toward the cursor until the button comes up', swing.state.attacking && input.attack === true && Math.abs(input.aim ?? 9) < 1e-9 && !let_go.state.attacking && readInput(let_go.state).attack === false, `attacking: ${swing.state.attacking}, aim ${input.aim}; after release: ${let_go.state.attacking}`);
-
-  const ship = s.me.ship;
-  const looked = play(at(s, ship.pos.x, ship.pos.y), [click()]);
-  check('a click on a ship opens its details and does not swing', looked.state.selected?.kind === 'ship' && looked.state.selected.id === ship.id && !looked.state.attacking && played(looked)[0] === 'click', `selected ${JSON.stringify(looked.state.selected)}; attacking: ${looked.state.attacking}`);
-
-  const panel: Button[] = [
-    { x: 0, y: 0, w: 300, h: 300, press: { do: 'nothing' } },
-    { x: 10, y: 10, w: 50, h: 20, press: { do: 'act', ref: { kind: 'ship', id: ship.id }, id: 'stop' } },
-    { x: 200, y: 10, w: 20, h: 20, press: { do: 'deselect' } },
-  ];
-  const acted = play(looked.state, [{ on: 'mouse', x: 20, y: 20 }, click()], panel);
-  const closed = play(looked.state, [{ on: 'mouse', x: 210, y: 20 }, click()], panel);
-  const backing = play(looked.state, [{ on: 'mouse', x: 150, y: 150 }, click()], panel);
-  const a = sent(acted)[0];
-  check('a click on a panel presses its button, and its backing keeps the click from the world', a?.c === 'act' && a.id === 'stop' && closed.state.selected === null && backing.state.selected !== null && !backing.state.attacking && sent(backing).length === 0, `button: sent ${JSON.stringify(a)}; close: selected ${closed.state.selected}; backing: still selected, attacking ${backing.state.attacking}`);
-
-}
-
-// --- Keys at the helm, and sound --------------------------------------------------------
-{
-  const s = atHelm();
+  const s = atSea();
   const fired = sent(play(s, [{ on: 'mouse', x: 300, y: 200 }, click()]));
   const aimed = pointerWorld({ ...s, mouse: { x: 300, y: 200 } } as State);
   const shot = fired[0] as { c: string; x: number; y: number } | undefined;
-  check('at the helm a left click fires at the point under the mouse', fired.length === 1 && shot?.c === 'fire' && Math.abs(shot.x - aimed.x) < 0.01 && Math.abs(shot.y - aimed.y) < 0.01, `sent ${JSON.stringify(shot)}; the mouse is over ${aimed.x.toFixed(1)}, ${aimed.y.toFixed(1)}`);
+  check('a left click fires at the point under the mouse', fired.length === 1 && shot?.c === 'fire' && Math.abs(shot.x - aimed.x) < 0.01 && Math.abs(shot.y - aimed.y) < 0.01, `sent ${JSON.stringify(shot)}; the mouse is over ${aimed.x.toFixed(1)}, ${aimed.y.toFixed(1)}`);
   const steel = play(client(soloGame(1, SEA, 'destroyer')), [{ on: 'mouse', x: 300, y: 200 }]).state;
   const [follow, under] = [readInput(steel).aimAt, pointerWorld(steel)];
   const unled = readInput(play(s, [{ on: 'mouse', x: 300, y: 200 }]).state).aimAt;
-  check('at the helm of a ship with turrets they are sent the point under the mouse to follow, and a ship with none sends no point', follow?.x === under.x && follow.y === under.y && unled === undefined, `a destroyer: ${JSON.stringify(follow)}; a brig: ${JSON.stringify(unled)}`);
-  const shifted = sent(play(s, [{ on: 'mouse', x: 300, y: 200 }, click(0, true)]));
-  const keys = sent(play(s, [key('KeyQ'), key('KeyE'), key('Space')]));
-  check('with Shift the click does not fire, and Q, E and Space no longer do', shifted.every((c) => c.c !== 'fire') && keys.length === 0, `shift-click sent ${JSON.stringify(shifted)}; the keys sent ${keys.length}`);
-  const beach = sent(play(ashore(), [{ on: 'mouse', x: 300, y: 200 }, click()]));
-  check('ashore a left click does not fire the guns', beach.every((c) => c.c !== 'fire'), `sent ${JSON.stringify(beach)}`);
+  check('turrets are sent the point under the mouse to follow, and a ship with none sends no point', follow?.x === under.x && follow.y === under.y && unled === undefined, `a destroyer: ${JSON.stringify(follow)}; a brig: ${JSON.stringify(unled)}`);
+  const keys = play(s, [key('KeyQ'), key('KeyE'), key('KeyF'), key('Digit3'), key('Escape')]);
+  check('keys that mean nothing do nothing', keys.outputs.length === 0, `${keys.outputs.length} outputs`);
 
   // Space launches torpedoes. No ship has a mount for a tube yet, so a brig's first mount is made one while this is checked, and put back after.
   const mounts = KINDS.brig.guns.mounts as Mount[];
@@ -196,31 +109,31 @@ const frame = (s: State, now: number, keyPresses: Press[] = [], events: GameEven
     const launched = play(tubed, [{ on: 'mouse', x: 300, y: 200 }, key('Space')]);
     const over = pointerWorld({ ...tubed, mouse: { x: 300, y: 200 } } as State);
     const torpedo = sent(launched)[0] as { c: string; x: number; y: number; type?: string } | undefined;
-    check('at the helm of a ship with a tube fitted, Space launches torpedoes at the point under the mouse', sent(launched).length === 1 && torpedo?.c === 'fire' && torpedo.type === 'tube' && Math.abs(torpedo.x - over.x) < 0.01 && Math.abs(torpedo.y - over.y) < 0.01 && played(launched).length === 0, `sent ${JSON.stringify(torpedo)}; the mouse is over ${over.x.toFixed(1)}, ${over.y.toFixed(1)}`);
+    check('on a ship with a tube fitted, Space launches torpedoes at the point under the mouse', sent(launched).length === 1 && torpedo?.c === 'fire' && torpedo.type === 'tube' && Math.abs(torpedo.x - over.x) < 0.01 && Math.abs(torpedo.y - over.y) < 0.01 && played(launched).length === 0, `sent ${JSON.stringify(torpedo)}; the mouse is over ${over.x.toFixed(1)}, ${over.y.toFixed(1)}`);
     const gun = sent(play(tubed, [{ on: 'mouse', x: 300, y: 200 }, click()]))[0] as { c: string; type?: string } | undefined;
     check('and a left click still fires her guns, with no sort named', gun?.c === 'fire' && !('type' in gun), `sent ${JSON.stringify(gun)}`);
     const chosen = play(tubed, [key('Digit2')]);
     const fires = (st: State) => (sent(play(st, [{ on: 'mouse', x: 300, y: 200 }, click()]))[0] as { type?: string } | undefined)?.type ?? 'guns';
     const back = play(chosen.state, [key('Digit1')]);
-    check('at the helm 2 has a click launch torpedoes and 1 has it fire the guns again, and 2 is refused with no tube', fires(chosen.state) === 'tube' && fires(back.state) === 'guns' && refused.state.firing === 'gun' && played(refused)[0] === 'error', `after 2 a click fires ${fires(chosen.state)}, after 1 ${fires(back.state)}; with no tube, ${refused.state.firing} and "${played(refused)[0]}"`);
+    check('2 has a click launch torpedoes and 1 has it fire the guns again, and 2 is refused with no tube', fires(chosen.state) === 'tube' && fires(back.state) === 'guns' && refused.state.firing === 'gun' && played(refused)[0] === 'error', `after 2 a click fires ${fires(chosen.state)}, after 1 ${fires(back.state)}; with no tube, ${refused.state.firing} and "${played(refused)[0]}"`);
     // The tube taken off again: the mount is there and nothing stands on it.
     restoreGuns(g.local.ship.guns, def(g.local.ship, 'guns'), [null]);
     const empty = play(client(g), [{ on: 'mouse', x: 300, y: 200 }, key('Space')]);
     const lost = closeStale({ ...client(g), firing: 'tube' });
     check('a ship that has lost her tubes goes back to firing her guns', lost.firing === 'gun', `firing ${lost.firing}`);
-    check('Space does nothing at all at the helm of a ship with no tube fitted', empty.outputs.length === 0 && none.outputs.length === 0, `with an empty tube mount: ${JSON.stringify(empty.outputs)}; with no tube mount: ${JSON.stringify(none.outputs)}`);
+    check('Space does nothing at all on a ship with no tube fitted', empty.outputs.length === 0 && none.outputs.length === 0, `with an empty tube mount: ${JSON.stringify(empty.outputs)}; with no tube mount: ${JSON.stringify(none.outputs)}`);
   } finally {
     mounts[0].type = 'gun';
   }
 
   {
-    const paid = atHelm();
+    const paid = atSea();
     const now = takeWorld(paid, { ...paid.world, players: paid.world.players.map((p) => ({ ...p, gold: p.gold + 50 })) }, paid.me.id);
     const same = takeWorld(now, now.world, now.me.id);
     check('a change in gold is said once, with what there is now', now.toasts.length === 1 && now.toasts[0].text.startsWith('+50 gold') && same.toasts.length === 1, now.toasts.map((t) => t.text).join('; '));
   }
 
-  const off = play(ashore(), [key('KeyM')]);
+  const off = play(atHome(), [key('KeyM')]);
   const on = play(off.state, [{ on: 'keyup', code: 'KeyM' }, key('KeyM')]);
   const mute = off.outputs.find((o) => 'mute' in o) as { mute: boolean } | undefined;
   check('M turns sound off and on, and says so', off.state.muted && mute?.mute === true && off.state.toasts.at(-1)?.text === 'Sound off' && !on.state.muted && on.state.toasts.at(-1)?.text === 'Sound on', `first M: muted ${off.state.muted}, "${off.state.toasts.at(-1)?.text}"; second: muted ${on.state.muted}, "${on.state.toasts.at(-1)?.text}"`);
@@ -246,15 +159,14 @@ const frame = (s: State, now: number, keyPresses: Press[] = [], events: GameEven
   check('the screen and the world agree on where things are', worst < 0.01 && Math.hypot(middle.x - s.cam.x, middle.y - s.cam.y) < 1e-6 && Math.abs(north.x - 640) < 1e-6 && north.y < 400 && north.scale < s.cam.zoom && behind.y > VIEW.height, `there and back within ${worst.toFixed(4)} px; a place to the north is higher up and smaller; one behind the camera is off the bottom`);
 
   // A ship stands up out of the water: pointing at her masts is pointing at her.
-  const other = addShip(g, g.local, 'brig');
-  other.pos.x = g.player.pos.x + 10; other.pos.y = g.player.pos.y - 90;
+  const other = shipAt(g, g.player.pos.x + 10, g.player.pos.y - 90);
   const t = client(g);
   const masts = toScreen(t.cam, VIEW, other.pos.x, other.pos.y, 10);
   const at = pointerWorld({ ...t, mouse: masts } as State);
   const beyond = toWorld(t.cam, VIEW, masts.x, masts.y);
   const own = toScreen(t.cam, VIEW, g.player.pos.x, g.player.pos.y, 6);
   const past = pointerWorld({ ...t, mouse: own } as State);
-  check('pointing at a ship\'s masts is pointing at her, and the ship you are aboard is looked past', Math.hypot(at.x - other.pos.x, at.y - other.pos.y) < 14 && Math.hypot(beyond.x - other.pos.x, beyond.y - other.pos.y) > 14 && Math.hypot(past.x - g.player.pos.x, past.y - g.player.pos.y) > 5, `${Math.hypot(at.x - other.pos.x, at.y - other.pos.y).toFixed(0)} m from her middle, where the sea under the mouse is ${Math.hypot(beyond.x - other.pos.x, beyond.y - other.pos.y).toFixed(0)} m past it`);
+  check('pointing at a ship\'s masts is pointing at her, and your own ship is looked past', Math.hypot(at.x - other.pos.x, at.y - other.pos.y) < 14 && Math.hypot(beyond.x - other.pos.x, beyond.y - other.pos.y) > 14 && Math.hypot(past.x - g.player.pos.x, past.y - g.player.pos.y) > 5, `${Math.hypot(at.x - other.pos.x, at.y - other.pos.y).toFixed(0)} m from her middle, where the sea under the mouse is ${Math.hypot(beyond.x - other.pos.x, beyond.y - other.pos.y).toFixed(0)} m past it`);
 
   // The ground has a height, the same for whoever asks, and pointing at a hill is pointing at the place on it.
   let hill = { x: 0, y: 0, high: 0 };
@@ -265,45 +177,32 @@ const frame = (s: State, now: number, keyPresses: Press[] = [], events: GameEven
   const h = client(soloGame());
   const over = { ...h.cam, x: hill.x, y: hill.y, z: hill.high };
   const top = pointerWorld({ ...h, cam: over, mouse: toScreen(over, VIEW, hill.x, hill.y, hill.high) } as State);
-  const wading = standHeight(SEA.x, SEA.y);
-  check('land is above the sea and the sea bed below it, a swimmer is at the surface, and a hill is pointed at where it stands', hill.high > 4 && groundHeight(SEA.x, SEA.y) < 0 && wading === 0 && Math.hypot(top.x - hill.x, top.y - hill.y) < 1.5, `the highest hill is ${hill.high.toFixed(1)} m; pointing at it misses by ${Math.hypot(top.x - hill.x, top.y - hill.y).toFixed(2)} m`);
+  check('land is above the sea and the sea bed below it, and a hill is pointed at where it stands', hill.high > 4 && groundHeight(SEA.x, SEA.y) < 0 && Math.hypot(top.x - hill.x, top.y - hill.y) < 1.5, `the highest hill is ${hill.high.toFixed(1)} m; pointing at it misses by ${Math.hypot(top.x - hill.x, top.y - hill.y).toFixed(2)} m`);
 
-  // Dragging turns the camera, and W then walks the way it looks.
+  // Dragging turns the camera.
   const drag: Press = { on: 'turn', dx: 100, dy: -1000 };
   const turned = play(s, [drag]).state;
-  const walker = play({ ...client(soloGame()), cam: { ...s.cam, turn: 0 } } as State, [key('KeyW')]).state;
-  const walk = readInput(walker);
-  const walkNorth = readInput(play(ashore(), [key('KeyW')]).state);
-  check('a drag turns and tilts the camera, never under the sea, and W walks the way it looks', turned.cam.turn !== s.cam.turn && turned.cam.tilt > 0 && Math.abs(walk.moveX! - 1) < 1e-9 && Math.abs(walk.moveY!) < 1e-9 && Math.abs(walkNorth.moveX!) < 1e-9 && Math.abs(walkNorth.moveY! + 1) < 1e-9, `turned ${(turned.cam.turn - s.cam.turn).toFixed(2)}, tilt ${turned.cam.tilt}; looking east, W walks (${walk.moveX!.toFixed(1)}, ${walk.moveY!.toFixed(1)})`);
+  check('a drag turns and tilts the camera, never under the sea', turned.cam.turn !== s.cam.turn && turned.cam.tilt > 0, `turned ${(turned.cam.turn - s.cam.turn).toFixed(2)}, tilt ${turned.cam.tilt}`);
 }
 
 {
-  // F aboard: a tap is the usual action, a hold is the other one, and never both.
-  const s = atHelm();
-  const down = frame(s, 1016, [key('KeyF')]);
-  const tap = frame(down.state, 1116, [{ on: 'keyup', code: 'KeyF' }]);
-  const hold = frame(down.state, 1516);
-  const after = frame(hold.state, 1600, [{ on: 'keyup', code: 'KeyF' }]);
-  check('aboard, a tap of F and a hold of F are different commands', sent(down).length === 0 && sent(tap).map((c) => c.c).join() === 'interact' && sent(hold).map((c) => c.c).join() === 'hold' && sent(after).length === 0, `down: ${sent(down).length} sent; up after 100 ms: ${sent(tap).map((c) => c.c)}; still down after 500 ms: ${sent(hold).map((c) => c.c)}; then up: ${sent(after).length} sent`);
-
-  const slow = frame(ashore(), 6000);
+  const slow = frame(atHome(), 6000);
   check('a long gap between frames counts as a tenth of a second', slow.state.dt === 0.1 && slow.state.now === 6000, `5 s gap: dt ${slow.state.dt}`);
 
   const broke = (what: 'mast' | 'gun'): GameEvent => ({ type: 'broke', what, x: 0, y: 0, to: 0 });
-  const got = frame(ashore(), 1016, [], [broke('gun')]);
+  const got = frame(atHome(), 1016, [], [broke('gun')]);
   const more = frame(got.state, 1500, [], [broke('mast')]);
   const later = frame(more.state, 1500 + TOAST_MS + 100);
   check('what happens in the world goes up as a message, and comes down in time', got.state.toasts.length === 1 && got.state.toasts[0].text === 'A gun is knocked out' && more.state.toasts.length === 2 && later.state.toasts.length === 0, `"${got.state.toasts[0]?.text}", then ${more.state.toasts.length} up, then ${later.state.toasts.length} left`);
 
-  const mid = frame(ashore(), 1016, [{ on: 'mouse', x: 640, y: 400 }]).state;
+  const mid = frame(atHome(), 1016, [{ on: 'mouse', x: 640, y: 400 }]).state;
   const p = pointerWorld(mid);
   const corner = pointerWorld(frame(mid, 1032, [{ on: 'mouse', x: 0, y: 0 }]).state);
-  // The beach stands a little above the height the camera starts by looking at, so what is pointed at is a little nearer than that.
   check('the mouse points at the world through the camera', Math.abs(p.x - mid.cam.x) < 1e-6 && Math.abs(p.y - mid.cam.y) < 3 && corner.x < p.x - 40 && corner.y < p.y - 25, `middle of the view: ${(p.x - mid.cam.x).toFixed(2)}, ${(p.y - mid.cam.y).toFixed(2)} from the camera; corner: ${(corner.x - p.x).toFixed(0)}, ${(corner.y - p.y).toFixed(0)} m`);
 
-  const zoomed = frame(ashore(), 1016, [{ on: 'wheel', deltaY: -200 }]).state;
-  const lost = frame(ashore(), 1016, [key('KeyD'), { on: 'blur' }]).state;
-  check('the wheel zooms for what you are doing, and losing the window lets every key go', zoomed.zoom.foot > ashore().zoom.foot && zoomed.zoom.ship === ashore().zoom.ship && lost.keys.size === 0, `foot zoom ${zoomed.zoom.foot.toFixed(1)}, ship zoom ${zoomed.zoom.ship}; keys down after blur: ${lost.keys.size}`);
+  const zoomed = frame(atHome(), 1016, [{ on: 'wheel', deltaY: -200 }]).state;
+  const lost = frame(atHome(), 1016, [key('KeyD'), { on: 'blur' }]).state;
+  check('the wheel zooms in, and losing the window lets every key go', zoomed.zoom > atHome().zoom && lost.keys.size === 0, `zoom ${atHome().zoom} → ${zoomed.zoom.toFixed(1)}; keys down after blur: ${lost.keys.size}`);
 }
 
 // --- The refit screen ----------------------------------------------------------------------
@@ -314,8 +213,7 @@ const frame = (s: State, now: number, keyPresses: Press[] = [], events: GameEven
   const opened = play(s, [key('KeyR')]);
   const again = play(opened.state, [up, key('KeyR')]);
   const escaped = play(opened.state, [key('Escape')]);
-  const beach = play(ashore(), [key('KeyR')]);
-  check('R at the helm opens the refit screen on her first mount, R or Escape shuts it, and R does nothing ashore', opened.state.refit?.mount === 0 && played(opened)[0] === 'open' && again.state.refit === null && escaped.state.refit === null && beach.state.refit === null && beach.outputs.length === 0, `R: ${JSON.stringify(opened.state.refit)}; R again: ${JSON.stringify(again.state.refit)}; Escape: ${JSON.stringify(escaped.state.refit)}; R ashore: ${JSON.stringify(beach.state.refit)}, ${beach.outputs.length} outputs`);
+  check('R opens the refit screen on her first mount, and R or Escape shuts it', opened.state.refit?.mount === 0 && played(opened)[0] === 'open' && again.state.refit === null && escaped.state.refit === null, `R: ${JSON.stringify(opened.state.refit)}; R again: ${JSON.stringify(again.state.refit)}; Escape: ${JSON.stringify(escaped.state.refit)}`);
 
   // The buttons as the screen lays them out: its backing over the whole view, a row for a mount, and a gun.
   const ship = s.me.ship;
@@ -352,35 +250,32 @@ const frame = (s: State, now: number, keyPresses: Press[] = [], events: GameEven
   const part = (st: Step) => sent(st)[0] as Extract<Command, { c: 'fit-part' }> | undefined;
   check('a click on a sailcloth or a rudder asks for it to be fitted, and the screen stays open', sent(cloth).length === 1 && part(cloth)?.c === 'fit-part' && part(cloth)?.ship === ship.id && part(cloth)?.slot === 'cloth' && part(cloth)?.part === 'fine' && sent(rudder).length === 1 && part(rudder)?.slot === 'rudder' && part(rudder)?.part === 'balanced' && played(cloth).includes('click') && cloth.state.refit?.mount === 3 && rudder.state.refit?.mount === 3, `sent ${JSON.stringify(part(cloth))} and ${JSON.stringify(part(rudder))}, still open on ${cloth.state.refit?.mount}`);
 
-  // A click beside the panel, on the ship herself, which would fire her guns or, with Shift, select her.
-  const beside = at(opened.state, ship.pos.x, ship.pos.y);
-  const stray = play(beside, [{ on: 'mouse', x: 900, y: 600 }, click(), click(0, true)], screen);
-  const bare = play(beside, [{ on: 'mouse', x: 900, y: 600 }, click(), click(0, true)]);
-  const clear = (st: Step): boolean => sent(st).length === 0 && st.state.selected === null && !st.state.attacking && st.state.refit !== null;
+  // A click beside the panel would fire her guns if the screen were shut.
+  const stray = play(opened.state, [{ on: 'mouse', x: 900, y: 600 }, click()], screen);
+  const bare = play(opened.state, [{ on: 'mouse', x: 900, y: 600 }, click()]);
   const sailed = play(opened.state, [key('KeyW')]);
-  check('with the screen open a click elsewhere neither fires nor selects, and she can still be sailed', clear(stray) && clear(bare) && sent(sailed)[0]?.c === 'sail' && sailed.state.refit !== null, `click and shift-click beside the panel: ${sent(stray).length} sent, selected ${JSON.stringify(stray.state.selected)}; with no buttons drawn: ${sent(bare).length} sent, selected ${JSON.stringify(bare.state.selected)}; W: sent ${sent(sailed)[0]?.c}`);
+  check('with the screen open a click elsewhere does not fire, and she can still be sailed', sent(stray).length === 0 && sent(bare).length === 0 && stray.state.refit !== null && bare.state.refit !== null && sent(sailed)[0]?.c === 'sail' && sailed.state.refit !== null, `a click beside the panel: ${sent(stray).length} sent; with no buttons drawn: ${sent(bare).length} sent; W: sent ${sent(sailed)[0]?.c}`);
 
-  const both = play(frozen({ ...opened.state, selected: { kind: 'ship', id: ship.id } }), [key('Escape')]);
-  const left = closeStale(frozen({ ...ashore(), refit: { mount: 0 } }));
   const sinking = cutter();
   const open = play(sinking, [key('KeyR')]).state;
+  const kept2 = closeStale(open).refit;
   sinking.me.ship.hull.sinking = 1;
   const refused = play(sinking, [key('KeyR')]);
-  check('Escape shuts the refit screen before the detail view, and it shuts itself off the helm or on a sinking ship', both.state.refit === null && both.state.selected !== null && left.refit === null && closeStale(s).refit === null && closeStale(opened.state).refit?.mount === 0 && closeStale(open).refit === null && refused.state.refit === null && played(refused)[0] === 'error', `Escape with both open: refit ${JSON.stringify(both.state.refit)}, details ${both.state.selected ? 'open' : 'shut'}; off the helm: ${JSON.stringify(left.refit)}; at the helm: ${JSON.stringify(closeStale(opened.state).refit)}; sinking: ${JSON.stringify(closeStale(open).refit)}, R heard "${played(refused)[0]}"`);
+  check('the refit screen shuts itself on a sinking ship, and will not open on one', kept2?.mount === 0 && closeStale(open).refit === null && refused.state.refit === null && played(refused)[0] === 'error', `afloat: ${JSON.stringify(kept2)}; sinking: ${JSON.stringify(closeStale(open).refit)}, R heard "${played(refused)[0]}"`);
 }
 
-// --- An admin puts themselves somewhere ---------------------------------------------------
+// --- An admin puts their ship somewhere ---------------------------------------------------
 {
   const g = soloGame();
   const plain = client(g);
-  const there = { x: plain.me.person.pos.x + 40, y: plain.me.person.pos.y - 60 };
+  const there = { x: plain.me.ship.pos.x + 40, y: plain.me.ship.pos.y + 60 };
   const refused = sent(play(at(plain, there.x, there.y), [key('KeyT'), click()]));
   g.local.admin = true;
   const admin = client(g);
   const went = sent(play(at(admin, there.x, there.y), [key('KeyT'), click()]))[0] as Extract<Command, { c: 'teleport' }> | undefined;
   const without = sent(play(at(admin, there.x, there.y), [click()]));
   const letGo = sent(play(at(admin, there.x, there.y), [key('KeyT'), { on: 'keyup', code: 'KeyT' }, click()]));
-  check('an admin holding T and clicking asks to be put at the cursor, and nobody else does', !refused.some((c) => c.c === 'teleport') && went?.c === 'teleport' && went.x === there.x && went.y === there.y && !without.some((c) => c.c === 'teleport') && !letGo.some((c) => c.c === 'teleport'), `not an admin: sent ${JSON.stringify(refused)}; an admin: sent ${JSON.stringify(went)}; without T: ${JSON.stringify(without)}`);
+  check('an admin holding T and clicking asks for their ship to be put at the cursor, and nobody else does', !refused.some((c) => c.c === 'teleport') && went?.c === 'teleport' && Math.hypot(went.x - there.x, went.y - there.y) < 5 && !without.some((c) => c.c === 'teleport') && !letGo.some((c) => c.c === 'teleport'), `not an admin: sent ${JSON.stringify(refused)}; an admin: sent ${JSON.stringify(went)}; without T: ${JSON.stringify(without)}`);
 }
 
 console.log(failures ? `\n${failures} check(s) failed` : '\nall input checks passed');

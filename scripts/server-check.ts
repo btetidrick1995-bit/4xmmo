@@ -6,16 +6,14 @@ import { decode, MAX_PLAYERS, PROTOCOL_VERSION } from '../src/net/wire.ts';
 import type { ServerMessage, Snapshot, Welcome } from '../src/net/wire.ts';
 import type { Command } from '../src/sim/commands.ts';
 import type { World } from '../src/sim/game.ts';
-import { addShip, earn, playerById, stepGame } from '../src/sim/game.ts';
-import { fit } from '../src/sim/components/guns.ts';
+import { earn, playerById, stepGame } from '../src/sim/game.ts';
+import { restoreGuns } from '../src/sim/components/guns.ts';
+import { def } from '../src/sim/kinds.ts';
 import { seenBy } from './solo.ts';
 import type { Viewpoint } from './solo.ts';
-import { addItem } from '../src/sim/items.ts';
-import { def, kindDef } from '../src/sim/kinds.ts';
 import { HOME } from '../src/sim/islands.ts';
 import { startServer } from '../server/main.ts';
 import { MemoryStore, PostgresStore } from '../server/store.ts';
-import { isAboard, isAtHelm } from '../src/sim/components/place.ts';
 
 let failures = 0;
 function check(name: string, ok: boolean, detail: string): void {
@@ -43,7 +41,7 @@ interface Client {
   seq: number;
   /** The world as this client last saw it. */
   game(): World & Viewpoint;
-  input(i: { turn?: number; moveX?: number; moveY?: number; attack?: boolean; aim?: number | null; aimAt?: unknown }): void;
+  input(i: { turn?: number; aimAt?: unknown }): void;
   cmd(c: Command | Record<string, unknown>): void;
 }
 
@@ -57,7 +55,7 @@ async function connect(who: string, hello: Record<string, unknown> | null = {}, 
       const world = decode(snap);
       return seenBy(world, playerById(world, snap.you)!);
     },
-    input: (i) => ws.send(JSON.stringify({ t: 'input', seq: ++c.seq, turn: 0, moveX: 0, moveY: 0, attack: false, aim: null, aimAt: null, ...i })),
+    input: (i) => ws.send(JSON.stringify({ t: 'input', seq: ++c.seq, turn: 0, aimAt: null, ...i })),
     cmd: (cmd) => ws.send(JSON.stringify({ t: 'cmd', cmd })),
   };
   ws.onmessage = (ev) => {
@@ -85,8 +83,7 @@ const b = await connect('Bart');
   const g = a.game();
   const me = g.local;
   const him = g.players.find((p) => p.name === 'Bart')!;
-  check('two players join the same world, each with a ship at anchor at home', g.players.length === 2 && me.name === 'Anne' && !!him && me.ship !== him.ship && atHome(me.ship) && atHome(him.ship) && Math.hypot(me.ship.pos.x - him.ship.pos.x, me.ship.pos.y - him.ship.pos.y) > 45, `their ships ${Math.hypot(me.ship.pos.x - him.ship.pos.x, me.ship.pos.y - him.ship.pos.y).toFixed(0)} m apart; ${g.ships.length} ships and ${g.entities.filter((e) => e.creature).length} creatures in sight`);
-  check('each stands on the beach, off their ship', !isAboard(me.person) && !isAboard(him.person) && Math.hypot(me.person.pos.x - HOME.spawn.x, me.person.pos.y - HOME.spawn.y) < 1, `Anne at ${me.person.pos.x.toFixed(0)}, ${me.person.pos.y.toFixed(0)}`);
+  check('two players join the same world, each with a ship at anchor at home', g.players.length === 2 && me.name === 'Anne' && !!him && me.ship !== him.ship && atHome(me.ship) && atHome(him.ship) && Math.hypot(me.ship.pos.x - him.ship.pos.x, me.ship.pos.y - him.ship.pos.y) > 45, `their ships ${Math.hypot(me.ship.pos.x - him.ship.pos.x, me.ship.pos.y - him.ship.pos.y).toFixed(0)} m apart; ${g.ships.length} ships in sight`);
 }
 
 // --- Fitting a gun: a command, checked by the server, and seen by everyone ---------------
@@ -148,43 +145,8 @@ const b = await connect('Bart');
   await sleep(200);
 }
 
-// Something in Anne's pack, to see who is told of it and whether it is saved.
-addItem(server.game.players.find((p) => p.name === 'Anne')!.person.storage, 'cutlass', 1);
-
-// --- Walking, boarding, sailing: all by controls and commands -----------------------
+// --- Sailing: by controls and commands ----------------------------------------------
 {
-  // Swim out to the ship, climb aboard, take the helm.
-  let boarded = false;
-  for (let i = 0; i < 1000 && !boarded; i++) {
-    const g = a.game();
-    const c = g.person;
-    if (isAboard(c)) { boarded = true; break; }
-    const ship = g.player;
-    const dx = ship.pos.x - c.pos.x, dy = ship.pos.y - c.pos.y;
-    a.input({ moveX: dx, moveY: dy });
-    if (Math.hypot(dx, dy) < def(ship, 'hull').length / 2 + 4) a.cmd({ c: 'interact' });
-    await sleep(50);
-  }
-  a.input({});
-  await sleep(150);
-  check('swims out to her ship and climbs aboard by sending controls', isAboard(a.game().person), `aboard: ${isAboard(a.game().person)}; Bart sees it: ${isAboard(b.game().players.find((p) => p.name === 'Anne')!.person)}`);
-
-  // To the wheel.
-  for (let i = 0; i < 200 && !isAtHelm(a.game().person); i++) {
-    const g = a.game();
-    const s = g.player, c = g.person;
-    // The wheel is aft; walk toward the stern in world terms and try the helm.
-    const hx = s.pos.x - Math.cos(s.heading) * (def(s, 'hull').length * 0.3), hy = s.pos.y - Math.sin(s.heading) * (def(s, 'hull').length * 0.3);
-    a.input({ moveX: hx - c.pos.x, moveY: hy - c.pos.y });
-    a.cmd({ c: 'interact' });
-    await sleep(50);
-    if (!isAboard(a.game().person)) { a.cmd({ c: 'interact' }); await sleep(50); }
-  }
-  a.input({});
-  await sleep(100);
-  const atHelm = isAtHelm(a.game().person);
-  check('takes the helm', atHelm, `at helm: ${atHelm}`);
-
   // Make sail, steer.
   for (let i = 0; i < 3; i++) a.cmd({ c: 'sail', d: 1 });
   const from = { ...a.game().player.pos };
@@ -194,7 +156,7 @@ addItem(server.game.players.find((p) => p.name === 'Anne')!.person.storage, 'cut
   const moved = Math.hypot(g.player.pos.x - from.x, g.player.pos.y - from.y);
   const seen = b.game().players.find((p) => p.name === 'Anne')!.ship;
   check('makes sail and steers; the other player watches her go', moved > 5 && g.player.sails.notch === 3 && Math.hypot(seen.pos.x - g.player.pos.x, seen.pos.y - g.player.pos.y) < 3, `moved ${moved.toFixed(1)} m in 4 s; Bart sees her within ${Math.hypot(seen.pos.x - g.player.pos.x, seen.pos.y - g.player.pos.y).toFixed(2)} m of where she sees herself`);
-  check('Bart, doing nothing, has not moved', atHome(b.game().player) && !isAboard(b.game().person), 'his ship still at anchor, and he still ashore');
+  check('Bart, doing nothing, has not moved', atHome(b.game().player), 'his ship still at anchor');
 }
 
 // --- Gunnery reaches other clients as events ------------------------------------------
@@ -227,45 +189,41 @@ addItem(server.game.players.find((p) => p.name === 'Anne')!.person.storage, 'cut
 
 // --- What a client may and may not do ---------------------------------------------------
 {
-  // Bart is ashore: he cannot work Anne's ship, or his own from the beach.
-  const sail = b.game().player.sails.notch;
-  b.cmd({ c: 'sail', d: 1 });
-  b.cmd({ c: 'fire', x: 0, y: 0 });
+  const before = b.game().player;
+  const { notch } = before.sails;
   b.cmd({ c: 'nonsense' });
-  b.cmd({ c: 'act', ref: { kind: 'ship', id: a.game().player.id }, id: 'stop' });
+  // The commands of things that are gone from the game are nonsense too.
+  b.cmd({ c: 'interact' });
+  b.cmd({ c: 'order', unit: a.game().player.id, order: { do: 'move', x: 0, y: 0 } });
+  b.cmd({ c: 'teleport', x: before.pos.x, y: before.pos.y + 300 });
+  b.cmd({ c: 'fire', x: 'here', y: null });
   b.ws.send('not json at all');
-  b.input({ turn: 99, moveX: 1e9, moveY: NaN as unknown as number });
+  b.input({ turn: 99 });
   await sleep(300);
-  const g = b.game();
-  const speed = Math.hypot(g.person.motion.vx, g.person.motion.vy);
-  check('commands that are not allowed, or make no sense, change nothing', g.player.sails.notch === sail && b.errors.includes('not JSON') && speed < 8, `sail still ${g.player.sails.notch}; walking at ${speed.toFixed(1)} m/s after asking for a billion`);
+  const { player } = b.game();
+  check('commands that are not allowed, or make no sense, change nothing', player.sails.notch === notch && player.sails.rudder <= 1 && atHome(player) && Math.hypot(player.pos.x - before.pos.x, player.pos.y - before.pos.y) < 5 && player.guns.mounts.every((gun) => gun.reload === 0) && b.errors.includes('not JSON'), `sail still ${player.sails.notch}; rudder at ${player.sails.rudder.toFixed(2)} after asking for 99; ${Math.hypot(player.pos.x - before.pos.x, player.pos.y - before.pos.y).toFixed(1)} m from where he was`);
   b.input({});
-
-  // Nobody is told what is in another's pack.
-  const hers = b.game().players.find((p) => p.name === 'Anne')!.person.storage;
-  check('you see what you carry and not what anyone else does', Object.keys(hers.items).length === 0 && a.game().person.storage.items.cutlass === 1, `Anne has ${JSON.stringify(a.game().person.storage.items)}; Bart sees ${JSON.stringify(hers.items)}`);
 }
 
 // --- Saving and coming back ------------------------------------------------------------------
 {
   const g = a.game();
   const where = { x: g.player.pos.x, y: g.player.pos.y };
-  // She comes by a second ship.
   const anne = server.game.players.find((p) => p.name === 'Anne')!;
-  addShip(server.game, anne, 'sloop');
-  // She comes by some gold too, which she and everyone else are told of.
+  // She comes by some gold, which she and everyone else are told of.
   earn(anne, 150);
   await sleep(200);
   const hisView = b.game().players.find((p) => p.name === 'Anne')?.gold;
   check('a player\'s gold arrives in their snapshot, and in everyone else\'s', a.game().local.gold === 150 && hisView === 150, `Anne sees ${a.game().local.gold} gold; Bart sees her with ${hisView}`);
-  // And a third, a cutter, which has empty mounts: a gun is stood on one of them, and the rest are left empty.
-  fit(addShip(server.game, anne, 'cutter'), 2, 'bronze-light-cannon');
+  // One mount is left empty, and a bronze gun stands on another.
+  restoreGuns(anne.ship.guns, def(anne.ship, 'guns'), ['light-cannon', null, 'bronze-light-cannon']);
+  anne.ship.health.hp = 63;
   a.cmd({ c: 'sail', d: -1 }); a.cmd({ c: 'sail', d: -1 }); a.cmd({ c: 'sail', d: -1 });
   a.input({});
   await sleep(200);
   a.ws.close();
   await sleep(300);
-  check('a player who leaves takes their ship with them', b.game().players.length === 1 && b.game().ships.every((s) => b.game().players.some((p) => p.ship === s) || true), `${b.game().players.length} player left in Bart's view`);
+  check('a player who leaves takes their ship with them', b.game().players.length === 1 && !b.game().ships.some((ship) => ship.id === anne.ship.id), `${b.game().players.length} player left in Bart's view`);
 
   // The whole server goes down and comes back.
   b.ws.close();
@@ -274,16 +232,11 @@ addItem(server.game.players.find((p) => p.name === 'Anne')!.person.storage, 'cut
   const a2 = await connect('Anne');
   const g2 = a2.game();
   const drift = Math.hypot(g2.player.pos.x - where.x, g2.player.pos.y - where.y);
-  check('after a server restart she is where she left off, with what she carried', drift < 15 && g2.person.storage.items.cutlass === 1 && isAboard(g2.person), `${drift.toFixed(1)} m from where she was seen last; carrying ${JSON.stringify(g2.person.storage.items)}`);
+  check('after a server restart she is where she left off, in the same ship, as hurt as she was', drift < 15 && g2.player.kind === 'brig' && g2.player.health.hp === 63 && g2.ships.filter((s) => s.owner === g2.local.id).length === 1, `${drift.toFixed(1)} m from where she was seen last; a ${g2.player.kind} with ${g2.player.health.hp} health`);
   check('but her gold is not saved: a restart is a new match', g2.local.gold === 0 && server.game.players[0].gold === 0, `${g2.local.gold} gold after the restart`);
-  const hers = g2.ships.filter((s) => s.owner === g2.local.id);
-  const sloop = hers.find((s) => s.kind === 'sloop');
-  const gunsOf = (ship: { guns: { mounts: { gun: string | null }[] } } | undefined) => ship?.guns.mounts.map((gun) => gun.gun ?? 'empty').join(' ');
-  check('and the gun she had fitted is still on its mount', gunsOf(g2.player) === 'light-cannon cannon cannon cannon cannon cannon cannon cannon' && gunsOf(sloop) === 'light-cannon light-cannon light-cannon light-cannon', `her brig: ${gunsOf(g2.player)}; her sloop: ${gunsOf(sloop)}`);
-  check('and the rudder she had fitted is still fitted, on that ship and no other', JSON.stringify(g2.player.sails.fitted) === '{"cloth":"canvas","rudder":"balanced"}' && JSON.stringify(sloop?.sails.fitted) === '{"cloth":"canvas","rudder":"plain"}', `her brig: ${JSON.stringify(g2.player.sails.fitted)}; her sloop: ${JSON.stringify(sloop?.sails.fitted)}`);
-  const cutter = hers.find((s) => s.kind === 'cutter');
-  check('and an empty mount is still empty, beside one that was filled', gunsOf(cutter) === 'light-cannon light-cannon bronze-light-cannon empty empty empty', `her cutter: ${gunsOf(cutter)}`);
-  check('and so are her other ships', hers.length === 3 && g2.player.kind !== 'sloop' && !!sloop && atHome(sloop), `${hers.map((s) => kindDef(s.kind).name).join(' and ')}`);
+  const guns = g2.player.guns.mounts.map((gun) => gun.gun ?? 'empty').join(' ');
+  check('and her guns are on their mounts, and an empty mount is still empty', guns === 'light-cannon empty bronze-light-cannon cannon cannon cannon cannon cannon', guns);
+  check('and the rudder she had fitted is still fitted', JSON.stringify(g2.player.sails.fitted) === '{"cloth":"canvas","rudder":"balanced"}', JSON.stringify(g2.player.sails.fitted));
 
   // Signing in twice: the newer connection takes over.
   const a3 = await connect('Anne');
@@ -336,7 +289,7 @@ addItem(server.game.players.find((p) => p.name === 'Anne')!.person.storage, 'cut
   const at = doomed.game.time;
   await sleep(100);
   const saved = (await kept.account(token('Dora'), 'Dora')).state;
-  check('an error in the rules stops the world, saves whoever is in it, and says so', stopped && doomed.game.time === at && saved?.ships.length === 1 && said.length === 1, `stopped: ${stopped}; the clock stood still: ${doomed.game.time === at}; saved: ${saved?.ships.length === 1}; ${said.length} error reported`);
+  check('an error in the rules stops the world, saves whoever is in it, and says so', stopped && doomed.game.time === at && saved?.ship.cls === 'Brig' && said.length === 1, `stopped: ${stopped}; the clock stood still: ${doomed.game.time === at}; saved: ${saved?.ship.cls === 'Brig'}; ${said.length} error reported`);
   dora.ws.close();
   doomed.game.entities.pop();
   await doomed.close();
@@ -347,23 +300,15 @@ addItem(server.game.players.find((p) => p.name === 'Anne')!.person.storage, 'cut
   const old = new MemoryStore();
   const account = await old.account(token('Olga'), 'Olga');
   await old.savePlayer(account.id, { kills: 2, cls: 'Sloop', ship: { x: 0, y: 0, heading: 1, hp: 30, hold: { rum: 2 } }, character: { x: 0, y: 0, hp: 64 } });
-  // Another, in today's form, whose only ship was left far out at sea.
+  // Another, in the form from when a player had several ships and a body of their own.
   const pia = await old.account(token('Pia'), 'Pia');
-  await old.savePlayer(pia.id, {
-    kills: 0,
-    ships: [{ cls: 'Sloop', x: HOME.anchorage.x + 3000, y: HOME.anchorage.y + 3000, heading: 1, hp: 30 }],
-    current: 0,
-    person: { x: HOME.anchorage.x + 3000, y: HOME.anchorage.y + 3000, heading: 1, hp: 64, pack: { timber: 2 } as object, place: { at: 'helm' } },
-  });
+  await old.savePlayer(pia.id, { kills: 5, ships: [{ cls: 'Sloop', x: 0, y: 0, heading: 1, hp: 30 }], current: 0, person: { x: 0, y: 0, heading: 1, hp: 64, pack: {}, place: { at: 'helm' } } });
   const again = await startServer(PORT + 2, old);
   const olga = await connect('Olga', {}, PORT + 2);
-  const og = olga.game();
-  check('a player saved in a form no longer read starts afresh', og.local.kills === 0 && og.player.kind === 'brig' && !isAboard(og.person), `kills ${og.local.kills}; a ${og.player.kind}; ashore: ${!isAboard(og.person)}`);
-  olga.ws.close();
   const piaSees = await connect('Pia', {}, PORT + 2);
-  const hers2 = piaSees.game().ships.filter((s) => s.owner === piaSees.game().local.id);
-  const lying = hers2.filter(atHome);
-  check('a player whose only ship was left at sea finds another at home', hers2.length === 2 && lying.length === 1, `${hers2.length} ships; ${lying.length} at home`);
+  const afresh = [olga, piaSees].map((c) => c.game()).every((g) => g.local.kills === 0 && g.player.kind === 'brig' && atHome(g.player));
+  check('a player saved in a form no longer read starts afresh', afresh, `both in a new brig at home, with no kills: ${afresh}`);
+  olga.ws.close();
   piaSees.ws.close();
   await again.close();
 }

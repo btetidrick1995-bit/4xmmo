@@ -10,7 +10,6 @@ import { loaded } from './guns.ts';
 import { hurt, mend, unhurt } from './health.ts';
 import { idle } from './intent.ts';
 import { push, slow } from './motion.ts';
-import { clearOrders } from './orders.ts';
 import { shift } from './pos.ts';
 import { furled, lower, orderSail, standardParts } from './sails.ts';
 
@@ -27,13 +26,11 @@ export interface HullDef {
   height: number;
   /**
    * What she takes up, as circles in her own frame: [metres forward of midships, metres to
-   * starboard, radius]. Shot, bombs and clicks ask about these. Left out, her hull is an oval
+   * starboard, radius]. Shot and clicks ask about these. Left out, her hull is an oval
    * of her length and beam. A ship with something that sticks out, such as a gun bastion or a
    * ram, gives the circles that cover it.
    */
   circles?: [number, number, number][];
-  /** Where her wheel stands on her middle line, in metres forward of midships. Left out, it is three tenths of her length aft of midships, where a sailing ship has it. */
-  wheel?: number;
   /** What a player pays, in gold, to change their ship for one of this kind. Left out for a kind that nothing is changed for. */
   price?: number;
   /** The kinds of ship one of this kind may be changed for, by id. Each must have a price. Left out for a kind that is changed for nothing. */
@@ -100,8 +97,6 @@ export function createShip(game: World & { nextId: number }, kind: KindId, x: nu
     guns: loaded(d.guns!),
     breakage: unbroken(kind),
     intent: idle(),
-    // Only a ship that is someone's can be given orders.
-    ...(owner === undefined ? {} : { orders: [] }),
   }) as Ship;
 }
 
@@ -116,14 +111,13 @@ export function becomeBlock(ship: Ship, to: KindId, by: Player): string {
 
 /**
  * Change a ship for one of another kind, where she lies. She is the same entity: she keeps her
- * id, her owner, her place, her heading, her way and the sail she has set, and
- * whoever is aboard stays aboard. Everything her kind decides is the new kind's: she is unhurt,
+ * id, her owner, her place, her heading, her way and the sail she has set.
+ * Everything her kind decides is the new kind's: she is unhurt,
  * she carries its standard guns, loaded, its standard sailcloth and rudder, and nothing fitted to
- * her before. Her orders are forgotten. The `upgrade-ship` command calls this, once `becomeBlock` has nothing against it.
+ * her before. The `upgrade-ship` command calls this, once `becomeBlock` has nothing against it.
  *
  * Her hull may now lie over land or another ship: the systems that ground ships and
- * part them push her clear over the ticks that follow. Someone standing on her deck where the
- * new deck does not reach is brought inside its rail by `stepWalking` in the same tick.
+ * part them push her clear over the ticks that follow.
  */
 export function rebuild(ship: Ship, to: KindId): void {
   const d = kindDef(to);
@@ -132,7 +126,6 @@ export function rebuild(ship: Ship, to: KindId): void {
   ship.guns = loaded(d.guns!);
   ship.breakage = unbroken(to);
   standardParts(ship.sails, d.sails!);
-  clearOrders(ship);
 }
 
 /**

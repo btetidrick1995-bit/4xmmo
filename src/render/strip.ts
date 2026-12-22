@@ -1,5 +1,4 @@
 import { gunsToward } from '../sim/components/guns.ts';
-import { isAboard, isAtHelm } from '../sim/components/place.ts';
 import { SAIL_NOTCHES } from '../sim/components/sails.ts';
 import { def } from '../sim/kinds.ts';
 import type { Firing, State } from '../state.ts';
@@ -20,12 +19,12 @@ function slot(s: State, type: Firing, key: string, name: string): string {
   return `<div class="slot${s.firing === type ? ' chosen' : ''}">${key}${name}<span class="pips">${pips.join('')}</span></div>`;
 }
 
-/** What the strip reads now, as HTML. Empty for a player who is not aboard their ship. */
+/** What the strip reads now, as HTML. Empty while she is sinking. */
 export function stripFor(s: State): string {
-  const { ship, person } = s.me;
-  if (!isAboard(person) || ship.hull.sinking > 0) return '';
+  const { ship } = s.me;
+  if (ship.hull.sinking > 0) return '';
   // The keys are only worth showing where there is a choice.
-  const guns = !isAtHelm(person) ? '' : tubeFitted(s) ? slot(s, 'gun', '1 ', 'Guns') + slot(s, 'tube', '2 ', 'Torpedoes') : slot(s, 'gun', '', 'Guns');
+  const guns = tubeFitted(s) ? slot(s, 'gun', '1 ', 'Guns') + slot(s, 'tube', '2 ', 'Torpedoes') : slot(s, 'gun', '', 'Guns');
   const left = ship.health.hp / def(ship, 'health').max;
   const sails = Array.from({ length: SAIL_NOTCHES }, (_, i) =>
     `<span class="sail${i < ship.sails.notch ? ' ordered' : ''}"><i style="height:${percent(ship.sails.set * SAIL_NOTCHES - i)}"></i></span>`);

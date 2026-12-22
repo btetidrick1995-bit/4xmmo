@@ -1,104 +1,12 @@
-import * as THREE from 'three';
-import { groundHeight, standHeight } from '../ground.ts';
-import type { CreatureEntity } from '../sim/components/creature.ts';
+import { groundHeight } from '../ground.ts';
 import { heightOf } from '../sim/components/flight.ts';
-import type { Ship } from '../sim/components/hull.ts';
-import { deckPosition, isAboard, isSwimming } from '../sim/components/place.ts';
-import type { Person } from '../sim/components/place.ts';
 import type { With } from '../sim/entities.ts';
-import { ITEMS, wieldedItem } from '../sim/items.ts';
-import { def } from '../sim/kinds.ts';
 import { hash2 } from '../sim/math.ts';
 import { BALL, CONE, CUBE, LUMP, matrix, near, POST, within } from './brush.ts';
 import type { Brush } from './brush.ts';
 import { colour } from './batches.ts';
-import { deckUnder, shipMatrix } from './ship.ts';
 
-// The painters of everything smaller than a ship: who walks, what lives wild, what grows,
-// what lies loose and what flies.
-
-const SKIN = '#e1b48c';
-const DARK = '#3a2616';
-
-/** Someone, on the ground, in the water or on a deck. `ship` is the one they are aboard. */
-export function paintPerson(b: Brush, c: Person, ship: Ship | undefined, coat: string): void {
-  if (!near(b, c.pos, 500)) return;
-  let base: THREE.Matrix4;
-  if (ship) {
-    const on = deckPosition(c, ship);
-    base = shipMatrix(ship, b.t).multiply(matrix(on.x, on.y, deckUnder(ship, on.x), c.heading - ship.heading));
-  } else base = matrix(c.pos.x, c.pos.y, isSwimming(c) ? -1.25 : standHeight(c.pos.x, c.pos.y), c.heading);
-  const put = within(b, base);
-  const going = c.place.at === 'deck' ? Math.hypot(c.place.vx, c.place.vy) > 0.3 : c.place.at !== 'helm' && Math.hypot(c.motion.vx, c.motion.vy) > 0.3;
-  const step = going ? Math.sin(b.t * 14) * 0.28 : 0;
-  put(CUBE, '#2b2118', step, -0.17, 0.35, [0.24, 0.7, 0.22]);
-  put(CUBE, '#2b2118', -step, 0.17, 0.35, [0.24, 0.7, 0.22]);
-  put(POST, coat, 0, 0, 0.65, [0.27, 0.8, 0.4]);
-  put(BALL, SKIN, 0.03, 0, 1.68, 0.25);
-  put(POST, DARK, 0, 0, 1.78, [0.42, 0.07, 0.42]);
-  put(POST, DARK, 0, 0, 1.82, [0.24, 0.2, 0.24]);
-  // Hands: the one that strikes goes out and back.
-  const item = isAboard(c) ? null : wieldedItem(c.storage);
-  const weapon = item ? ITEMS[item].weapon : undefined;
-  const p = isAboard(c) ? 1 : Math.min(1, c.fighter.sinceSwing / 0.4);
-  const out = p < 1 ? Math.sin(p * Math.PI) * 0.6 : 0;
-  put(BALL, SKIN, 0.4 - step * 0.6, -0.42, 1.1, 0.13);
-  put(BALL, SKIN, 0.4 + out + step * 0.6, 0.42, 1.1, 0.13);
-  if (!weapon) return;
-  const hand = 0.45 + out;
-  if (weapon.style === 'gun') {
-    put(CUBE, DARK, hand, 0.42, 1.14, [0.35, 0.13, 0.09]);
-    put(CUBE, '#3c4048', hand + 0.45, 0.42, 1.2, [item === 'pistol' ? 0.5 : 1.0, 0.08, 0.08]);
-  } else if (weapon.style === 'bow') put(CUBE, '#6b4a2c', hand, 0.42, 1.15, [0.06, 1.4, 0.06]);
-  else {
-    // A blade or a haft is held up at rest and comes down with the blow.
-    const tip = 0.9 - (p < 1 ? Math.sin(p * Math.PI) * 1.2 : 0);
-    put(CUBE, weapon.style === 'blunt' ? '#6b4a2c' : '#c9ced4', hand + Math.cos(tip) * 0.45, 0.42, 1.1 + Math.sin(tip) * 0.45, [0.9, 0.09, 0.05], 0, tip);
-    if (weapon.style === 'blunt') put(LUMP, '#8b9096', hand + Math.cos(tip) * 0.95, 0.42, 1.1 + Math.sin(tip) * 0.95, 0.18);
-  }
-}
-
-export function paintCreature(b: Brush, e: CreatureEntity): void {
-  if (!near(b, e.pos, 500)) return;
-  const c = def(e, 'creature');
-  const hurt = e.health.sinceHurt < 0.12;
-  // It rears back and reddens before it strikes, so that you can see it coming.
-  const wind = e.creature.state === 'windup' ? 1 - e.creature.timer / c.windup : 0;
-  const going = e.creature.state === 'chase' || e.creature.state === 'return';
-  const r = def(e, 'body').radius;
-  const step = going ? Math.sin(b.t * 16 + e.id) : 0;
-  const tint = (plain: string, angry: string) => (hurt ? '#fbe9e2' : wind > 0 ? angry : plain);
-  if (e.kind === 'gull') {
-    const beat = wind > 0 ? -0.6 : Math.sin(b.t * (going ? 11 : 6) + e.id) * 0.5;
-    const put = within(b, matrix(e.pos.x, e.pos.y, Math.max(0, groundHeight(e.pos.x, e.pos.y)) + 2.6 - wind * 1.3, e.heading));
-    const body = tint('#eef1f0', '#f0b8a8');
-    put(BALL, body, 0, 0, 0, [0.5, 0.2, 0.2]);
-    put(BALL, body, 0.45, 0, 0.12, 0.15);
-    put(CONE, '#e0a03c', 0.56, 0, 0.1, [0.06, 0.25, 0.06], 0, -Math.PI / 2);
-    for (const s of [-1, 1]) put(CUBE, '#aab4ba', -0.05, s * 0.55, 0.05 + beat * 0.25, [0.32, 0.05, 1], 0, 0, -s * beat);
-    return;
-  }
-  const put = within(b, matrix(e.pos.x, e.pos.y, standHeight(e.pos.x, e.pos.y), e.heading, 1 + wind * 0.18));
-  if (e.kind === 'boar') {
-    const hide = tint('#6b4a36', '#8a4a34');
-    put(BALL, hide, -0.1, 0, r * 0.85, [r * 1.2, r * 0.7, r * 0.62]);
-    put(CUBE, '#3a2a20', -0.15, 0, r * 1.5, [r * 1.5, 0.18, 0.12]);
-    put(BALL, hide, r * 1.05, 0, r * 0.85, [r * 0.55, r * 0.45, r * 0.42]);
-    put(CUBE, '#c98f7c', r * 1.6, 0, r * 0.75, [0.16, 0.24, 0.28]);
-    for (const s of [-1, 1]) {
-      put(CONE, '#efe6d0', r * 1.45, s * 0.2, r * 0.75, [0.06, 0.32, 0.06], 0, 0.4);
-      for (const f of [-1, 1]) put(CUBE, '#3a2a20', f * r * 0.65 + step * s * f * 0.16, s * r * 0.35, 0.22, [0.17, 0.5, 0.17]);
-    }
-    return;
-  }
-  const shell = tint('#c4543c', '#e0452c');
-  put(BALL, shell, 0, 0, r * 0.55, [r * 0.75, r * 0.38, r]);
-  for (const s of [-1, 1]) {
-    put(BALL, shell, r * (0.85 + wind * 0.25), s * r * 0.8, r * 0.6 + wind * 0.3, [r * 0.36, r * 0.24, r * 0.24]);
-    put(BALL, '#14181c', r * 0.65, s * r * 0.25, r * 0.95, 0.08);
-    for (const f of [-1, 0, 1]) put(CUBE, '#9c3f2c', f * r * 0.45 + step * s * 0.1, s * r * 1.1, r * 0.25, [0.08, 0.08, r * 0.8], 0, 0, s * 0.5);
-  }
-}
+// The painters of everything smaller than a ship: what grows and what flies.
 
 const PINES = ['#37483f', '#2f4039', '#40503f'];
 const LEAVES = ['#b5803f', '#a8713a', '#7c8248'];
@@ -154,14 +62,4 @@ export function paintTorpedo(b: Brush, e: Flying): void {
   put(BALL, '#8e2d24', 1.6, 0, 0, [0.5, 0.28, 0.28]);
   const track = Math.min(26, e.flight.age * Math.hypot(e.motion.vx, e.motion.vy));
   for (let d = 3; d < track; d += 2.2) b.batches.putSoft(BALL, matrix(e.pos.x - Math.cos(way) * d, e.pos.y - Math.sin(way) * d, 0.08, way, [1.2, 0.03, 0.35 + d * 0.03]), colour('#eaf6fa'), 0.6 * (1 - d / track));
-}
-
-export function paintGrenade(b: Brush, e: With<'pos' | 'flight'>): void {
-  b.batches.put(BALL, matrix(e.pos.x, e.pos.y, Math.max(0, groundHeight(e.pos.x, e.pos.y)) + heightOf(e.flight), 0, 0.18), colour('#1c2024'));
-}
-
-/** A pistol ball, an arrow and the like. */
-export function paintBullet(b: Brush, e: With<'pos' | 'motion' | 'flight' | 'bullet'>): void {
-  const bow = ITEMS[e.bullet.item].weapon?.style === 'bow';
-  b.batches.put(CUBE, matrix(e.pos.x, e.pos.y, standHeight(e.pos.x, e.pos.y) + 1.2, Math.atan2(e.motion.vy, e.motion.vx), bow ? [1, 0.06, 0.06] : [0.4, 0.1, 0.1]), colour(bow ? '#4a321c' : '#14181c'));
 }

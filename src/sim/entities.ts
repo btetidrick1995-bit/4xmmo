@@ -1,8 +1,5 @@
 import type { Breakage } from './components/breakage.ts';
-import type { Bullet } from './components/bullet.ts';
 import type { Cannonball } from './components/cannonball.ts';
-import type { Creature } from './components/creature.ts';
-import type { Fighter } from './components/fighter.ts';
 import type { Flight } from './components/flight.ts';
 import type { Guns } from './components/guns.ts';
 import type { Heading } from './components/heading.ts';
@@ -10,15 +7,11 @@ import type { Health } from './components/health.ts';
 import type { Hull } from './components/hull.ts';
 import type { Intent } from './components/intent.ts';
 import type { Motion } from './components/motion.ts';
-import type { Orders } from './components/orders.ts';
 import type { Patrol } from './components/patrol.ts';
-import type { Place } from './components/place.ts';
 import type { Pos } from './components/pos.ts';
 import type { Sails } from './components/sails.ts';
-import type { Thrower } from './components/thrower.ts';
 import type { Torpedo } from './components/torpedo.ts';
 import type { World } from './game.ts';
-import type { Storage } from './items.ts';
 import type { KindId } from './kinds.ts';
 
 // Entities: the things in the world. An entity is a plain object with an id, a kind, and
@@ -41,10 +34,7 @@ export interface Entity {
 
   // One optional field for each component that has state. Each is described in its own file in components/.
   breakage?: Breakage;
-  bullet?: Bullet;
   cannonball?: Cannonball;
-  creature?: Creature;
-  fighter?: Fighter;
   flight?: Flight;
   guns?: Guns;
   heading?: Heading;
@@ -52,13 +42,9 @@ export interface Entity {
   hull?: Hull;
   intent?: Intent;
   motion?: Motion;
-  orders?: Orders;
   patrol?: Patrol;
-  place?: Place;
   pos?: Pos;
   sails?: Sails;
-  storage?: Storage;
-  thrower?: Thrower;
   torpedo?: Torpedo;
 }
 
@@ -88,9 +74,9 @@ export function sweep(world: World): void {
 /**
  * Components an entity is made with or never has. Nothing gives one to an entity later or takes
  * it away, so the entities that have one can be kept in a list. A component that comes and goes,
- * as `patrol` and `orders` do, must not be named here.
+ * as `patrol` does, must not be named here.
  */
-const LASTING = ['bullet', 'cannonball', 'creature', 'fighter', 'flight', 'guns', 'hull', 'place', 'sails', 'thrower', 'torpedo'] as const satisfies Component[];
+const LASTING = ['cannonball', 'flight', 'guns', 'hull', 'sails', 'torpedo'] as const satisfies Component[];
 type Lasting = (typeof LASTING)[number];
 const lasts = (k: Component): k is Lasting => (LASTING as readonly Component[]).includes(k);
 

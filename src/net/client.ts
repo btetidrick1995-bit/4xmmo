@@ -70,10 +70,10 @@ export class Connection {
   /** Tell the server the controls: at once when they change, and a few times a second regardless. */
   input(input: PlayerInput, now: number): void {
     if (this.ws.readyState !== WebSocket.OPEN) return;
-    const body = { turn: input.turn, moveX: input.moveX ?? 0, moveY: input.moveY ?? 0, attack: input.attack ?? false, aim: input.aim ?? null, aimAt: input.aimAt ? { x: tenth(input.aimAt.x), y: tenth(input.aimAt.y) } : null };
+    const body = { turn: input.turn, aimAt: input.aimAt ? { x: tenth(input.aimAt.x), y: tenth(input.aimAt.y) } : null };
     const text = JSON.stringify(body);
-    // While aiming, on foot or with turrets, the aim changes every frame: 30 a second is plenty.
-    const wait = text === this.sent ? 250 : body.attack || body.aimAt ? 33 : 0;
+    // With turrets, the aim changes every frame: 30 a second is plenty.
+    const wait = text === this.sent ? 250 : body.aimAt ? 33 : 0;
     if (now - this.sentAt < wait) return;
     this.sent = text;
     this.sentAt = now;

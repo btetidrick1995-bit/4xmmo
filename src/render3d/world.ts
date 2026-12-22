@@ -1,11 +1,9 @@
 import * as THREE from 'three';
 import { eyeOf, FIELD } from '../camera.ts';
 import { groundHeight } from '../ground.ts';
-import { creatures } from '../sim/components/creature.ts';
 import { ships } from '../sim/components/hull.ts';
 import type { Ship } from '../sim/components/hull.ts';
 import { speed } from '../sim/components/motion.ts';
-import { isAboard } from '../sim/components/place.ts';
 import { byId } from '../sim/entities.ts';
 import type { GameEvent } from '../sim/game.ts';
 import { def, eachOf } from '../sim/kinds.ts';
@@ -15,12 +13,11 @@ import { Batches } from './batches.ts';
 import type { Brush } from './brush.ts';
 import { Effects3D } from './effects.ts';
 import { Ground } from './ground.ts';
-import { drawMarks3D } from './marks.ts';
 import { NIGHT } from './parts.ts';
 import { Sea, Wake } from './sea.ts';
 import { beginShips, paintShip } from './ship.ts';
 import { lightAt, Sky } from './sky.ts';
-import { paintBall, paintBullet, paintCreature, paintGrenade, paintPerson, paintRock, paintShell, paintTorpedo, paintTree } from './things.ts';
+import { paintBall, paintRock, paintShell, paintTorpedo, paintTree } from './things.ts';
 
 // The view of the world. It reads the state and changes nothing in
 // it. It keeps only what the world does not hold: the land it has made, smoke, spray and wakes.
@@ -66,7 +63,7 @@ export class World3D {
     return { calls: this.renderer.info.render.calls, triangles: this.renderer.info.render.triangles };
   }
 
-  /** Draw the world, and on the HUD's sheet the marks laid over it. */
+  /** Draw the world, and on the HUD's sheet the ring at the cursor. */
   draw(ctx: CanvasRenderingContext2D, s: State, events: GameEvent[]): void {
     const { cam, viewport: v, world, me } = s;
     this.look(s);
@@ -88,18 +85,11 @@ export class World3D {
       const left = ship.health.hp / def(ship, 'health').max;
       if (left < 0.5 && ship.hull.sinking === 0) this.effects.smoke(ship.pos.x, ship.pos.y, def(ship, 'hull').height + 1, 1 - left, s.dt);
     }
-    for (const p of world.players) {
-      const on = isAboard(p.person) ? byId(world, (p.person.place as { ship: number }).ship) : undefined;
-      paintPerson(b, p.person, on as Ship | undefined, p === me ? '#2f6fd6' : '#3fa860');
-    }
-    for (const e of creatures(world)) paintCreature(b, e);
     for (const e of eachOf(world, 'tree', 'pos')) paintTree(b, e);
     for (const e of eachOf(world, 'rock', 'pos')) paintRock(b, e);
     for (const e of eachOf(world, 'cannonball', 'pos', 'motion', 'flight')) paintBall(b, e);
     for (const e of eachOf(world, 'shell', 'pos', 'motion', 'flight')) paintShell(b, e);
     for (const e of eachOf(world, 'torpedo', 'pos', 'motion', 'flight')) paintTorpedo(b, e);
-    for (const e of eachOf(world, 'grenade', 'pos', 'flight')) paintGrenade(b, e);
-    for (const e of eachOf(world, 'shot', 'pos', 'motion', 'flight', 'bullet')) paintBullet(b, e);
     paintRange(b, s);
     this.effects.paint(b);
     this.batches.end();
@@ -111,7 +101,7 @@ export class World3D {
 
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.clearRect(0, 0, v.width * v.dpr, v.height * v.dpr);
-    drawMarks3D(ctx, s);
+    ctx.setTransform(v.dpr, 0, 0, v.dpr, 0, 0);
     drawReloadRing(ctx, s);
   }
 

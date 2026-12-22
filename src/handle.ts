@@ -1,4 +1,4 @@
-import { cancelGestures, chooseMount, completeHolds, endHold, keyDown, keyUp, moveMouse, release, say, select, setMuted, turnCamera, zoomBy } from './actions.ts';
+import { chooseMount, keyDown, keyUp, moveMouse, releaseKeys, say, setMuted, turnCamera, zoomBy } from './actions.ts';
 import { buttonAt } from './buttons.ts';
 import type { Button } from './buttons.ts';
 import type { Press } from './events.ts';
@@ -6,11 +6,7 @@ import { offer } from './layers.ts';
 import { step } from './outputs.ts';
 import type { Step } from './outputs.ts';
 import type { State } from './state.ts';
-import { dueHolds, orderable, pick, pointerWorld } from './view.ts';
-import { canAttack } from './sim/orders/attack.ts';
-import type { Order } from './sim/components/orders.ts';
-import type { AttackOrder } from './sim/orders/attack.ts';
-import { isAboard } from './sim/components/place.ts';
+import { pointerWorld } from './view.ts';
 
 // What the keyboard, the mouse and the buttons on screen lead to. Each function here decides
 // what was meant, and returns the state that follows and the outputs that go with it.
@@ -27,46 +23,29 @@ export function handle(s: State, press: Press, buttons: readonly Button[]): Step
       if (press.code === 'KeyM') return step(say(setMuted(down, !s.muted), s.muted ? 'Sound on' : 'Sound off'), { mute: !s.muted });
       return offer(down, (layer) => layer.key?.(down, press.code));
     }
-    case 'keyup': {
-      const up = keyUp(s, press.code);
-      // Released before the hold completed: it was a tap, so do the usual context action.
-      if (press.code === 'KeyF' && s.holds.has('KeyF')) return step(endHold(up, 'KeyF'), { send: { c: 'interact' } });
-      return step(up);
-    }
+    case 'keyup':
+      return step(keyUp(s, press.code));
     case 'mouse':
       return step(moveMouse(s, press.x, press.y));
     case 'click':
-      return click(s, press.button, press.shift, buttons);
-    case 'release':
-      return step(release(s));
+      return click(s, buttons);
     case 'wheel':
       return step(zoomBy(s, press.deltaY));
     case 'turn':
       return step(turnCamera(s, press.dx, press.dy));
     case 'blur':
-      return step(cancelGestures(s));
+      return step(releaseKeys(s));
   }
 }
 
-/** A mouse button went down on the canvas. */
-function click(s: State, button: 0 | 2, shift: boolean, buttons: readonly Button[]): Step {
-  if (button === 2) {
-    // With a ship of theirs selected, it sends her to where the mouse is, or against the ship under it. With shift, after whatever she has already been told.
-    const unit = orderable(s);
-    if (!unit) return step(s);
-    const { x, y } = pointerWorld(s);
-    const under = pick(s, x, y);
-    const attack: AttackOrder | null = under?.kind === 'ship' ? { do: 'attack', target: under.id } : null;
-    let order: Order = { do: 'move', x, y };
-    if (attack && canAttack(s.world, unit, attack)) order = attack;
-    return step(s, { play: 'click' }, { send: { c: 'order', unit: unit.id, order, queue: shift } });
-  }
-  // An open panel gets the click first if it lands on one of its buttons, whatever else is going on.
-  const pressed = s.selected || s.refit ? pressButton(s, buttons) : null;
+/** The left button went down on the canvas. */
+function click(s: State, buttons: readonly Button[]): Step {
+  // The refit screen gets the click first if it lands on one of its buttons, whatever else is going on.
+  const pressed = s.refit ? pressButton(s, buttons) : null;
   if (pressed) return step(pressed.state, ...pressed.outputs, { play: 'click' });
-  // An admin holding T is put where they click, or their ship is if they are steering her.
+  // An admin holding T has their ship put where they click.
   if (s.me.admin && s.keys.has('KeyT')) return step(s, { play: 'click' }, { send: { c: 'teleport', ...pointerWorld(s) } });
-  return offer(s, (layer) => layer.click?.(s, shift));
+  return offer(s, (layer) => layer.click?.(s));
 }
 
 /** A click on the HUD: press the button under the mouse, if there is one. Null if the click is not the HUD's. */
@@ -76,10 +55,6 @@ function pressButton(s: State, buttons: readonly Button[]): Step | null {
   switch (press.do) {
     case 'nothing':
       return step(s);
-    case 'deselect':
-      return step(select(s, null));
-    case 'act':
-      return step(s, { send: { c: 'act', ref: press.ref, id: press.id } });
     case 'choose-mount':
       return step(chooseMount(s, press.mount));
     case 'fit':
@@ -92,11 +67,4 @@ function pressButton(s: State, buttons: readonly Button[]): Step | null {
       // The screen stays open, and shows the part as fitted once the server has fitted it.
       return step(s, { send: { c: 'fit-part', ship: press.ship, slot: press.slot, part: press.part } });
   }
-}
-
-/** Act on the holds that have just completed: of F, jump overboard. */
-export function handleHeldKeys(s: State): Step {
-  const due = dueHolds(s);
-  if (!due.length) return step(s);
-  return step(completeHolds(s), ...(isAboard(s.me.person) ? [{ send: { c: 'hold' } } as const] : []));
 }

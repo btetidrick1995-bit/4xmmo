@@ -142,8 +142,6 @@ export const SHIPS = {
         [-22.5, 0, 2.8],
         [-25.8, 0, 2.1],
       ],
-      // Her wheel is on her bridge, forward of her funnels.
-      wheel: 9,
     },
     sails: { speed: 1.5, accel: 1.3, turn: 0.75, masts: [] },
     breakage: {

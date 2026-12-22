@@ -1,33 +1,20 @@
 import { each } from '../entities.ts';
-import { crewed, ownerOf } from '../game.ts';
 import type { Game } from '../game.ts';
-import { ships } from './hull.ts';
-import { isAtHelm } from './place.ts';
 
-// Intent: what an entity is trying to do this tick. Whoever is in charge of it writes it:
-// a player's held controls, a patrol, and in time a unit's orders. The systems that move
-// things and make them fight read it, and do not care who wrote it. It is the server's own,
-// and is never sent.
+// Intent: what a ship is trying to do this tick. Whoever is in charge of her writes it: a
+// player's held controls, or a patrol. The systems that sail her and turn her guns read it, and
+// do not care who wrote it. It is the server's own, and is never sent.
 
 export interface Intent {
   /** Where to hold the wheel: -1 to port, 1 to starboard. */
   turn: number;
-  /** Lie where she is: take in sail and lose way. For a ship with nobody to sail her. */
-  anchor: boolean;
-  /** The point in the world her turrets are to be kept pointing at. Without one they stay as they are. For a ship. */
+  /** The point in the world her turrets are to be kept pointing at. Without one they stay as they are. */
   aimAt?: { x: number; y: number };
-  /** Which way to walk or swim, in the world's axes (x east, y south). No longer than 1. */
-  moveX: number;
-  moveY: number;
-  /** Swing, or shoot, at whatever is in front. */
-  attack: boolean;
-  /** The way to face to do it. Without one, a swing turns to the nearest creature in reach. */
-  aim?: number;
 }
 
 /** Trying to do nothing. */
 export function idle(): Intent {
-  return { turn: 0, anchor: false, moveX: 0, moveY: 0, attack: false };
+  return { turn: 0 };
 }
 
 /** What something with no intent of its own is taken to want. */
@@ -41,41 +28,12 @@ export function clearIntents(game: Game): void {
   for (const e of each(game, 'intent')) e.intent = idle();
 }
 
-/**
- * Each player's held controls become the intent of what they are in charge of: their own
- * body, the ship they are steering, and any ship of theirs with nobody aboard, which lies at anchor.
- */
+/** Each player's held controls become the intent of their ship, while she floats. */
 export function stepPilots(game: Game): void {
-  for (const p of game.players) {
-    const { input } = p;
-    const body = p.person.intent;
-    if (body) {
-      // A direction, not a speed: anything longer than a full push is cut back to one, keeping its heading.
-      let moveX = Number.isFinite(input.moveX) ? input.moveX! : 0;
-      let moveY = Number.isFinite(input.moveY) ? input.moveY! : 0;
-      const len = Math.hypot(moveX, moveY);
-      if (len > 1) {
-        moveX /= len;
-        moveY /= len;
-      }
-      body.moveX = moveX;
-      body.moveY = moveY;
-      body.attack = !!input.attack;
-      body.aim = Number.isFinite(input.aim) ? input.aim : undefined;
-    }
-  }
-  for (const s of ships(game)) {
-    if (s.owner === undefined || !s.intent || s.hull.sinking > 0) continue;
-    const owner = ownerOf(game, s);
-    // Walking the deck, the wheel centres and she holds her course under the sail already set.
-    if (!owner || !crewed(game, s)) {
-      s.intent.anchor = true;
-      continue;
-    }
-    if (isAtHelm(owner.person)) {
-      s.intent.turn = clampUnit(owner.input.turn);
-      const { aimAt } = owner.input;
-      if (aimAt && Number.isFinite(aimAt.x) && Number.isFinite(aimAt.y)) s.intent.aimAt = { x: aimAt.x, y: aimAt.y };
-    }
+  for (const { ship, input } of game.players) {
+    if (!ship.intent || ship.hull.sinking > 0) continue;
+    ship.intent.turn = clampUnit(input.turn);
+    const { aimAt } = input;
+    if (aimAt && Number.isFinite(aimAt.x) && Number.isFinite(aimAt.y)) ship.intent.aimAt = { x: aimAt.x, y: aimAt.y };
   }
 }

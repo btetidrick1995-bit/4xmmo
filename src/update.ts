@@ -1,7 +1,7 @@
 import { closeStale, news, takeWorld, tick, updateCamera } from './actions.ts';
 import type { Button } from './buttons.ts';
 import type { Press } from './events.ts';
-import { handle, handleHeldKeys } from './handle.ts';
+import { handle } from './handle.ts';
 import type { Output, Step } from './outputs.ts';
 import type { Viewport } from './render/frame.ts';
 import type { GameEvent, World } from './sim/game.ts';
@@ -42,7 +42,6 @@ export function update(s: State, input: FrameInput): Step {
   for (const press of input.keyPresses) s = take(handle(s, press, input.buttons));
   s = news(s, input.events);
   s = closeStale(s);
-  s = take(handleHeldKeys(s));
   s = updateCamera(s);
   return { state: s, outputs };
 }

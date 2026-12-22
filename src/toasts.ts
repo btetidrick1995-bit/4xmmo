@@ -32,15 +32,8 @@ export function textToast(text: string, now: number): Toast {
   return { key: 'text', text, tone: 'plain', at: now };
 }
 
-/**
- * The toast for something that happened in the world, if it is worth one. `me` is your player id:
- * some news is only news to the one it happened to.
- */
-export function toastFor(e: GameEvent, me: number, now: number): Toast | null {
+/** The toast for something that happened in the world, if it is worth one. */
+export function toastFor(e: GameEvent, now: number): Toast | null {
   if (e.type === 'broke') return { key: `broke:${e.what}`, text: LOST[e.what], tone: 'bad', at: now };
-  if (e.type === 'player-die' && e.player === me) {
-    // This one stays up longer than the rest.
-    return { key: 'died', text: 'You were killed. Your gold is lost.', tone: 'bad', at: now + 1500 };
-  }
   return null;
 }

@@ -1,14 +1,6 @@
-import { addItem } from './items.ts';
-import type { ItemId } from './items.ts';
-import { STARTING_GRENADES, stepThrowers } from './components/thrower.ts';
 import { makeRng, TAU } from './math.ts';
-import { homeSpawns, respawnCreatures, separateCreatures, spawnCreature, stepCreatures } from './components/creature.ts';
-import type { CreatureSpawn } from './components/creature.ts';
 import { stepHealth } from './components/health.ts';
-import { stepFighters } from './components/fighter.ts';
 import { applyCommands } from './commands.ts';
-import { stepBullets } from './components/bullet.ts';
-import { stepBursts } from './components/burst.ts';
 import { stepCannonballs } from './components/cannonball.ts';
 import { stepTorpedoes } from './components/torpedo.ts';
 import { remove, sweep } from './entities.ts';
@@ -20,15 +12,12 @@ import { face } from './components/heading.ts';
 import { mend } from './components/health.ts';
 import { createShip, raise, separateShips, ships, SINK_TIME, stepGrounding, stepSinking } from './components/hull.ts';
 import { clearIntents, stepPilots } from './components/intent.ts';
-import { stepOrders } from './components/orders.ts';
 import type { Ship } from './components/hull.ts';
 import { stepChunks } from './chunks.ts';
 import { stepFootprints } from './components/footprint.ts';
 import type { Obstacles } from './components/footprint.ts';
 import { drive } from './components/motion.ts';
 import { ENEMY_KINDS, MAX_ENEMIES, openWaterNearHome, respawnEnemies, spawnEnemy, stepPatrols } from './components/patrol.ts';
-import { availableAction, canBoard, createPerson, goOverboard, interact as personInteract, isAboard, isAtHelm, putAshore, standAtHelm, stepWalking } from './components/place.ts';
-import type { Action, Person } from './components/place.ts';
 import { place } from './components/pos.ts';
 import { makeWhole, stepBreakage } from './components/breakage.ts';
 import type { SpotSort } from './components/breakage.ts';
@@ -41,42 +30,26 @@ export type Surface = 'hull' | 'structure' | 'land' | 'water';
 /** Things that happened this step, for the renderer (and later, the network) to react to. */
 type Happening =
   | { type: 'fire'; x: number; y: number; dir: number }
-  | { type: 'splash'; x: number; y: number }
   /** Shot came down: `shot` is its kind, `surface` is what on, `dir` the way it was going. On a hull, `ship` is hers and `z` how high it struck; on a structure, `on` is its kind. */
   | { type: 'impact'; x: number; y: number; shot: KindId; surface: Surface; dir: number; ship?: number; on?: KindId; z?: number }
   /** Something on a ship is broken by a hit: told to whoever she belongs to. */
   | { type: 'broke'; x: number; y: number; what: SpotSort }
-  | { type: 'sunk'; x: number; y: number }
-  | { type: 'swing'; x: number; y: number; dir: number; armed: boolean }
-  | { type: 'shoot'; x: number; y: number; dir: number; item: ItemId }
-  | { type: 'shot-spent'; x: number; y: number }
-  /** A grenade leaves a hand, and one goes off. One that lands in the sea is a `splash`. */
-  | { type: 'throw'; x: number; y: number }
-  | { type: 'explode'; x: number; y: number }
-  | { type: 'creature-hit'; x: number; y: number }
-  | { type: 'creature-die'; x: number; y: number }
-  | { type: 'player-hit'; x: number; y: number }
-  | { type: 'player-die'; x: number; y: number; player: number };
+  | { type: 'sunk'; x: number; y: number };
 
 /** `to` names the one player an event concerns; without it, everyone in sight hears of it. */
 export type GameEvent = Happening & { to?: number };
 
-/** Someone playing: their ship, their body, and what they are currently asking for. */
+/** Someone playing: who they are, their ship, and what they are currently asking of her. */
 export interface Player {
   id: number;
   name: string;
-  /**
-   * The ship they are aboard, or the one they were last aboard. They may own
-   * others (see `fleet`); those lie wherever they were left.
-   */
+  /** Their ship. They have one, and are always at her helm. */
   ship: Ship;
-  /** Their own body. */
-  person: Person;
   input: PlayerInput;
   kills: number;
-  /** What they have to spend. It is earned by sinking ships and lost when they die. */
+  /** What they have to spend. It is earned by sinking ships and lost when their ship goes down. */
   gold: number;
-  /** May they do what only someone running the game may, such as putting themselves anywhere (see `teleport`)? */
+  /** May they do what only someone running the game may, such as putting their ship anywhere (see `teleport`)? */
   admin: boolean;
 }
 
@@ -89,7 +62,7 @@ export interface World {
   time: number;
   /** Everyone in the world. The rules treat them all alike. */
   players: Player[];
-  /** Everything in the world but the players, of whatever kind (see entities.ts): what sails, what grows, what lives wild, what flies and what lies loose. */
+  /** Everything in the world but the players, of whatever kind (see entities.ts): what sails, what grows and what flies. */
   entities: Entity[];
   /** Everything that stands in the way, arranged for finding what is near a point (see footprint.ts). The server gathers them at the start of each step; a client is not sent them. */
   obstacles?: Obstacles;
@@ -107,22 +80,13 @@ export interface Game extends World {
   nextId: number;
   /** The chunks whose trees and rocks have been put into the world (see chunks.ts). */
   chunks: Set<string>;
-  /** Where creatures live, and how long until each empty one is filled again. */
-  creatureSpawns: CreatureSpawn[];
 }
 
 export interface PlayerInput {
-  /** Rudder order while at the helm. */
+  /** Where the rudder is held: -1 to port, 1 to starboard. */
   turn: number;
-  /** Walk / swim direction while off the ship (world axes: x east, y south). */
-  moveX?: number;
-  moveY?: number;
-  /** Swing at whatever is in front of you (on foot only). */
-  attack?: boolean;
-  /** The point in the world her turrets are to follow, while at the helm of a ship that has any. */
+  /** The point in the world her turrets are to follow, if she has any. */
   aimAt?: { x: number; y: number };
-  /** World angle to swing toward. Without it, a swing faces the nearest creature in range. */
-  aim?: number;
 }
 
 /** A world with nobody in it yet. Players arrive through `addPlayer`. */
@@ -138,22 +102,10 @@ export function createWorld(seed = 1): Game {
     nextId: 1,
     entities: [],
     chunks: new Set(),
-    creatureSpawns: homeSpawns(),
   };
-  for (let i = 0; i < game.creatureSpawns.length; i++) spawnCreature(game, i);
   // Start with one of each so every class is on show.
   for (const kind of ENEMY_KINDS) spawnEnemy(game, kind);
   return game;
-}
-
-/** Jump over the side of the ship they are aboard. Nothing, if they are aboard none. */
-export function jumpOverboard(who: Player): void {
-  if (isAboard(who.person)) goOverboard(who.person, who.ship);
-}
-
-/** Every ship a player owns, oldest first. */
-export function fleet(world: World, who: Player): Ship[] {
-  return ships(world).filter((s) => s.owner === who.id);
 }
 
 /** The player with this id, if they are in the world. */
@@ -167,48 +119,6 @@ export function ownerOf(world: World, ship: Ship): Player | null {
   return world.players.find((p) => p.id === ship.owner) ?? null;
 }
 
-/** Is anyone aboard her? An owned ship with nobody aboard lies where she was left. */
-export function crewed(world: World, ship: Ship): boolean {
-  const owner = ownerOf(world, ship);
-  return !!owner && owner.ship === ship && isAboard(owner.person);
-}
-
-/** The ship of theirs a player in the water or ashore could climb aboard right now: the nearest in reach. */
-export function boardable(world: World, who: Player): Ship | null {
-  let best: Ship | null = null;
-  let bestD = Infinity;
-  for (const s of ships(world)) {
-    if (s.owner !== who.id || !canBoard(who.person, s)) continue;
-    const d = Math.hypot(s.pos.x - who.person.pos.x, s.pos.y - who.person.pos.y);
-    if (d < bestD) {
-      bestD = d;
-      best = s;
-    }
-  }
-  return best;
-}
-
-/** What pressing the interact key would do right now. */
-export function action(world: World, who: Player): Action | null {
-  const c = who.person;
-  if (isAboard(c)) return availableAction(c, who.ship);
-  return boardable(world, who) ? 'board' : null;
-}
-
-/** Climb aboard one of their ships. She becomes the ship they sail. */
-export function board(who: Player, ship: Ship): boolean {
-  if (ship.owner !== who.id || !canBoard(who.person, ship)) return false;
-  who.ship = ship;
-  personInteract(who.person, ship);
-  return true;
-}
-
-export function interact(game: Game, who: Player): Action | null {
-  if (isAboard(who.person)) return personInteract(who.person, who.ship);
-  const ship = boardable(game, who);
-  return ship && board(who, ship) ? 'board' : null;
-}
-
 /** How far apart ships lie at anchor at home, in metres, and how far out from the middle of a row each place in it is, the nearest first. */
 const ANCHORED_APART = 50;
 const ROW = [0, 1, -1, 2, -2];
@@ -218,7 +128,7 @@ function bringHome(game: Game, ship: Ship): void {
   drive(ship.motion, 0, 0);
   stow(ship.sails);
   raise(ship.hull);
-  const out = HOME.spawn.facing;
+  const { out } = HOME.anchorage;
   const others = ships(game).filter((o) => o !== ship);
   face(ship, out);
   for (let k = 0; k < 60; k++) {
@@ -231,37 +141,20 @@ function bringHome(game: Game, ship: Ship): void {
   }
 }
 
-/**
- * An admin puts themselves somewhere, for looking at the world and trying things out. At the
- * helm it is their ship that goes, and they with her, but only to open water. Otherwise it is
- * they alone: off whatever ship they are aboard, to stand or swim at the spot.
- */
+/** An admin puts their ship somewhere, for looking at the world and trying things out. Only open water will do. */
 export function teleport(who: Player, x: number, y: number): void {
-  if (!who.admin) return;
-  const ship = who.ship;
-  if (isAtHelm(who.person) && ship.hull.sinking === 0) {
-    if (nearLand(x, y, def(ship, 'hull').length / 2)) return;
-    place(ship.pos, x, y);
-    drive(ship.motion, 0, 0);
-    return;
-  }
-  putAshore(who.person, x, y, who.person.heading);
+  const { ship } = who;
+  if (!who.admin || ship.hull.sinking > 0 || nearLand(x, y, def(ship, 'hull').length / 2)) return;
+  place(ship.pos, x, y);
+  drive(ship.motion, 0, 0);
 }
 
-/** Put a person on the home beach. */
-function bringAshore(c: Person): void {
-  putAshore(c, HOME.spawn.x, HOME.spawn.y, HOME.spawn.facing);
-}
-
-/** Someone joins the world: a ship at anchor at home, and them standing on the beach. */
+/** Someone joins the world, at the helm of a ship at anchor at home. */
 export function addPlayer(game: Game, name: string, kind: KindId = 'brig'): Player {
   const id = game.nextId++;
   const ship = createShip(game, kind, 0, 0, id);
   bringHome(game, ship);
-  const person = createPerson(game, id, ship);
-  addItem(person.storage, 'grenade', STARTING_GRENADES);
-  bringAshore(person);
-  const player: Player = { id, name, ship, person, input: { turn: 0 }, kills: 0, gold: 0, admin: false };
+  const player: Player = { id, name, ship, input: { turn: 0 }, kills: 0, gold: 0, admin: false };
   game.players.push(player);
   return player;
 }
@@ -271,16 +164,12 @@ const START_NPCS = 5;
 const START_RING_MIN = 90;
 const START_RING_SPREAD = 80;
 
-/**
- * A player who has just joined starts afloat instead of on the beach: their ship in open water,
- * them at her helm, and a ring of NPC ships close around them.
- */
+/** A player who has just joined starts in open water instead of at anchor at home, with a ring of NPC ships close around them. */
 export function startAtSea(game: Game, who: Player): void {
   const ship = who.ship;
   const at = openWaterNearHome(game);
   place(ship.pos, at.x, at.y);
   face(ship, game.rng() * TAU - Math.PI);
-  standAtHelm(who.person, ship);
   for (let i = 0; i < START_NPCS; i++) {
     // Evenly round the ship, with a little give so they do not form a perfect circle.
     const a = ((i + game.rng() * 0.5) / START_NPCS) * TAU;
@@ -292,18 +181,10 @@ export function startAtSea(game: Game, who: Player): void {
   }
 }
 
-/** Another ship for someone who already has one. She arrives at home, empty, with nobody aboard. */
-export function addShip(game: Game, who: Player, kind: KindId = 'brig'): Ship {
-  const ship = createShip(game, kind, 0, 0, who.id);
-  bringHome(game, ship);
-  return ship;
-}
-
-/** Someone leaves, and their ships and their body go with them. */
+/** Someone leaves, and their ship goes with them. */
 export function removePlayer(game: Game, who: Player): void {
   game.players = game.players.filter((p) => p !== who);
-  for (const s of fleet(game, who)) remove(s);
-  remove(who.person);
+  remove(who.ship);
 }
 
 /** Gold a player is paid for sinking a ship. */
@@ -319,25 +200,19 @@ export function spend(who: Player, n: number): void {
   who.gold -= n;
 }
 
-/** A player has died, and all their gold is gone. */
+/** A player's ship has gone down, and all their gold with her. */
 export function loseGold(who: Player): void {
   who.gold = 0;
 }
 
-/**
- * A player's sunk ship comes back at home, empty. If they went down with her, they have died:
- * they are at her helm again, without their gold.
- */
-function refloat(game: Game, who: Player, s: Ship): void {
-  const wasAboard = who.ship === s && isAboard(who.person);
-  mend(s.health, def(s, 'health'));
-  makeReady(s.guns);
-  makeWhole(s);
-  bringHome(game, s);
-  if (wasAboard) {
-    standAtHelm(who.person, s);
-    loseGold(who);
-  }
+/** A player's sunk ship comes back at home, whole and at anchor, and they have lost their gold. */
+function refloat(game: Game, who: Player): void {
+  const { ship } = who;
+  mend(ship.health, def(ship, 'health'));
+  makeReady(ship.guns);
+  makeWhole(ship);
+  bringHome(game, ship);
+  loseGold(who);
 }
 
 /** Ships that have finished sinking leave the world. A player's comes back at home; an enemy is gone. */
@@ -345,7 +220,7 @@ function removeSunk(game: Game): void {
   for (const s of ships(game)) {
     if (s.hull.sinking <= SINK_TIME) continue;
     const owner = ownerOf(game, s);
-    if (owner) refloat(game, owner, s);
+    if (owner) refloat(game, owner);
     else remove(s);
   }
 }
@@ -362,7 +237,6 @@ export function stepGame(game: Game, dt: number): void {
   // Decide: everything that acts is given its intent, by whoever is in charge of it.
   clearIntents(game);
   stepPilots(game);
-  stepOrders(game);
   stepPatrols(game, dt);
 
   // Act.
@@ -371,18 +245,10 @@ export function stepGame(game: Game, dt: number): void {
   stepGrounding(game, dt);
   stepGuns(game, dt);
   separateShips(game);
-  stepWalking(game, dt);
-  stepFighters(game, dt);
-  stepBullets(game, dt);
   stepHealth(game, dt);
   stepBreakage(game, dt);
-  stepCreatures(game, dt);
-  separateCreatures(game);
-  respawnCreatures(game, dt);
   stepCannonballs(game, dt);
   stepTorpedoes(game, dt);
-  stepThrowers(game, dt);
-  stepBursts(game, dt);
   removeSunk(game);
   respawnEnemies(game, dt);
   sweep(game);

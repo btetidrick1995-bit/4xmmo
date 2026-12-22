@@ -1,27 +1,15 @@
 // Headless sanity check of the sailing model: node scripts/sim-check.ts
-import { PERSON_RADIUS } from '../src/sim/components/place.ts';
-import { availableAction, goOverboard, helmPosition, isAboard, isAtHelm, isSwimming, putAshore, standAtHelm, standOnDeck, WALK_SPEED } from '../src/sim/components/place.ts';
-import { action, addPlayer, addShip, BOUNTY, earn, spend, fleet, interact, playerById, removePlayer, startAtSea, stepGame } from '../src/sim/game.ts';
-import { addItem, createStorage, restoreItems, storageUsed } from '../src/sim/items.ts';
-import { creatures, spawnCreature } from '../src/sim/components/creature.ts';
-import type { CreatureEntity } from '../src/sim/components/creature.ts';
-import { remove } from '../src/sim/entities.ts';
+import { addPlayer, BOUNTY, earn, spend, removePlayer, startAtSea, stepGame } from '../src/sim/game.ts';
 import { createWorld } from '../src/sim/game.ts';
 import { wrapAngle } from '../src/sim/math.ts';
 import { CHUNK } from '../src/sim/chunks.ts';
-import { looseBullet } from '../src/sim/components/bullet.ts';
-import { lob } from '../src/sim/components/burst.ts';
-import { directionAwayFromNearestObstacle, distanceToNearestObstacle, firstObstacleBetween } from '../src/sim/components/footprint.ts';
-import { face } from '../src/sim/components/heading.ts';
-import { act, inspect, pickAt } from '../src/sim/inspect.ts';
+import { firstObstacleBetween } from '../src/sim/components/footprint.ts';
 import { applyCommand, queueCommand } from '../src/sim/commands.ts';
-import { BLAST_RADIUS, STARTING_GRENADES, THROW_RANGE, THROW_TIME, throwGrenade } from '../src/sim/components/thrower.ts';
 import { loneShip, seenBy, shipAt, soloGame } from './solo.ts';
 import { byId, create, each, remove as removeEntity } from '../src/sim/entities.ts';
 import type { Component, Entity } from '../src/sim/entities.ts';
 import { checkKinds, def, eachOf, kindDef, KINDS, MAX_HULL_CIRCLES } from '../src/sim/kinds.ts';
 import type { KindId } from '../src/sim/kinds.ts';
-import type { World } from '../src/sim/game.ts';
 import type { Game, Player, PlayerInput } from '../src/sim/game.ts';
 import { Ledger, Picture, toldNothing } from '../src/net/changes.ts';
 import { between, decode } from '../src/net/wire.ts';
@@ -39,8 +27,7 @@ import { batteryLoaded, batteryOf, bears, canFire, fit, fitBlock, gunReach, guns
 import type { Mount } from '../src/sim/components/guns.ts';
 import { becomeBlock, collideShip, hullMetBetween, hullShape, pointInHull, rebuild, separateShips, ships, SINK_TIME } from '../src/sim/components/hull.ts';
 import type { Ship } from '../src/sim/components/hull.ts';
-import { drive, speed } from '../src/sim/components/motion.ts';
-import { ARRIVE } from '../src/sim/orders/move.ts';
+import { speed } from '../src/sim/components/motion.ts';
 import { ENEMY_KINDS, spawnEnemy } from '../src/sim/components/patrol.ts';
 import { orderSail, partBlock, restoreParts, sail, stow, topSpeed } from '../src/sim/components/sails.ts';
 import { blobRadius, directionAwayFromShape, distanceToShape } from '../src/sim/shapes.ts';
@@ -48,57 +35,12 @@ import type { Shape } from '../src/sim/shapes.ts';
 import { directionAwayFromNearestLand, distanceToNearestShoreline, firstPointWithin, HOME, islandInCell, onLand } from '../src/sim/islands.ts';
 
 const STEP = 1 / 60;
-/** A kind of creature laid out flat, as the checks read one. */
-function flatKind(id: 'crab' | 'boar' | 'gull') {
-  const k = kindDef(id);
-  return { id, name: k.name, maxHp: k.health!.max, radius: k.body!.radius, flies: k.body!.flies, ...k.creature! };
-}
-const CRAB = flatKind('crab');
-const BOAR = flatKind('boar');
-const GULL = flatKind('gull');
-const FLAT_KINDS: Record<string, ReturnType<typeof flatKind>> = { crab: CRAB, boar: BOAR, gull: GULL };
-
-/** A creature as the checks read and move one: laid out flat, over the entity itself. */
-class CreatureView {
-  e: CreatureEntity;
-  constructor(e: CreatureEntity) { this.e = e; }
-  get id() { return this.e.id; }
-  get kind() { return FLAT_KINDS[this.e.kind]; }
-  get x() { return this.e.pos.x; }
-  set x(v: number) { this.e.pos.x = v; }
-  get y() { return this.e.pos.y; }
-  set y(v: number) { this.e.pos.y = v; }
-  get hp() { return this.e.health.hp; }
-  get state() { return this.e.creature.state; }
-  get homeX() { return this.e.creature.homeX; }
-  set homeX(v: number) { this.e.creature.homeX = v; }
-  get homeY() { return this.e.creature.homeY; }
-  set homeY(v: number) { this.e.creature.homeY = v; }
-}
-const viewOf = (e: CreatureEntity) => new CreatureView(e);
-/** Every creature in a world. */
 /** The world as this player's client would have it, had they just joined. */
 function seenOf(g: Game, who: Player): Snapshot {
   const ledger = new Ledger();
   ledger.look(g);
   return new Picture().add(JSON.parse(ledger.tell(g, who, toldNothing(), 1, 0, [])));
 }
-const creaturesOf = (g: World) => [...creatures(g)].map(viewOf);
-/** Is it still in the world? */
-const alive = (m: CreatureView) => !m.e.removed;
-/** Take every creature out of a world. */
-const clearCreatures = (g: World) => { for (const e of creatures(g)) remove(e); };
-
-/** The bullets in flight in a world or a snapshot, laid out flat for the checks to read. */
-function shotsIn(world: { entities: Entity[] }) {
-  return world.entities.filter((e) => e.bullet && !e.removed).map((e) => ({ id: e.id, ...e.pos!, ...e.motion!, ...e.flight!, item: e.bullet!.item }));
-}
-
-/** The grenades in the air in a world or a snapshot, laid out flat for the checks to read. */
-function grenadesIn(world: { entities: Entity[] }) {
-  return world.entities.filter((e) => e.kind === 'grenade' && !e.removed).map((e) => ({ id: e.id, ...e.pos!, ...e.motion!, ...e.flight! }));
-}
-
 /** One step of the world with the player's controls held as given. */
 function tick(g: Game, input: PlayerInput, dt: number): void {
   g.local.input = input;
@@ -363,7 +305,7 @@ check('out of range falls short', far.hulk.health.hp === def(far.hulk, 'health')
 {
   const g = soloGame(1, SPAWN);
   const scan = (...has: Component[]) => g.entities.filter((e) => !e.removed && has.every((k) => e[k] !== undefined)).map((e) => e.id).join();
-  const asks: Component[][] = [['hull'], ['pos', 'hull', 'guns'], ['cannonball', 'pos'], ['place'], ['creature', 'health'], ['pos', 'patrol']];
+  const asks: Component[][] = [['hull'], ['pos', 'hull', 'guns'], ['cannonball', 'pos'], ['health'], ['pos', 'patrol']];
   const wrong: string[] = [];
   const compare = (when: string) => {
     for (const ask of asks) if ([...each(g, ...ask)].map((e) => e.id).join() !== scan(...ask)) wrong.push(`${ask.join('+')} ${when}`);
@@ -506,7 +448,6 @@ check('out of range falls short', far.hulk.health.hp === def(far.hulk, 'health')
     { c: 'fit', ship: moored.id, mount: 0, gun: 7 },
     { c: 'fit', ship: 'her', mount: 0, gun: 'light-cannon' },
     { c: 'fit', ship: stranger.id, mount: 0, gun: 'light-cannon' },
-    { c: 'fit', ship: home.local.person.id, mount: 0, gun: 'light-cannon' },
   ]) applyCommand(home, me, bad);
   const notHers = fitBlock(stranger, 0, 'light-cannon', me);
   const refused = gunsOf(moored) === asBuilt && gunsOf(stranger) === asBuilt && me.gold === 1000 && notHers === 'Not your ship';
@@ -543,8 +484,6 @@ check('out of range falls short', far.hulk.health.hp === def(far.hulk, 'health')
   const paths = (['light-cannon', 'cannon', 'heavy-cannon'] as const).map((id) => `${GUNS[id].name} ${GUNS[id].price} → ${GUNS[GUNS[id].upgradeTo].name} ${GUNS[GUNS[id].upgradeTo].price}`);
   const dearer = (['light-cannon', 'cannon', 'heavy-cannon'] as const).every((id) => GUNS[GUNS[id].upgradeTo].price === 2 * GUNS[id].price);
   check('a bronze gun costs twice the gold, goes where an iron one of its size goes, and each iron gun names the bronze one it is changed for', noGold === 'Not enough gold' && bronzed && tooBig === 'Too big for this mount' && dearer, `with 49 gold: ${noGold}; ${paths.join(', ')}`);
-  const shown = inspect(home, { kind: 'ship', id: moored.id }, home.local)!.info.lines.flatMap((l) => (l.t === 'text' && l.right?.startsWith('×') ? [`${l.left} ${l.right}`] : []));
-  check('the detail view of a ship says how many she has of each sort of gun', shown.join(', ') === 'Iron cannon × 6, Iron light cannon × 1, Bronze cannon × 1', shown.join(', '));
   {
     // Four bronze cannon to starboard against a hulk 60 m off: four cannonballs at 8, each made 10 by the gun.
     const { g, hulk } = gunnery(60, 0);
@@ -565,7 +504,6 @@ check('out of range falls short', far.hulk.health.hp === def(far.hulk, 'health')
     orderFire(ship, ship.pos.x + 80 * Math.cos(ship.heading + Math.PI / 2), ship.pos.y + 80 * Math.sin(ship.heading + Math.PI / 2));
     for (let i = 0; i < 1 / STEP; i++) tick(g, { turn: 0 }, STEP);
     ship.health.hp = 40;
-    ship.orders = [{ do: 'move', x: SPAWN.x + 200, y: SPAWN.y }];
     earn(me, 1200);
     const before = { id: ship.id, owner: ship.owner, x: ship.pos.x, y: ship.pos.y, heading: ship.heading, vx: ship.motion.vx, vy: ship.motion.vy, notch: ship.sails.notch, set: ship.sails.set, reloading: ship.guns.mounts.filter((gun) => gun.reload > 0).length };
     const allowed = becomeBlock(ship, 'reaver', me);
@@ -574,14 +512,14 @@ check('out of range falls short', far.hulk.health.hp === def(far.hulk, 'health')
     check('a ship changed for another kind is the same ship: her id, owner, place, heading, way and sail are kept', allowed === '' && ship.kind === 'reaver' && same && speed(ship.motion) > 5, `a ${kindDef(ship.kind).name}, id ${ship.id}, still making ${speed(ship.motion).toFixed(1)} m/s with ${ship.sails.notch} of sail ordered`);
     const standard = def(ship, 'guns').mounts;
     const armed = ship.guns.mounts.length === standard.length && ship.guns.mounts.every((gun, i) => gun.gun === (standard[i].standard ?? null) && gun.reload === 0 && gun.fireIn === -1);
-    check('she is unhurt, carries the new kind\'s standard guns, loaded, and her orders are forgotten', ship.health.hp === KINDS.reaver.health.max && before.reloading > 0 && armed && standard.length === 10 && ship.orders?.length === 0, `hull 40 → ${ship.health.hp}; ${ship.guns.mounts.length} guns, ${ship.guns.mounts.filter((gun) => gun.reload > 0).length} loading where ${before.reloading} were; ${ship.orders?.length} orders`);
+    check('she is unhurt, carries the new kind\'s standard guns, loaded', ship.health.hp === KINDS.reaver.health.max && before.reloading > 0 && armed && standard.length === 10, `hull 40 → ${ship.health.hp}; ${ship.guns.mounts.length} guns, ${ship.guns.mounts.filter((gun) => gun.reload > 0).length} loading where ${before.reloading} were`);
     check('the price of the new kind is paid in gold', me.gold === 200 && KINDS.reaver.hull.price === 1000, `1200 gold → ${me.gold}`);
     // She still sails and fights as any ship of her new kind: under full sail, and firing to starboard.
     for (let i = 0; i < 6 / STEP; i++) tick(g, { turn: 0.3 }, STEP);
     const fired = orderFire(ship, ship.pos.x + 80 * Math.cos(ship.heading + Math.PI / 2), ship.pos.y + 80 * Math.sin(ship.heading + Math.PI / 2));
     for (let i = 0; i < 2 / STEP; i++) tick(g, { turn: 0 }, STEP);
     const loading = ship.guns.mounts.filter((gun) => gun.reload > 0).length;
-    check('a ship that has been changed still sails and fires', fired && loading === 5 && speed(ship.motion) > topSpeed(ship) * 0.9 && isAtHelm(g.person), `${speed(ship.motion).toFixed(1)} m/s of ${topSpeed(ship).toFixed(1)}; ${loading} guns of a side fired`);
+    check('a ship that has been changed still sails and fires', fired && loading === 5 && speed(ship.motion) > topSpeed(ship) * 0.9, `${speed(ship.motion).toFixed(1)} m/s of ${topSpeed(ship).toFixed(1)}; ${loading} guns of a side fired`);
   }
   {
     // What is refused costs nothing and changes nothing: too little gold, a kind hers is not changed for, what is not a kind of ship or not a kind at all, a ship going down, and somebody else's.
@@ -596,12 +534,11 @@ check('out of range falls short', far.hulk.health.hp === def(far.hulk, 'health')
       { c: 'upgrade-ship', ship: ship.id, to: 'sloop' },
       { c: 'upgrade-ship', ship: ship.id, to: 'brig' },
       { c: 'upgrade-ship', ship: ship.id, to: 'cutter' },
-      { c: 'upgrade-ship', ship: ship.id, to: 'person' },
+      { c: 'upgrade-ship', ship: ship.id, to: 'tree' },
       { c: 'upgrade-ship', ship: ship.id, to: 'toString' },
       { c: 'upgrade-ship', ship: ship.id, to: 7 },
       { c: 'upgrade-ship', ship: 'her', to: 'reaver' },
       { c: 'upgrade-ship', ship: stranger.id, to: 'reaver' },
-      { c: 'upgrade-ship', ship: g.person.id, to: 'reaver' },
     ]) applyCommand(g, me, bad);
     spend(me, 1);
     applyCommand(g, me, { c: 'upgrade-ship', ship: ship.id, to: 'reaver' });
@@ -666,7 +603,6 @@ check('out of range falls short', far.hulk.health.hp === def(far.hulk, 'health')
       { c: 'fit-part', ship: ship.id, part: 'fine' },
       { c: 'fit-part', ship: 'her', slot: 'cloth', part: 'fine' },
       { c: 'fit-part', ship: stranger.id, slot: 'cloth', part: 'fine' },
-      { c: 'fit-part', ship: g.person.id, slot: 'cloth', part: 'fine' },
     ]) applyCommand(g, me, bad);
     const untouched = JSON.stringify([ship.sails.fitted, stranger.sails.fitted]) === '[{"cloth":"canvas","rudder":"plain"},{"cloth":"canvas","rudder":"plain"}]' && me.gold === 149;
     earn(me, 1);
@@ -694,26 +630,6 @@ check('out of range falls short', far.hulk.health.hp === def(far.hulk, 'health')
     applyCommand(g, g.local, { c: 'upgrade-ship', ship: ship.id, to: 'sloop' });
     const asSloop = ship.guns.mounts.map((gun) => gun.gun ?? 'none').join(' ');
     check('nothing fitted is carried over: a cutter with a gun bought for her becomes a sloop with a sloop\'s guns', asCutter === 'light-cannon light-cannon none none none bronze-light-cannon' && ship.kind === 'sloop' && asSloop === 'light-cannon light-cannon light-cannon light-cannon' && g.local.gold === 0, `${asCutter} → ${asSloop}; ${g.local.gold} gold left of 400`);
-  }
-  {
-    // Whoever is aboard stays aboard. At the helm they are still at the helm, which is where the new hull has it. On deck, at a brig's rail, which is
-    // wider than a Reaver's, they are inside the Reaver's rail by the end of the tick in which she was changed.
-    const g = soloGame(1, SPAWN, 'sloop');
-    earn(g.local, 600);
-    queueCommand(g, g.local, { c: 'upgrade-ship', ship: g.player.id, to: 'brig' });
-    tick(g, { turn: 0 }, STEP);
-    const helm = helmPosition(g.player);
-    const atWheel = isAtHelm(g.person) && Math.hypot(g.person.pos.x - (g.player.pos.x + Math.cos(g.player.heading) * helm.x), g.person.pos.y - (g.player.pos.y + Math.sin(g.player.heading) * helm.x)) < 1e-6 && helm.x === -KINDS.brig.hull.length * 0.3;
-    const d = soloGame(1, SPAWN);
-    earn(d.local, 1000);
-    const rail = (KINDS.brig.hull.beam / 2) * 0.74 - PERSON_RADIUS;
-    standOnDeck(d.person, d.player, 0, rail);
-    queueCommand(d, d.local, { c: 'upgrade-ship', ship: d.player.id, to: 'reaver' });
-    tick(d, { turn: 0 }, STEP);
-    const at = d.person.place;
-    const newRail = (KINDS.reaver.hull.beam / 2) * 0.74 - PERSON_RADIUS;
-    const onDeck = at.at === 'deck' && at.ship === d.player.id && Math.abs(at.y) <= newRail + 1e-9 && newRail < rail && pointInHull(d.player, d.person.pos.x, d.person.pos.y, 0);
-    check('someone at the helm of a ship that is changed is still at her helm, and someone on her deck is still aboard and inside her rail', g.player.kind === 'brig' && atWheel && d.player.kind === 'reaver' && onDeck, `helm ${helm.x.toFixed(1)} m from midships of the brig; on deck ${rail.toFixed(2)} m out on a brig → ${at.at === 'deck' ? at.y.toFixed(2) : at.at} m on a Reaver, whose rail is at ${newRail.toFixed(2)}`);
   }
   {
     // A hulk lying close alongside a brig at sea is parted from the galleon she becomes.
@@ -762,8 +678,6 @@ check('out of range falls short', far.hulk.health.hp === def(far.hulk, 'health')
   const off = def(hulk, 'health').max - hulk.health.hp;
   // One light cannon to starboard, at 5 a hit. The empty mounts beside it have not been loading or firing.
   check('she fires only the guns she has: one of the three mounts on the side that bears', fired && ordered === 1 && off === 5 && cutter.guns.mounts[1].reload > 0 && cutter.guns.mounts.every((gun, i) => i === 1 || (gun.reload === 0 && gun.fireIn < 0)), `${ordered} gun ordered to fire; ${off} off the hulk; reloads ${cutter.guns.mounts.map((gun) => gun.reload.toFixed(1)).join(' ')}`);
-  const shown = inspect(g, { kind: 'ship', id: cutter.id }, g.local)!.info.lines.flatMap((l) => (l.t === 'text' && l.right?.startsWith('×') ? [`${l.left} ${l.right}`] : []));
-  check('her detail view counts her empty mounts after her guns', shown.join(', ') === 'Iron light cannon × 2, Empty mount × 4', shown.join(', '));
 
   // A gun is stood on an empty mount as it is on any other: it starts unloaded, loads, and then fires with the rest of its side.
   fit(cutter, 3, 'light-cannon');
@@ -796,24 +710,15 @@ check('out of range falls short', far.hulk.health.hp === def(far.hulk, 'health')
   const bare = soloGame();
   bare.maxEnemies = 0;
   bare.ships = [bare.player];
-  const escort = addShip(bare, bare.local, 'brig');
-  const prey = shipAt(bare, escort.pos.x + 150, escort.pos.y, 'sloop');
+  const ship = bare.player;
+  const prey = shipAt(bare, ship.pos.x + 150, ship.pos.y, 'sloop');
   prey.sails.notch = 0;
-  const order = () => applyCommand(bare, bare.local, { c: 'order', unit: escort.id, order: { do: 'attack', target: prey.id } });
-  // She takes the order while she has her guns, and then they are taken off her with it still standing.
-  order();
-  const taken = escort.orders!.length;
-  const none = def(escort, 'guns').mounts.map(() => null);
-  restoreGuns(escort.guns, def(escort, 'guns'), none);
+  const none = def(ship, 'guns').mounts.map(() => null);
+  restoreGuns(ship.guns, def(ship, 'guns'), none);
   const shots = () => [...each(bare, 'cannonball')].length;
-  const couldFire = canFire(escort, prey.pos.x, prey.pos.y) || orderFire(escort, prey.pos.x, prey.pos.y);
+  const couldFire = canFire(ship, prey.pos.x, prey.pos.y) || orderFire(ship, prey.pos.x, prey.pos.y);
   for (let i = 0; i < 2 / STEP; i++) tick(bare, { turn: 0 }, STEP);
-  const dropped = escort.orders!.length;
-  order();
-  for (let i = 0; i < 2 / STEP; i++) tick(bare, { turn: 0 }, STEP);
-  const sound = [escort.pos.x, escort.pos.y, escort.heading, escort.motion.vx, escort.motion.vy, escort.sails.set].every(Number.isFinite);
-  check('a ship with every mount empty fires nothing, reaches nowhere and shows no side loaded', !couldFire && shots() === 0 && gunReach(escort) === 0 && batteryLoaded(escort, 'port') === 0 && batteryLoaded(escort, 'starboard') === 0 && prey.health.hp === def(prey, 'health').max, `reach ${gunReach(escort)} m; ${shots()} shot in the air; sides ${batteryLoaded(escort, 'port')} and ${batteryLoaded(escort, 'starboard')}`);
-  check('an attack order is not for a ship with no guns: one she had is dropped, another is not taken, and she is none the worse', taken === 1 && dropped === 0 && escort.orders!.length === 0 && sound, `orders: ${taken} with guns, ${dropped} once they were gone, ${escort.orders!.length} when asked again; her place and heading are numbers: ${sound}`);
+  check('a ship with every mount empty fires nothing, reaches nowhere and shows no side loaded', !couldFire && shots() === 0 && gunReach(ship) === 0 && batteryLoaded(ship, 'port') === 0 && batteryLoaded(ship, 'starboard') === 0 && prey.health.hp === def(prey, 'health').max, `reach ${gunReach(ship)} m; ${shots()} shot in the air; sides ${batteryLoaded(ship, 'port')} and ${batteryLoaded(ship, 'starboard')}`);
 }
 
 // Guns are aimed: what can bear on a point fires at it, and shot comes down there.
@@ -1209,10 +1114,10 @@ check('out of range falls short', far.hulk.health.hp === def(far.hulk, 'health')
     check('a torpedo reaches the client as an entity with its component, and is one for the torpedo painter', seen.length === 1 && seen[0].kind === 'torpedo' && seen[0].torpedo?.damage === 120 && seen[0].torpedo?.from === net.ship.id && Math.abs(Math.hypot(seen[0].motion.vx, seen[0].motion.vy) - 25) < 0.01 && Math.abs(seen[0].flight.life - 16) < 1e-9, `the client sees ${seen.length} ${seen[0]?.kind}: damage ${seen[0]?.torpedo?.damage}, from ship ${seen[0]?.torpedo?.from}, a run of ${seen[0]?.flight.life} s`);
 
     // What a gun fires must be something that can be launched.
-    (tube as GunDef).shot = 'grenade';
+    (tube as GunDef).shot = 'tree';
     const wrong = checkKinds();
     (tube as GunDef).shot = 'torpedo';
-    check('a gun that fires a kind that is neither a cannonball nor a torpedo is found when the kinds are checked', wrong.filter((w) => w.startsWith('gun ')).join() === 'gun torpedo-tube: it fires a kind that is neither a cannonball nor a torpedo: grenade', wrong.filter((w) => w.startsWith('gun ')).join('; ') || 'nothing wrong');
+    check('a gun that fires a kind that is neither a cannonball nor a torpedo is found when the kinds are checked', wrong.filter((w) => w.startsWith('gun ')).join() === 'gun torpedo-tube: it fires a kind that is neither a cannonball nor a torpedo: tree', wrong.filter((w) => w.startsWith('gun ')).join('; ') || 'nothing wrong');
   } finally {
     mounts[i].type = 'gun';
   }
@@ -1289,36 +1194,6 @@ check('out of range falls short', far.hulk.health.hp === def(far.hulk, 'health')
     const afterAft = loadedOf(c.ship);
     check('every mount is in one battery: a gun that faces dead ahead or dead astern is of the centre, a tube is of the tubes, and a plain galleon has neither', batteryOf(mounts[ahead]) === 'centre' && batteryOf(mounts[astern]) === 'centre' && sideOf(mounts[astern]) === null && tubes.every((n) => batteryOf(mounts[n]) === 'tubes') && sideOf({ ...mounts[ahead], face: 0.3 }) === 1 && sideOf({ ...mounts[ahead], face: -2.5 }) === 0 && sideOf({ ...mounts[ahead], face: (3 * Math.PI) / 2 }) === 0 && plainBatteries === 'true true false false' && hasBattery(a.ship, 'centre') && hasBattery(a.ship, 'tubes'), `facing 0: ${batteryOf(mounts[ahead])}; facing π: ${batteryOf(mounts[astern])}; a plain galleon has port, starboard, centre, tubes: ${plainBatteries}`);
     check('each battery is as loaded as its own guns are, whatever the others have done', fresh === '1.00 1.00 1.00 1.00' && afterGuns === `1.00 ${((2 - 2 * 0.09) / heavy.reload).toFixed(2)} 1.00 1.00` && afterTube === `1.00 1.00 1.00 ${(0.5 + 1 / row.reload).toFixed(2)}` && aftFired && aftOrdered.join() === String(astern) && afterAft === '1.00 1.00 0.50 1.00', `port, starboard, centre, tubes. Fresh: ${fresh}; 2 s after a broadside to starboard: ${afterGuns}; 2 s after the starboard tube: ${afterTube}; the stern gun ordered to fire: ${afterAft}`);
-
-    // The attack order: a galleon with nobody aboard, a tube on each side, sinks a sloop with her guns and launches nothing.
-    const home = soloGame();
-    home.maxEnemies = 0; home.ships = [home.player];
-    const escort = addShip(home, home.local, 'galleon');
-    giveTubes(escort);
-    const out = HOME.spawn.facing;
-    const prey = shipAt(home, HOME.anchorage.x + Math.cos(out) * 320 - Math.sin(out) * 80, HOME.anchorage.y + Math.sin(out) * 320 + Math.cos(out) * 80, 'sloop');
-    orderSail(prey.sails, 0);
-    applyCommand(home, home.local, { c: 'order', unit: escort.id, order: { do: 'attack', target: prey.id } });
-    const took = escort.orders!.length;
-    let launched = 0;
-    let t = 0;
-    while (t < 200 && prey.hull.sinking === 0) {
-      tick(home, { turn: 0 }, STEP);
-      t += STEP;
-      launched += [...each(home, 'torpedo')].length + tubes.filter((n) => escort.guns.mounts[n].reload > 0 || escort.guns.mounts[n].fireIn >= 0).length;
-    }
-    check('a ship ordered to attack fights with her guns and never launches a torpedo', took === 1 && prey.hull.sinking > 0 && launched === 0 && tubes.every((n) => escort.guns.mounts[n].gun === 'torpedo-tube'), `order taken: ${took}; the sloop sunk: ${prey.hull.sinking > 0} after ${t.toFixed(0)} s; torpedoes seen and tubes found loading, over every tick: ${launched}`);
-
-    // With tubes and no gun she cannot be ordered to attack at all.
-    const unarmed = addShip(home, home.local, 'galleon');
-    giveTubes(unarmed, true);
-    const other = shipAt(home, prey.pos.x + 60, prey.pos.y, 'sloop');
-    applyCommand(home, home.local, { c: 'order', unit: unarmed.id, order: { do: 'attack', target: other.id } });
-    check('a ship with tubes and no gun cannot be ordered to attack', unarmed.orders!.length === 0 && gunReach(unarmed, 'tube') === row.range, `orders taken: ${unarmed.orders!.length}; her tubes reach ${gunReach(unarmed, 'tube')} m and her guns ${gunReach(unarmed)} m`);
-
-    // What her detail view says of her guns: every one fitted, tubes among them.
-    const line = inspect(a.g, { kind: 'ship', id: a.ship.id }, a.g.local)!.info.lines.find((l) => l.t === 'text' && l.left === 'Guns');
-    check('her detail view counts every gun she has fitted, tubes among them', line?.t === 'text' && line.right === String(mounts.length), `Guns: ${line?.t === 'text' ? line.right : 'no such line'}, of ${mounts.length} mounts all filled`);
   } finally {
     mounts.forEach((m, n) => Object.assign(m, asBuilt[n]));
   }
@@ -1430,59 +1305,7 @@ check('out of range falls short', far.hulk.health.hp === def(far.hulk, 'health')
       wrong = String(err);
     }
     fired = w.events.slice(before).filter((ev) => ev.type === 'fire').length;
-    check(`a ${from} is changed for a destroyer for 3000 gold, and she then steams, turns and fires her turrets and her tubes`, short === 'Not enough gold' && ship.kind === 'destroyer' && w.local.gold === 500 && wrong === '' && fastest > topSpeed(ship, 1) * 0.9 && turned > 0.5 && fired >= 10 && launched > 0 && isAtHelm(w.person) && Math.abs(helmPosition(ship).x - row.hull.wheel) < 1e-9, `with 2999 gold: ${short}; now a ${ship.kind} with ${w.local.gold} gold left; ${wrong || 'nothing thrown'}; fastest ${fastest.toFixed(1)} of ${topSpeed(ship, 1).toFixed(1)} m/s; turned ${turned.toFixed(2)} rad; guns fired ${fired} times; torpedoes in the water at once: ${launched}`);
-  }
-
-  // Someone at her helm is on her bridge, and someone walking her deck from end to end is kept aboard and within her hull.
-  {
-    const w = steel();
-    const { g: world, ship } = w;
-    const person = world.person;
-    orderSail(ship.sails, 4);
-    for (let n = 0; n < 5 / STEP; n++) tick(world, { turn: 0.5 }, STEP);
-    const local = () => { const dx = person.pos.x - ship.pos.x, dy = person.pos.y - ship.pos.y, fx = Math.cos(ship.heading), fy = Math.sin(ship.heading); return { x: dx * fx + dy * fy, y: -dx * fy + dy * fx }; };
-    const atWheel = local();
-    const steering = isAtHelm(person) && pointInHull(ship, person.pos.x, person.pos.y, 0);
-    interact(world, world.local);
-    let outside = 0;
-    let foremost = -99;
-    let aftmost = 99;
-    // Forward along her for 15 s, then aft for 25 s, then across her for 5 s, with her turning under them the whole time.
-    for (let n = 0; n < 45 / STEP; n++) {
-      const t = n * STEP;
-      const [lx, ly] = t < 15 ? [1, 0] : t < 40 ? [-1, 0] : [0, 1];
-      const fx = Math.cos(ship.heading), fy = Math.sin(ship.heading);
-      tick(world, { turn: 0.5, moveX: lx * fx - ly * fy, moveY: lx * fy + ly * fx }, STEP);
-      if (!isAboard(person) || !pointInHull(ship, person.pos.x, person.pos.y, 0)) outside++;
-      foremost = Math.max(foremost, local().x);
-      aftmost = Math.min(aftmost, local().x);
-    }
-    check('at a destroyer\'s helm you stand on her bridge, and walking her deck from end to end you stay aboard and inside her hull', steering && Math.abs(atWheel.x - row.hull.wheel) < 0.01 && Math.abs(atWheel.y) < 0.01 && outside === 0 && isAboard(person) && foremost > 20 && aftmost < -20, `at the helm ${atWheel.x.toFixed(1)} m forward of midships; walked from ${foremost.toFixed(1)} m forward to ${(-aftmost).toFixed(1)} m aft; ticks outside her hull: ${outside}`);
-  }
-
-  // The attack order: a destroyer with nobody aboard closes with a sloop and sinks her with her turrets, launching nothing.
-  {
-    const home = soloGame();
-    home.maxEnemies = 0; home.ships = [home.player];
-    const escort = addShip(home, home.local, 'destroyer');
-    const out = HOME.spawn.facing;
-    const prey = shipAt(home, HOME.anchorage.x + Math.cos(out) * 420 - Math.sin(out) * 80, HOME.anchorage.y + Math.sin(out) * 420 + Math.cos(out) * 80, 'sloop');
-    orderSail(prey.sails, 0);
-    const began = Math.hypot(prey.pos.x - escort.pos.x, prey.pos.y - escort.pos.y);
-    applyCommand(home, home.local, { c: 'order', unit: escort.id, order: { do: 'attack', target: prey.id } });
-    const took = escort.orders!.length;
-    let nearest = began;
-    let shells = 0;
-    let launched = 0;
-    let t = 0;
-    while (t < 200 && prey.hull.sinking === 0) {
-      tick(home, { turn: 0 }, STEP);
-      t += STEP;
-      nearest = Math.min(nearest, Math.hypot(prey.pos.x - escort.pos.x, prey.pos.y - escort.pos.y));
-      launched += [...each(home, 'torpedo')].length;
-    }
-    shells = home.events.filter((ev) => ev.type === 'fire').length;
-    check('a destroyer ordered to attack closes and sinks the other ship with her turrets, and launches no torpedo', took === 1 && prey.hull.sinking > 0 && nearest < began && nearest < GUNS['deck-gun'].range && shells > 0 && launched === 0, `order taken: ${took}; began ${began.toFixed(0)} m off and came to ${nearest.toFixed(0)} m; guns fired ${shells} times; the sloop sunk: ${prey.hull.sinking > 0} after ${t.toFixed(0)} s; torpedoes seen: ${launched}`);
+    check(`a ${from} is changed for a destroyer for 3000 gold, and she then steams, turns and fires her turrets and her tubes`, short === 'Not enough gold' && ship.kind === 'destroyer' && w.local.gold === 500 && wrong === '' && fastest > topSpeed(ship, 1) * 0.9 && turned > 0.5 && fired >= 10 && launched > 0, `with 2999 gold: ${short}; now a ${ship.kind} with ${w.local.gold} gold left; ${wrong || 'nothing thrown'}; fastest ${fastest.toFixed(1)} of ${topSpeed(ship, 1).toFixed(1)} m/s; turned ${turned.toFixed(2)} rad; guns fired ${fired} times; torpedoes in the water at once: ${launched}`);
   }
 }
 
@@ -1507,691 +1330,45 @@ check('out of range falls short', far.hulk.health.hp === def(far.hulk, 'health')
   });
 }
 
-// --- Deck walking and going ashore -------------------------------------------------
-{
-  const g = soloGame(1, SPAWN);
-  g.maxEnemies = 0;
-  g.ships = [g.player];
- 
-  const ship = g.player;
-  const c = g.person;
-  const local = () => {
-    const fx = Math.cos(ship.heading), fy = Math.sin(ship.heading);
-    return { lx: (c.pos.x - ship.pos.x) * fx + (c.pos.y - ship.pos.y) * fy, ly: -(c.pos.x - ship.pos.x) * fy + (c.pos.y - ship.pos.y) * fx };
-  };
-  const hullK = () => { const p = local(); return Math.hypot(p.lx / (def(ship, 'hull').length / 2), p.ly / (def(ship, 'hull').beam / 2)); };
-
-  for (let i = 0; i < 5 / STEP; i++) tick(g, { turn: 0 }, STEP);
-  check('character rides at the helm', isAboard(c) && isAtHelm(c) && hullK() < 1, `${Math.hypot(c.pos.x - ship.pos.x, c.pos.y - ship.pos.y).toFixed(1)} m from midships`);
-
-  // Leave the wheel and walk about while the ship sails on, turning hard beforehand so the deck is moving under them.
-  const left = interact(g, g.local);
-  let maxK = 0, minSpeed = 99, reachedBow = 0;
-  for (let i = 0; i < 20 / STEP; i++) {
-    // Walk a square in screen directions: the ship is under way the whole time.
-    const phase = Math.floor((i * STEP) / 5) % 4;
-    tick(g, { turn: 1, moveX: [0, 1, 0, -1][phase], moveY: [-1, 0, 1, 0][phase] }, STEP);
-    maxK = Math.max(maxK, hullK());
-    minSpeed = Math.min(minSpeed, speed(ship.motion));
-    reachedBow = Math.max(reachedBow, local().lx);
-  }
-  check('leaving the helm keeps you aboard', left === 'leave-helm' && isAboard(c) && !isAtHelm(c), `action ${left}`);
-  check('the rail keeps you on deck', maxK < 1, `furthest out ${(maxK * 100).toFixed(0)}% of the way to the rail`);
-  check('can walk forward past the mainmast', reachedBow > 4, `got ${reachedBow.toFixed(1)} m forward of midships`);
-  check('ship sails on, wheel centred, with nobody steering', minSpeed > 3 && Math.abs(ship.sails.turning) < 0.01, `slowest ${minSpeed.toFixed(1)} m/s, turn rate ${ship.sails.turning.toFixed(3)}`);
-
-  // Masts block the way.
-  {
-    const mast = def(ship, 'sails').masts[0];
-    let closest = 99;
-    for (let i = 0; i < 12 / STEP; i++) {
-      const p = local();
-      const dx = mast.x - p.lx, dy = -p.ly;
-      const fx = Math.cos(ship.heading), fy = Math.sin(ship.heading);
-      tick(g, { turn: 0, moveX: dx * fx - dy * fy, moveY: dx * fy + dy * fx }, STEP);
-      const q = local();
-      closest = Math.min(closest, Math.hypot(q.lx - mast.x, q.ly));
-    }
-    check('cannot walk through a mast', closest > 1.3 && closest < 1.5, `closest ${closest.toFixed(2)} m from its centre`);
-  }
-
-  // Back to the wheel.
-  {
-    let t = 0;
-    while (availableAction(c, ship) !== 'take-helm' && t < 30) {
-      const p = local();
-      const dx = -def(ship, 'hull').length * 0.3 - p.lx, dy = -p.ly;
-      const fx = Math.cos(ship.heading), fy = Math.sin(ship.heading);
-      tick(g, { turn: 0, moveX: dx * fx - dy * fy, moveY: dx * fy + dy * fx }, STEP);
-      t += STEP;
-    }
-    const took = interact(g, g.local);
-    tick(g, { turn: 1 }, STEP);
-    check('walk back to the wheel and take it', took === 'take-helm' && isAtHelm(c) && ship.sails.rudder > 0, `after ${t.toFixed(1)} s`);
-  }
-
-  // Leave again, walk to the starboard rail and jump.
-  interact(g, g.local);
-  for (let i = 0; i < 3 / STEP; i++) {
-    const fx = Math.cos(ship.heading), fy = Math.sin(ship.heading);
-    tick(g, { turn: 0, moveX: -fy, moveY: fx }, STEP);
-  }
-  const sideBefore = local().ly;
-  const r1 = interact(g, g.local);
-  const beside = Math.hypot(c.pos.x - ship.pos.x, c.pos.y - ship.pos.y);
-  check('jumping from the starboard rail lands in the water to starboard', r1 === 'overboard' && !isAboard(c) && isSwimming(c) && sideBefore > 1 && local().ly > def(ship, 'hull').beam / 2, `${beside.toFixed(1)} m from midships`);
-
-  for (let i = 0; i < 6 / STEP; i++) tick(g, { turn: 1, moveX: 1, moveY: 0 }, STEP);
-  const swim = Math.hypot(c.motion.vx, c.motion.vy);
-  check('swims at swimming speed', Math.abs(swim - 2.2) < 0.05, `${swim.toFixed(2)} m/s`);
-  check('abandoned ship furls and stops', speed(ship.motion) < 0.1 && ship.sails.notch === 0 && Math.abs(ship.sails.turning) < 0.01, `${speed(ship.motion).toFixed(2)} m/s`);
-
-  // Swim far away: can't board. Swim back: can, and with the wheel free you take it straight away.
-  for (let i = 0; i < 10 / STEP; i++) tick(g, { turn: 0, moveX: 1, moveY: 0 }, STEP);
-  const far = interact(g, g.local);
-  let t = 0;
-  while (interact(g, g.local) !== 'board' && t < 60) {
-    tick(g, { turn: 0, moveX: ship.pos.x - c.pos.x, moveY: ship.pos.y - c.pos.y }, STEP);
-    t += STEP;
-  }
-  tick(g, { turn: 1 }, STEP);
-  check('can only climb aboard when alongside, and take the empty helm', far === null && isAboard(c) && isAtHelm(c) && ship.sails.rudder > 0, `refused when far, boarded after swimming back ${t.toFixed(0)} s`);
-
-  // Swimming straight at the hull must not pass through it.
-  goOverboard(c, ship);
-  let inside = 0;
-  for (let i = 0; i < 8 / STEP; i++) {
-    tick(g, { turn: 0, moveX: ship.pos.x - c.pos.x, moveY: ship.pos.y - c.pos.y }, STEP);
-    if (hullK() < 0.999) inside++;
-  }
-  check('cannot swim through a hull', inside === 0, `${inside} steps inside`);
-
-  // Walk across the nearest island: faster than swimming, and back to swimming on the far side.
-  let isl = null;
-  for (let r = 1; r < 6 && !isl; r++)
-    for (let cy = -r; cy <= r && !isl; cy++)
-      for (let cx = -r; cx <= r && !isl; cx++) isl = islandInCell(cx, cy);
-  if (isl) {
-    c.pos.x = isl.x - isl.r * 2; c.pos.y = isl.y; c.motion.vx = c.motion.vy = 0;
-    let walked = false, topWalk = 0, swamAfter = false, wasSwimmingFirst = false;
-    for (let i = 0; i < 400 / STEP && !swamAfter; i++) {
-      tick(g, { turn: 0, moveX: 1, moveY: 0 }, STEP);
-      if (!walked && isSwimming(c)) wasSwimmingFirst = true;
-      if (!isSwimming(c)) { walked = true; topWalk = Math.max(topWalk, Math.hypot(c.motion.vx, c.motion.vy)); }
-      else if (walked) swamAfter = true;
-    }
-    check('swim to an island, walk across it, swim off the far side', wasSwimmingFirst && walked && swamAfter && Math.abs(topWalk - WALK_SPEED) < 0.05, `walk speed ${topWalk.toFixed(2)} m/s`);
-  }
-}
-
-// --- What a person carries ---------------------------------------------------------------
-{
-  const pack = createStorage(15);
-  const took = addItem(pack, 'cutlass', 5);
-  check('a pack only takes what fits', took === 2 && storageUsed(pack) === 12, `took ${took} of 5 cutlasses (6 each), ${storageUsed(pack)}/15 used`);
-  // A save may name things there are no longer.
-  restoreItems(pack, { timber: 3, crabmeat: 1, cutlass: 1 } as Parameters<typeof restoreItems>[1]);
-  check('what a save names that there is no longer such a thing as is left out', JSON.stringify(pack.items) === '{"cutlass":1}' && storageUsed(pack) === 6, `holds ${JSON.stringify(pack.items)}`);
-}
-
-// --- Land creatures and melee -----------------------------------------------------------
-{
-  const home = () => {
-    const g = soloGame();
-    g.maxEnemies = 0; g.ships = [g.player];
-    return g;
-  };
-  const run = (g: ReturnType<typeof home>, sec: number, input: Parameters<typeof stepGame>[1] = { turn: 0 }) => {
-    for (let i = 0; i < sec / STEP; i++) tick(g, input, STEP);
-  };
-  /** Clear the island, then put one creature of a kind right in front of the player, who faces it. */
-  const duel = (kind: typeof CRAB, gap = 1.2) => {
-    const g = home();
-    clearCreatures(g);
-    for (const s of g.creatureSpawns) s.respawn = 0;
-    g.creatureSpawns.push({ kind: kind.id, x: g.person.pos.x, y: g.person.pos.y - gap - kind.radius, respawn: 0 });
-    const m = viewOf(spawnCreature(g, g.creatureSpawns.length - 1));
-    g.person.heading = -Math.PI / 2;
-    return { g, m };
-  };
-
-  let g = home();
-  const c0 = g.person;
-  const crabs = creaturesOf(g).filter((m) => m.kind === CRAB).length;
-  const boars = creaturesOf(g).filter((m) => m.kind === BOAR).length;
-  const gulls = creaturesOf(g).filter((m) => m.kind === GULL).length;
-  const nearest = Math.min(...creaturesOf(g).map((m) => Math.hypot(m.x - c0.pos.x, m.y - c0.pos.y)));
-  check('the home island is populated, with none on top of the player', crabs >= 5 && boars >= 3 && gulls >= 2 && creaturesOf(g).every((m) => !!m.kind.flies !== distanceToNearestShoreline(m.x, m.y) < 0) && nearest > 25, `${crabs} crabs, ${boars} boars, ${gulls} gulls off the beach, nearest ${nearest.toFixed(0)} m away`);
-
-  // Left alone, they amble about near home and never bother a player who keeps away. Those on foot never leave dry land.
-  let wet = 0, strayed = 0;
-  for (let i = 0; i < 120 / STEP; i++) {
-    tick(g, { turn: 0 }, STEP);
-    if (i % 30) continue;
-    for (const m of creaturesOf(g)) {
-      if (!m.kind.flies && distanceToNearestShoreline(m.x, m.y) >= 0) wet++;
-      if (Math.hypot(m.x - m.homeX, m.y - m.homeY) > 8) strayed++;
-    }
-  }
-  check('idle creatures stay near home, on land, and leave a distant player alone', wet === 0 && strayed === 0 && c0.health.hp === def(c0, 'health').max, `${wet} off land, ${strayed} strayed, player hp ${c0.health.hp}`);
-
-  // A seagull swoops, pecks and is away again before it can be answered; then it comes round for another.
-  {
-    const d = duel(GULL, 6);
-    const c = d.g.person;
-    let pecks = 0, farthest = 0, t = 0, firstAt = 0;
-    while (pecks < 2 && t < 12) {
-      const before = c.health.hp;
-      tick(d.g, { turn: 0 }, STEP);
-      t += STEP;
-      if (c.health.hp < before) { pecks++; firstAt ||= t; }
-      else if (pecks === 1) farthest = Math.max(farthest, Math.hypot(d.m.x - c.pos.x, d.m.y - c.pos.y));
-    }
-    check('a seagull pecks, wheels away out of reach and comes back', pecks === 2 && c.health.hp === def(c, 'health').max - 2 * GULL.damage && farthest > 5 && t - firstAt > GULL.cooldown, `${pecks} pecks ${(t - firstAt).toFixed(1)} s apart, ${farthest.toFixed(1)} m off in between; player on ${c.health.hp}`);
-
-    // It follows over water, where nothing on foot can, but leaves a swimmer be.
-    const w = duel(GULL, 6);
-    const wc = w.g.person;
-    const away = directionAwayFromNearestLand(wc.pos.x, wc.pos.y);
-    const out = Math.atan2(away.y, away.x);
-    let wet = false;
-    for (let i = 0; i < 20 / STEP && !wet; i++) { tick(w.g, { turn: 0, moveX: Math.cos(out), moveY: Math.sin(out) }, STEP); wet = isSwimming(wc); }
-    const hpWet = wc.health.hp;
-    run(w.g, 8);
-    check('a seagull leaves a swimmer alone', wet && wc.health.hp >= hpWet && w.m.state !== 'chase' && w.m.state !== 'windup', `swimming: ${wet}; hp ${hpWet.toFixed(0)} then ${wc.health.hp.toFixed(0)}; gull ${w.m.state}`);
-
-    // Easy to kill once reached.
-    const k = duel(GULL, 1);
-    addItem(k.g.person.storage, 'cutlass', 1);
-    run(k.g, 0.1, { turn: 0, attack: true });
-    check('one cutlass blow kills a seagull', !alive(k.m), `gull ${alive(k.m) ? 'alive' : 'dead'}`);
-  }
-
-  // Fists versus a crab: several blows. A cutlass: one.
-  const swingsToKill = (armed: boolean) => {
-    const d = duel(CRAB);
-    if (armed) addItem(d.g.person.storage, 'cutlass', 1);
-    run(d.g, 6, { turn: 0, attack: true });
-    return { swings: d.g.events.filter((e) => e.type === 'swing').length, dead: !alive(d.m), kills: d.g.events.filter((e) => e.type === 'creature-die').length, g: d.g };
-  };
-  const fists = swingsToKill(false);
-  const blade = swingsToKill(true);
-  const hitsOf = (g: ReturnType<typeof home>) => g.events.filter((e) => e.type === 'creature-hit').length;
-  check('fists kill a crab in four hits, a cutlass in one', fists.dead && blade.dead && hitsOf(fists.g) === 4 && hitsOf(blade.g) === 1, `fists ${hitsOf(fists.g)} hits, cutlass ${hitsOf(blade.g)} hit`);
-
-  // A mace against a cutlass. Slower, but a boar it hits never gets its own blow in.
-  {
-    const fight = (weapon: 'cutlass' | 'mace') => {
-      const d = duel(BOAR);
-      addItem(d.g.person.storage, weapon, 1);
-      let t = 0;
-      while (alive(d.m) && t < 10) { tick(d.g, { turn: 0, attack: true }, STEP); t += STEP; }
-      return { t, hits: hitsOf(d.g), hp: d.g.person.health.hp };
-    };
-    const blade = fight('cutlass');
-    const mace = fight('mace');
-    check('a mace kills a boar in two blows and takes none; a cutlass needs three and takes one', mace.hits === 2 && mace.hp === 100 && blade.hits === 3 && blade.hp < 100, `mace: ${mace.hits} blows in ${mace.t.toFixed(2)} s, player on ${mace.hp}; cutlass: ${blade.hits} blows in ${blade.t.toFixed(2)} s, player on ${blade.hp}`);
-
-    const pace = (weapon: 'cutlass' | 'mace') => {
-      const g = home();
-      clearCreatures(g);
-      addItem(g.person.storage, weapon, 1);
-      run(g, 2, { turn: 0, attack: true });
-      return g.events.filter((e) => e.type === 'swing').length;
-    };
-    check('a mace swings at half the pace of a cutlass', pace('mace') === 3 && pace('cutlass') === 5, `in 2 s: ${pace('mace')} mace swings, ${pace('cutlass')} cutlass swings`);
-
-    // A blow aimed 50 degrees wide of the creature: inside a cutlass's sweep, outside a mace's.
-    const wide = (weapon: 'cutlass' | 'mace') => {
-      const d = duel(CRAB);
-      addItem(d.g.person.storage, weapon, 1);
-      run(d.g, 0.1, { turn: 0, attack: true, aim: -Math.PI / 2 + (50 * Math.PI) / 180 });
-      return hitsOf(d.g);
-    };
-    check('a mace comes down on one spot where a cutlass sweeps', wide('cutlass') === 1 && wide('mace') === 0, `aimed 50 degrees wide: cutlass ${wide('cutlass')} hit, mace ${wide('mace')} hits`);
-
-    // Hit a boar that is part-way through its wind-up: the blow never comes, and it is thrown back.
-    const d = duel(BOAR);
-    addItem(d.g.person.storage, 'mace', 1);
-    let t = 0;
-    while (d.m.state !== 'windup' && t < 5) { tick(d.g, { turn: 0 }, STEP); t += STEP; }
-    run(d.g, 0.2);
-    const before = Math.hypot(d.m.x - d.g.person.pos.x, d.m.y - d.g.person.pos.y);
-    run(d.g, STEP, { turn: 0, attack: true });
-    const after = Math.hypot(d.m.x - d.g.person.pos.x, d.m.y - d.g.person.pos.y);
-    const reeling = d.m.state === 'recover';
-    run(d.g, 0.6);
-    check('a mace blow breaks a wind-up and throws the creature back', reeling && after - before > 0.9 && d.g.person.health.hp === 100 && d.m.state === 'recover', `boar went from winding up to ${reeling ? 'reeling' : d.m.state}, thrown ${(after - before).toFixed(2)} m; player on ${d.g.person.health.hp} 0.6 s later`);
-
-    const pack = createStorage(d.g.person.storage.capacity);
-    check('there is room on a person for a mace or a cutlass, not both', addItem(pack, 'mace', 1) === 1 && addItem(pack, 'cutlass', 1) === 0, `mace in, then ${storageUsed(pack)}/${pack.capacity} used and no room for a cutlass`);
-  }
-
-  // Ranged weapons: a pistol looses a ball that flies to the first creature in its way.
-  {
-    const spent = (g: ReturnType<typeof home>) => g.events.filter((e) => e.type === 'shot-spent').length;
-    const shotsOf = (g: ReturnType<typeof home>) => g.events.filter((e) => e.type === 'shoot').length;
-    const armed = (kind: typeof CRAB, gap: number) => {
-      const d = duel(kind, gap);
-      addItem(d.g.person.storage, 'pistol', 1);
-      return d;
-    };
-
-    // Well out of a cutlass's reach, and of the boar's notice.
-    const far = armed(BOAR, 13);
-    run(far.g, 0.1, { turn: 0, attack: true });
-    const inFlight = shotsIn(far.g).length;
-    run(far.g, 0.4);
-    check('a pistol ball flies to a boar 13 m off and wounds it', inFlight === 1 && shotsIn(far.g).length === 0 && hitsOf(far.g) === 1 && far.m.hp === BOAR.maxHp - 40 && far.m.state === 'chase', `${inFlight} ball in flight, then ${hitsOf(far.g)} hit; boar on ${far.m.hp}/${BOAR.maxHp} and gone to ${far.m.state}`);
-
-    const fight = (gap: number) => {
-      const d = armed(BOAR, gap);
-      let t = 0;
-      while (alive(d.m) && t < 20) { tick(d.g, { turn: 0, attack: true }, STEP); t += STEP; }
-      return { t, shots: shotsOf(d.g), hp: d.g.person.health.hp };
-    };
-    const long = fight(14);
-    const close = fight(3);
-    check('two pistol balls kill a boar three seconds apart; up close it gets a blow in between them', long.shots === 2 && close.shots === 2 && long.t > 3 && close.hp < long.hp && long.hp <= 100, `from 14 m: ${long.shots} shots, ${long.t.toFixed(2)} s, player on ${long.hp}; from 3 m: ${close.shots} shots, ${close.t.toFixed(2)} s, player on ${close.hp}`);
-
-    const pace = home();
-    clearCreatures(pace);
-    addItem(pace.person.storage, 'pistol', 1);
-    run(pace, 6.5, { turn: 0, attack: true });
-    check('a pistol takes three seconds to reload, and a ball that meets nothing is spent at 16 m', shotsOf(pace) === 3 && spent(pace) === 3, `${shotsOf(pace)} shots in 6.5 s, ${spent(pace)} spent`);
-
-    const beyond = armed(CRAB, 17);
-    run(beyond.g, 1, { turn: 0, attack: true, aim: -Math.PI / 2 });
-    check('a creature beyond range is not hit', hitsOf(beyond.g) === 0 && spent(beyond.g) === 1, `crab 17 m off: ${hitsOf(beyond.g)} hits, ${spent(beyond.g)} ball spent short of it`);
-
-    // Two crabs in a line: the ball stops in the first.
-    const line = armed(CRAB, 5);
-    line.g.creatureSpawns.push({ kind: 'crab', x: line.m.x, y: line.m.y - 3, respawn: 0 });
-    const behind = viewOf(spawnCreature(line.g, line.g.creatureSpawns.length - 1));
-    run(line.g, 0.5, { turn: 0, attack: true, aim: -Math.PI / 2 });
-    check('a ball stops in the first creature it meets', !alive(line.m) && behind.hp === CRAB.maxHp && spent(line.g) === 0, `near crab ${alive(line.m) ? 'alive' : 'dead'}, the one behind on ${behind.hp}/${CRAB.maxHp}`);
-
-    // A pistol is no club: something beside you, not in the line of fire, is untouched.
-    const beside = armed(CRAB, 1.2);
-    run(beside.g, 0.3, { turn: 0, attack: true, aim: 0 });
-    check('a pistol only hurts what the ball hits', hitsOf(beside.g) === 0 && shotsOf(beside.g) === 1, `crab at arm's length, pistol fired past it: ${hitsOf(beside.g)} hits`);
-
-    // With no aim given, the shooter turns to the nearest creature in range.
-    const auto = armed(CRAB, 9);
-    auto.g.person.heading = 1;
-    run(auto.g, 0.5, { turn: 0, attack: true });
-    check('an unaimed shot turns to the nearest creature in range', !alive(auto.m), `crab 9 m off, shooter facing away: ${alive(auto.m) ? 'missed' : 'killed'}`);
-
-    // Online, a ball is drawn between the two latest pictures of it, and one just loosed never appears behind the muzzle.
-    const net = armed(CRAB, 15);
-    const cy = net.g.person.pos.y;
-    run(net.g, 0.02, { turn: 0, attack: true, aim: -Math.PI / 2 });
-    const a = seenOf(net.g, net.g.local);
-    run(net.g, 0.05);
-    const b = seenOf(net.g, net.g.local);
-    const mid = shotsIn(between(a, b, 0.5, -0.025))[0];
-    const fresh = shotsIn(between({ ...a, entities: [] }, a, 0, -0.05))[0];
-    check('a ball in flight is drawn half-way between two snapshots, and never behind the muzzle', Math.abs(mid.y - (shotsIn(a)[0].y + shotsIn(b)[0].y) / 2) < 1e-9 && Math.abs(mid.age - (shotsIn(a)[0].age + shotsIn(b)[0].age) / 2) < 1e-9 && fresh.age >= 0 && cy - fresh.y >= 1.2 - 1e-9, `half-way: ${(cy - mid.y).toFixed(2)} m out (snapshots at ${(cy - shotsIn(a)[0].y).toFixed(2)} and ${(cy - shotsIn(b)[0].y).toFixed(2)}); newly loosed and wound back 50 ms: ${(cy - fresh.y).toFixed(2)} m out`);
-  }
-
-  // The other ranged weapons, each against a boar and each at what it is for.
-  {
-    const shotsOf = (g: ReturnType<typeof home>) => g.events.filter((e) => e.type === 'shoot').length;
-    const fight = (weapon: 'musket' | 'blunderbuss' | 'bow' | 'pistol', gap: number) => {
-      const d = duel(BOAR, gap);
-      addItem(d.g.person.storage, weapon, 1);
-      let t = 0;
-      while (alive(d.m) && t < 30) { tick(d.g, { turn: 0, attack: true, aim: -Math.PI / 2 }, STEP); t += STEP; }
-      return { t, shots: shotsOf(d.g), hits: hitsOf(d.g), hp: d.g.person.health.hp, dead: !alive(d.m) };
-    };
-
-    const musket = fight('musket', 28);
-    const pistolFar = fight('pistol', 28);
-    check('a musket fells a boar with one ball from 28 m, where a pistol cannot reach', musket.dead && musket.shots === 1 && musket.hp === 100 && !pistolFar.dead && pistolFar.hits === 0, `musket: ${musket.shots} shot, ${musket.t.toFixed(2)} s; pistol: ${pistolFar.shots} shots in ${pistolFar.t.toFixed(0)} s, ${pistolFar.hits} hits`);
-
-    const reload = home();
-    clearCreatures(reload);
-    addItem(reload.person.storage, 'musket', 1);
-    run(reload, 9, { turn: 0, attack: true });
-    check('a musket takes five seconds to reload', shotsOf(reload) === 2, `${shotsOf(reload)} shots in 9 s`);
-
-    // A blunderbuss: every pellet lands at arm's length, few at the end of its range.
-    const volley = (gap: number) => {
-      const d = duel(BOAR, gap);
-      addItem(d.g.person.storage, 'blunderbuss', 1);
-      run(d.g, 0.02, { turn: 0, attack: true, aim: -Math.PI / 2 });
-      const loosed = shotsIn(d.g).length + hitsOf(d.g);
-      run(d.g, 0.5);
-      return { loosed, hits: hitsOf(d.g), dead: !alive(d.m) };
-    };
-    const near = volley(1.2);
-    const mid = volley(5.5);
-    check('a blunderbuss looses six pellets: all land and kill a boar at arm\'s length, fewer land at 5.5 m', near.loosed === 6 && near.dead && near.hits === 6 && mid.hits < 6 && !mid.dead, `at 1.2 m: ${near.hits} of ${near.loosed} hit, boar ${near.dead ? 'dead' : 'alive'}; at 5.5 m: ${mid.hits} of ${mid.loosed} hit`);
-
-    // Its fan catches several creatures at once. Where pellets go is chance, so try it in twenty different worlds.
-    {
-      let several = 0;
-      for (let seed = 1; seed <= 20; seed++) {
-        const g = soloGame(seed);
-        g.maxEnemies = 0; g.ships = [g.player];
-        clearCreatures(g);
-        const c = g.person;
-        addItem(c.storage, 'blunderbuss', 1);
-        const crabs = [0, -1.4, 1.4].map((dx) => {
-          g.creatureSpawns.push({ kind: 'crab', x: c.pos.x + dx, y: c.pos.y - 4.5 - CRAB.radius, respawn: 0 });
-          return viewOf(spawnCreature(g, g.creatureSpawns.length - 1));
-        });
-        run(g, 0.5, { turn: 0, attack: true, aim: -Math.PI / 2 });
-        if (crabs.filter((m) => m.hp < CRAB.maxHp || !alive(m)).length >= 2) several++;
-      }
-      check('a blunderbuss blast usually hurts more than one creature', several >= 15, `${several} of 20 blasts at three crabs standing abreast hit at least two`);
-    }
-
-    const bow = fight('bow', 18);
-    const bowPace = home();
-    clearCreatures(bowPace);
-    addItem(bowPace.person.storage, 'bow', 1);
-    run(bowPace, 4.1, { turn: 0, attack: true });
-    check('a bow looses an arrow every 0.8 s and takes five to kill a boar', shotsOf(bowPace) === 6 && bow.dead && bow.hits === 5, `${shotsOf(bowPace)} arrows in 4.1 s; boar from 18 m: ${bow.hits} hits, ${bow.t.toFixed(2)} s, player on ${bow.hp}`);
-
-    // Each of these is a whole armful.
-    const fits = (a: 'musket' | 'blunderbuss' | 'bow' | 'pistol', b: 'cutlass' | 'pistol') => {
-      const pack = createStorage(home().person.storage.capacity);
-      return addItem(pack, a, 1) === 1 && addItem(pack, b, 1) === 1;
-    };
-    check('no ranged weapon can be carried with a second weapon', !fits('musket', 'cutlass') && !fits('blunderbuss', 'cutlass') && !fits('bow', 'cutlass') && !fits('pistol', 'cutlass') && !fits('bow', 'pistol'), 'musket 9, blunderbuss 8, bow 6, pistol 6, cutlass 6, in a pack of 10');
-  }
-
-  // Swinging at nothing, or with your back turned, hits nothing; aim assist turns you to a near target.
-  {
-    const d = duel(CRAB, 6);
-    run(d.g, 0.1, { turn: 0, attack: true });
-    const missed = hitsOf(d.g) === 0;
-    const e = duel(CRAB);
-    e.g.person.heading = Math.PI / 2; // back turned
-    run(e.g, 0.1, { turn: 0, attack: true });
-    check('swings only hit what is in reach; a near target is faced automatically', missed && hitsOf(e.g) === 1, `out of reach: ${hitsOf(d.g)} hits; back turned but adjacent: ${hitsOf(e.g)} hit`);
-  }
-
-  // With an aim given, the punch goes where it was aimed: no auto-facing.
-  {
-    const away = duel(CRAB);
-    run(away.g, 0.1, { turn: 0, attack: true, aim: Math.PI / 2 });
-    const at = duel(CRAB);
-    at.g.person.heading = Math.PI / 2;
-    run(at.g, 0.1, { turn: 0, attack: true, aim: -Math.PI / 2 });
-    // Walking the other way mid-swing does not turn them round.
-    const back = duel(CRAB);
-    run(back.g, 0.2, { turn: 0, attack: true, aim: -Math.PI / 2, moveX: 0, moveY: 1 });
-    check('an aimed swing goes where it is aimed and turns the character', hitsOf(away.g) === 0 && Math.abs(away.g.person.heading - Math.PI / 2) < 1e-9 && hitsOf(at.g) === 1 && Math.abs(back.g.person.heading + Math.PI / 2) < 1e-9, `aimed away: ${hitsOf(away.g)} hits; aimed at it: ${hitsOf(at.g)} hit; facing held while backing off`);
-  }
-
-  // Stand still next to a boar: it winds up, hits, and eventually kills. Death empties the pack and sends you home.
-  {
-    const d = duel(BOAR);
-    const c = d.g.person;
-    addItem(c.storage, 'cutlass', 1);
-    earn(d.g.local, 250);
-    c.pos.x += 20; d.m.x += 20; d.m.homeX += 20; // fight away from the spawn point so the respawn is visible
-    let firstHit = -1, t = 0;
-    while (!d.g.events.some((e) => e.type === 'player-die') && t < 60) {
-      tick(d.g, { turn: 0 }, STEP);
-      t += STEP;
-      if (firstHit < 0 && c.health.hp < def(c, 'health').max) firstHit = t;
-    }
-    const hits = d.g.events.filter((e) => e.type === 'player-hit').length;
-    check('dying on foot loses all your gold', d.g.local.gold === 0, `${d.g.local.gold} gold left of 250`);
-    check('a creature telegraphs, then hurts', firstHit > BOAR.windup - 0.05 && firstHit < 2, `first blow landed after ${firstHit.toFixed(2)} s`);
-    check('dying loses what you carry and returns you home at full health', hits === Math.ceil(100 / BOAR.damage) && storageUsed(c.storage) === 0 && c.health.hp === def(c, 'health').max && Math.hypot(c.pos.x - HOME.spawn.x, c.pos.y - HOME.spawn.y) < 0.01, `killed by ${hits} blows in ${t.toFixed(0)} s; ${storageUsed(c.storage)} left in the pack`);
-  }
-
-  // Step back during the wind-up and the blow misses.
-  {
-    const d = duel(CRAB);
-    const c = d.g.person;
-    let t = 0;
-    while (d.m.state !== 'windup' && t < 5) { tick(d.g, { turn: 0 }, STEP); t += STEP; }
-    run(d.g, CRAB.windup + 0.2, { turn: 0, moveX: 0, moveY: 1 });
-    check('backing off during the wind-up dodges the blow', d.m.state !== 'windup' && c.health.hp === def(c, 'health').max, `hp ${c.health.hp} after the crab struck at air`);
-  }
-
-  // Creatures will not follow into the water, and a hurt player recovers once left alone.
-  {
-    const d = duel(BOAR);
-    const c = d.g.person;
-    run(d.g, 2.5);
-    const hurtTo = c.health.hp;
-    // Run for the sea (due south) and float there.
-    let t = 0, wetCreature = 0;
-    while (t < 40) {
-      tick(d.g, { turn: 0, moveX: 0.3, moveY: isSwimming(c) && distanceToNearestShoreline(c.pos.x, c.pos.y) >= 12 ? 0 : 1 }, STEP);
-      if (distanceToNearestShoreline(d.m.x, d.m.y) >= 0) wetCreature++;
-      t += STEP;
-    }
-    check('creatures do not follow into the sea, and health comes back', isSwimming(c) && wetCreature === 0 && hurtTo < def(c, 'health').max && c.health.hp === def(c, 'health').max && d.m.state === 'idle', `hurt to ${hurtTo}, back to ${c.health.hp} after swimming off; boar went ${d.m.state}`);
-  }
-
-  // A killed creature comes back, but not while you are standing on its spot.
-  {
-    const d = duel(CRAB);
-    addItem(d.g.person.storage, 'cutlass', 1);
-    run(d.g, 1, { turn: 0, attack: true });
-    run(d.g, 60);
-    const whileNear = creaturesOf(d.g).length;
-    d.g.person.pos.x += 60;
-    run(d.g, 8);
-    check('creatures respawn once the player has moved away', whileNear === 0 && creaturesOf(d.g).length === 1, `${whileNear} while camping the spot, ${creaturesOf(d.g).length} after leaving`);
-  }
-}
-
-// --- Inspecting things --------------------------------------------------------------
-{
-  const g = soloGame();
-  const c = g.person;
-  const m = creaturesOf(g)[0];
-  const enemy = g.ships.find((s) => s.owner === undefined)!;
-  // One call finds whatever is at a point, whatever kind it is.
-  const picks = [pickAt(g, m.x, m.y), pickAt(g, enemy.pos.x, enemy.pos.y), pickAt(g, g.player.pos.x, g.player.pos.y), pickAt(g, c.pos.x - 20, c.pos.y - 20)];
-  const kinds = picks.map((r) => r?.kind ?? 'nothing').join(', ');
-  check('a click finds creatures and ships alike', kinds === 'creature, ship, ship, nothing' && picks[0]?.id === m.id && picks[2]?.id === g.player.id, kinds);
-
-  // Every kind describes itself in the same shape, with its distance.
-  const all = picks.slice(0, 3).map((r) => inspect(g, r!, g.local)!);
-  const titled = all.every((v) => v.info.title.length > 0 && v.info.r > 0 && v.info.lines.some((l) => l.t === 'text' && l.left === 'Distance'));
-  check('everything describes itself the same way', titled && all[0].info.title === m.kind.name, all.map((v) => v.info.title).join(' | '));
-
-  // Actions are offered as data and carried out by id: here on another ship of hers, under orders.
-  const escort = addShip(g, g.local, 'sloop');
-  const ref = { kind: 'ship' as const, id: escort.id };
-  applyCommand(g, g.local, { c: 'order', unit: escort.id, order: { do: 'move', x: escort.pos.x + 200, y: escort.pos.y } });
-  const offered = inspect(g, ref, g.local)!.actions.map((a) => a.id);
-  const given = escort.orders!.length;
-  act(g, ref, 'nonsense', g.local);
-  const kept = escort.orders!.length;
-  act(g, ref, 'stop', g.local);
-  check('actions come as data and are carried out by id; ones not on offer do nothing', offered.includes('stop') && given === 1 && kept === 1 && escort.orders!.length === 0, `offered: ${offered.join(',')}; orders ${given}, ${kept} after one not on offer, ${escort.orders!.length} after stopping her`);
-}
-
 // --- Starting at home ----------------------------------------------------------------
 {
   const g = soloGame();
   g.maxEnemies = 0;
   g.ships = [g.player];
- 
   const ship = g.player;
-  const c = g.person;
   const lay = { x: ship.pos.x, y: ship.pos.y };
-  check('starts on the home beach, off the ship', !isAboard(c) && !isAtHelm(c) && distanceToNearestShoreline(c.pos.x, c.pos.y) < 0, `${Math.hypot(c.pos.x - ship.pos.x, c.pos.y - ship.pos.y).toFixed(0)} m from the ship`);
-
   for (let i = 0; i < 20 / STEP; i++) tick(g, { turn: 0 }, STEP);
   const drift = Math.hypot(ship.pos.x - lay.x, ship.pos.y - lay.y);
-  check('a ship at anchor stays where she lies', drift < 0.5 && !ship.hull.aground, `drifted ${drift.toFixed(2)} m`);
-
-  // Swim out to her, and climb aboard to the helm.
-  let wet = 0, t = 0;
-  while (availableAction(c, ship) !== 'board' && t < 120) {
-    tick(g, { turn: 0, moveX: ship.pos.x - c.pos.x, moveY: ship.pos.y - c.pos.y }, STEP);
-    if (isSwimming(c)) wet++;
-    t += STEP;
-  }
-  const boarded = interact(g, g.local);
-  check('can swim out from the beach, board her and take the helm', wet > 0 && boarded === 'board' && isAtHelm(c), `alongside in ${t.toFixed(1)} s`);
+  applyCommand(g, g.local, { c: 'sail', d: 1 });
+  for (let i = 0; i < 10 / STEP; i++) tick(g, { turn: 0 }, STEP);
+  check('a new player\'s ship lies at anchor at home until they make sail', drift < 0.5 && !ship.hull.aground && speed(ship.motion) > 2, `drifted ${drift.toFixed(2)} m in 20 s; then under way at ${speed(ship.motion).toFixed(1)} m/s`);
 
   // Ships brought home lie in rows, each clear of the others and of the shore.
-  for (let i = 0; i < 14; i++) addShip(g, g.local, 'galleon');
-  const all = ships(g);
+  const h = soloGame();
+  h.maxEnemies = 0;
+  h.ships = [h.player];
+  for (let i = 0; i < 14; i++) addPlayer(h, `P${i}`, 'galleon');
+  const all = ships(h);
   let nearest = Infinity;
   for (const a of all) for (const b of all) if (a !== b) nearest = Math.min(nearest, Math.hypot(a.pos.x - b.pos.x, a.pos.y - b.pos.y));
   const shore = Math.min(...all.map((s) => distanceToNearestShoreline(s.pos.x, s.pos.y)));
   check('every ship at home lies in a place of her own, afloat', all.length === 15 && nearest > 45 && shore > 40, `${all.length} ships, the closest two ${nearest.toFixed(0)} m apart, the nearest to land ${shore.toFixed(0)} m off`);
 }
 
-// --- More than one ship ----------------------------------------------------------------
+// --- Going down ------------------------------------------------------------------------
 {
-  // Out at sea, at the helm of a brig; a sloop of hers lies stopped a little way off.
-  const g = soloGame(1, { x: HOME.anchorage.x + 600, y: HOME.anchorage.y + 900 });
-  const me = g.local;
-  const c = g.person;
-  const brig = g.player;
-  const sloop = addShip(g, me, 'sloop');
-  const atHome = Math.hypot(sloop.pos.x - HOME.anchorage.x, sloop.pos.y - HOME.anchorage.y) < 200;
-  check('another ship arrives at home: hers, and not the one she sails', fleet(g, me).length === 2 && sloop.owner === me.id && atHome && me.ship === brig, `${fleet(g, me).map((s) => kindDef(s.kind).name).join(' and ')}; the sloop is ${atHome ? 'at anchor at home' : 'somewhere else'}`);
-
-  sloop.pos.x = brig.pos.x + 80; sloop.pos.y = brig.pos.y; sloop.heading = 0;
-  const beside = (s: typeof brig) => { c.pos.x = s.pos.x - Math.sin(s.heading) * (def(s, 'hull').beam / 2 + 1); c.pos.y = s.pos.y + Math.cos(s.heading) * (def(s, 'hull').beam / 2 + 1); };
-  const run = (seconds: number, turn = 0) => { for (let i = 0; i < seconds / STEP; i++) tick(g, { turn }, STEP); };
-
-  // Left alone, the sloop goes nowhere, and the world does not mistake her for an enemy.
-  brig.sails.notch = 3;
-  const sloopAt = { x: sloop.pos.x, y: sloop.pos.y };
-  run(30);
-  const strangers = g.ships.filter((s) => s.owner === undefined).length;
-  check('a ship with nobody aboard lies where she was left', Math.hypot(sloop.pos.x - sloopAt.x, sloop.pos.y - sloopAt.y) < 1 && speed(brig.motion) > 3 && strangers === g.maxEnemies, `the sloop moved ${Math.hypot(sloop.pos.x - sloopAt.x, sloop.pos.y - sloopAt.y).toFixed(2)} m while the brig made ${speed(brig.motion).toFixed(1)} m/s; ${strangers} enemy ships`);
-
-  // Over the side, across to the sloop, and up: now the sloop answers the helm and the brig is the one left.
-  interact(g, g.local);
-  goOverboard(c, brig);
-  beside(g.ships.find((s) => s.owner === undefined)!);
-  const stranger = action(g, g.local);
-  beside(sloop);
-  const offered = action(g, g.local);
-  interact(g, g.local);
-  const took = me.ship === sloop && g.player === sloop && isAboard(c) && isAtHelm(c);
-  sloop.sails.notch = 3;
-  run(15, 1);
-  const brigAt = { x: brig.pos.x, y: brig.pos.y };
-  const h0 = sloop.heading;
-  run(10, 1);
-  check('she can board any ship of hers, and the one she boards is the one she sails', stranger === null && offered === 'board' && took && speed(sloop.motion) > 3 && sloop.heading !== h0 && speed(brig.motion) < 0.2 && Math.hypot(brig.pos.x - brigAt.x, brig.pos.y - brigAt.y) < 1, `beside a stranger: ${stranger}; beside her sloop: ${offered}; sloop at ${speed(sloop.motion).toFixed(1)} m/s, brig at ${speed(brig.motion).toFixed(2)} m/s`);
-
-  // Each ship says whose it is.
-  const sent = seenOf(g, me);
-  const seenWorld = decode(sent);
-  const seen = seenBy(seenWorld, playerById(seenWorld, me.id)!);
-  const far = inspect(g, { kind: 'ship', id: brig.id }, g.local)!;
-  check('both ships are hers on the wire and in the detail view', seen.local.ship.id === sloop.id && seen.ships.filter((s) => s.owner === me.id).length === 2 && far.info.title.startsWith('Your ship') && far.info.lines.some((l) => l.t === 'text' && l.right === 'Nobody aboard'), far.info.title);
-
-  // Losing the ship she is not aboard leaves her where she is. Losing the one under her puts her on the beach.
-  earn(me, 250);
-  brig.hull.sinking = 1e-6;
-  run(SINK_TIME + 1);
-  const goldKept = me.gold;
-  const brigHome = brig.hull.sinking === 0 && brig.health.hp === def(brig, 'health').max && Math.hypot(brig.pos.x - HOME.anchorage.x, brig.pos.y - HOME.anchorage.y) < 400;
-  const stillSailing = isAboard(c) && me.ship === sloop && sloop.hull.sinking === 0;
-  sloop.hull.sinking = 1e-6;
-  run(SINK_TIME + 1);
-  check('losing a ship with nobody aboard costs no gold; going down with one loses all of it', goldKept === 250 && me.gold === 0, `${goldKept} gold after the brig sank empty, ${me.gold} after the sloop sank under her`);
-  check('a sunk ship comes back at home whether or not she was aboard', brigHome && stillSailing && isAtHelm(c) && sloop.hull.sinking === 0 && fleet(g, me).length === 2, `brig back at home: ${brigHome}; she sailed on in the sloop: ${stillSailing}; then ashore: ${!isAboard(c)}`);
-}
-
-// --- Grenades --------------------------------------------------------------------
-{
-  const run = (g: Game, sec: number) => { for (let i = 0; i < sec / STEP; i++) tick(g, { turn: 0 }, STEP); };
-  const count = (g: Game, type: string) => g.events.filter((e) => e.type === type).length;
-  /** The player walking the deck of their ship, stopped in open water, with a motionless hulk 16 m off the beam. */
-  const atSea = () => {
-    const g = soloGame(1, SPAWN);
-    g.ships = [g.player];
-   
-    g.maxEnemies = 0;
-    stow(g.player.sails); drive(g.player.motion, 0, 0);
-    standOnDeck(g.person, g.player, helmPosition(g.player).x, 0);
-    const hulk = shipAt(g, g.player.pos.x + 16, g.player.pos.y, 'brig', 99);
-    hulk.sails.notch = 0;
-    run(g, STEP);
-    return { g, hulk, me: g.local, c: g.person };
-  };
-
-  // Onto a deck: it goes off and the ship is hurt. Into the sea beside her: nothing, however close.
-  const deck = atSea();
-  const had = deck.c.storage.items.grenade;
-  const threw = throwGrenade(deck.g, deck.me, deck.hulk.pos.x, deck.hulk.pos.y);
-  const again = throwGrenade(deck.g, deck.me, deck.hulk.pos.x, deck.hulk.pos.y);
-  const inAir = grenadesIn(deck.g).length;
-  run(deck.g, 1);
-  check('everyone starts with a few grenades, and a throw uses one', had === STARTING_GRENADES && threw && deck.c.storage.items.grenade === had - 1, `started with ${had}, ${deck.c.storage.items.grenade} after a throw`);
-  check('a grenade thrown onto a deck goes off and hurts the ship', inAir === 1 && grenadesIn(deck.g).length === 0 && count(deck.g, 'explode') === 1 && deck.hulk.health.hp < def(deck.hulk, 'health').max && deck.g.player.health.hp === def(deck.g.player, 'health').max, `${count(deck.g, 'explode')} explosion; hulk on ${deck.hulk.health.hp}/${def(deck.hulk, 'health').max}, thrower's ship on ${deck.g.player.health.hp}/${def(deck.g.player, 'health').max}`);
-  check('a second grenade cannot follow straight after the first', !again, `second throw at once: ${again ? 'thrown' : 'refused'}`);
-
-  const wet = atSea();
-  // A spot in the water a metre and a half off the hulk's side: well inside the blast, had it gone off.
-  const side = { x: wet.hulk.pos.x - def(wet.hulk, 'hull').beam / 2 - 1.5, y: wet.hulk.pos.y };
-  const close = pointInHull(wet.hulk, side.x, side.y, BLAST_RADIUS) && !pointInHull(wet.hulk, side.x, side.y, 0) && !pointInHull(wet.g.player, side.x, side.y, 0);
-  throwGrenade(wet.g, wet.me, side.x, side.y);
-  run(wet.g, 1);
-  check('a grenade that lands in the sea beside a ship only splashes', close && count(wet.g, 'splash') === 1 && count(wet.g, 'explode') === 0 && wet.hulk.health.hp === def(wet.hulk, 'health').max, `landed ${close ? 'within' : 'NOT within'} the blast of her hull: ${count(wet.g, 'splash')} splash, ${count(wet.g, 'explode')} explosion, hulk on ${wet.hulk.health.hp}/${def(wet.hulk, 'health').max}`);
-
-  // Too far: it comes down at the end of the throw, short of where it was aimed.
-  const long = atSea();
-  throwGrenade(long.g, long.me, long.c.pos.x - 100, long.c.pos.y);
-  const from = { x: long.c.pos.x, y: long.c.pos.y };
-  run(long.g, 1);
-  const fell = long.g.events.find((e) => e.type === 'splash') as { x: number; y: number } | undefined;
-  const went = fell ? Math.hypot(fell.x - from.x, fell.y - from.y) : NaN;
-  check('a grenade thrown at somewhere out of reach falls short', Math.abs(went - THROW_RANGE) < 0.01, `aimed 100 m off, came down ${went.toFixed(1)} m off`);
-
-  // Who may throw, and when.
-  const who = atSea();
-  const onDeck = who.c.place;
-  standAtHelm(who.c, who.g.player);
-  const atHelm = throwGrenade(who.g, who.me, who.hulk.pos.x, who.hulk.pos.y);
-  who.c.place = { at: 'swimming' };
-  const swimming = throwGrenade(who.g, who.me, who.hulk.pos.x, who.hulk.pos.y);
-  who.c.place = onDeck;
-  let thrown = 0;
-  for (let i = 0; i < STARTING_GRENADES + 2; i++) {
-    applyCommand(who.g, who.me, { c: 'throw', x: who.hulk.pos.x, y: who.hulk.pos.y });
-    thrown += grenadesIn(who.g).length;
-    run(who.g, THROW_TIME + 0.1);
-  }
-  check('no throwing from the wheel or the water, and none once they are gone', !atHelm && !swimming && thrown === STARTING_GRENADES && !who.c.storage.items.grenade, `at the helm: ${atHelm}; swimming: ${swimming}; ${thrown} thrown by command out of ${STARTING_GRENADES + 2} tries`);
-
-  // The last of a ship's strength: she sinks, and the thrower is credited.
-  const kill = atSea();
-  kill.hulk.health.hp = 1;
-  throwGrenade(kill.g, kill.me, kill.hulk.pos.x, kill.hulk.pos.y);
-  run(kill.g, 1);
-  check('a grenade can sink a ship, to the thrower\'s credit', kill.hulk.hull.sinking > 0 && kill.me.kills === 1, `hulk sinking: ${kill.hulk.hull.sinking > 0}; kills ${kill.me.kills}`);
-
-  // Online, a grenade is drawn between the two latest pictures of it, and one just thrown never appears behind the hand.
-  const net = atSea();
-  throwGrenade(net.g, net.me, net.hulk.pos.x, net.hulk.pos.y);
-  run(net.g, 0.2);
-  const s1 = seenOf(net.g, net.me);
-  run(net.g, 0.05);
-  const s2 = seenOf(net.g, net.me);
-  const mid = grenadesIn(between(s1, s2, 0.5, -0.025))[0];
-  const fresh = grenadesIn(between({ ...s1, entities: [] }, s1, 0, -5))[0];
-  const [g1, g2] = [grenadesIn(s1)[0], grenadesIn(s2)[0]];
-  // Where it left the hand: back along its path by as long as it has been in the air.
-  const hand = { x: g1.x - g1.vx * g1.age, y: g1.y - g1.vy * g1.age };
-  const out = (g: { x: number; y: number }) => Math.hypot(g.x - hand.x, g.y - hand.y);
-  const seen = grenadesIn(decode(s2)).length;
-  check('a grenade in flight reaches the client and is drawn half-way between two snapshots', seen === 1 && Math.abs(mid.x - (g1.x + g2.x) / 2) < 1e-9 && Math.abs(fresh.age) < 1e-9 && out(fresh) < 1e-9, `client sees ${seen}; half-way at ${out(mid).toFixed(2)} m out (snapshots at ${out(g1).toFixed(2)} and ${out(g2).toFixed(2)}); wound back too far: ${out(fresh).toFixed(2)} m out`);
-
-  // Coming aboard, the grenades stay in your pockets.
-  const b = atSea();
-  check('grenades stay on you aboard', isAboard(b.c) && b.c.storage.items.grenade === STARTING_GRENADES, `aboard with ${b.c.storage.items.grenade}`);
+  const g = soloGame(1, SPAWN);
+  const ship = g.player;
+  earn(g.local, 250);
+  damageShip(g, ship, 1000, null);
+  tick(g, { turn: 1 }, STEP);
+  const helpless = ship.sails.notch === 0 && g.local.gold === 250;
+  applyCommand(g, g.local, { c: 'sail', d: 1 });
+  const ignored = ship.sails.notch === 0;
+  for (let i = 0; i < (SINK_TIME + 1) / STEP; i++) tick(g, { turn: 0 }, STEP);
+  const home = Math.hypot(ship.pos.x - HOME.anchorage.x, ship.pos.y - HOME.anchorage.y);
+  applyCommand(g, g.local, { c: 'sail', d: 1 });
+  check('a player whose ship goes down is back at anchor at home in the same ship, whole, without their gold, and can sail her', helpless && ignored && g.player === ship && ship.hull.sinking === 0 && ship.health.hp === def(ship, 'health').max && home < 400 && g.local.gold === 0 && ship.sails.notch === 1, `${home.toFixed(0)} m from the anchorage with ${ship.health.hp} health and ${g.local.gold} gold`);
 }
 
 // --- Kinds -------------------------------------------------------------------------
@@ -2212,11 +1389,10 @@ check('every kind is well formed', checkKinds().length === 0, checkKinds().join(
   let far = 0;
   for (let i = 0; i < 40 / STEP; i++) {
     const secs = i * STEP;
-    // Something of everything: sailing, broadsides, someone leaving a ship, a ship lost.
+    // Something of everything: sailing, broadsides, someone leaving, a ship lost.
     g.player.sails.notch = 2;
     if (i % 90 === 0) orderFire(other.ship, foe.pos.x, foe.pos.y);
     if (Math.abs(secs - 10) < STEP / 2) damageShip(g, foe, 500, other);
-    if (Math.abs(secs - 20) < STEP / 2) throwGrenade(g, g.local, g.person.pos.x + 10, g.person.pos.y);
     if (Math.abs(secs - 25) < STEP / 2) removePlayer(g, other);
     tick(g, { turn: i % 400 < 200 ? 0.5 : -0.5 }, STEP);
     if (i % 3) continue;
@@ -2231,7 +1407,7 @@ check('every kind is well formed', checkKinds().length === 0, checkKinds().join(
       compared++;
       const flat = (snap: Snapshot) => new Map([...snap.standing.map((e) => ({ ...e, health: e.health?.hp })), ...snap.entities].map((e) => [e.id, JSON.stringify(Object.entries(e).sort(([a], [b]) => (a < b ? -1 : 1)))]));
       const [had, has] = [flat(c.last), flat(fresh)];
-      const where = (id: number) => { const e = byId(g, id)!; return Math.hypot(e.pos!.x - c.who.person.pos.x, e.pos!.y - c.who.person.pos.y); };
+      const where = (id: number) => { const e = byId(g, id)!; return Math.hypot(e.pos!.x - c.who.ship.pos.x, e.pos!.y - c.who.ship.pos.y); };
       const told = new Map([...c.last.entities, ...c.last.standing].map((e) => [e.id, e.pos!]));
       for (const [id, text] of has) {
         // Far off, a client may be a little behind, but only a little.
@@ -2278,7 +1454,7 @@ check('every kind is well formed', checkKinds().length === 0, checkKinds().join(
   });
   // Seen from the middle of them, and then from five kilometres off.
   const { x, y } = g.player.pos;
-  const from = (px: number, py: number) => { g.player.pos.x = px; g.player.pos.y = py; standAtHelm(g.person, g.player); };
+  const from = (px: number, py: number) => { g.player.pos.x = px; g.player.pos.y = py; };
   from(3600, 3600);
   const ledger = new Ledger();
   const told = toldNothing();
@@ -2304,113 +1480,6 @@ check('every kind is well formed', checkKinds().length === 0, checkKinds().join(
   const others = sent.filter((e) => e.owner === undefined);
   const seen = seenBy(decode(snap), g.local);
   check('a ship is sent as an entity, and nobody is told how she patrols', sent.length === g.ships.length && mine.length === 1 && others.length === ENEMY_KINDS.length && others.every((e) => !e.patrol && !!e.sails && !!e.guns) && seen.ships.length === sent.length, `${sent.length} ships sent; ${others.filter((e) => e.patrol).length} patrols told`);
-}
-
-// A person crosses the wire as an entity too. Everyone sees what is in their hand; only they are told what else they carry.
-{
-  const g = soloGame();
-  const other = addPlayer(g, 'Other');
-  addItem(other.person.storage, 'cutlass', 1);
-  tick(g, { turn: 0 }, STEP);
-  const snap = seenOf(g, g.local);
-  const people = snap.entities.filter((e) => e.place);
-  const mine = people.find((e) => e.owner === g.local.id);
-  const theirs = people.find((e) => e.owner === other.id);
-  const seen = decode(snap);
-  const them = playerById(seen, other.id)!.person;
-  check('a person is sent as an entity, and only they are told what they carry', people.length === 2 && (mine?.storage?.items.grenade ?? 0) === STARTING_GRENADES && !!mine?.thrower && !!theirs && !theirs.storage && !theirs.thrower && theirs.fighter?.wielding === 'cutlass' && them.id === other.person.id && storageUsed(them.storage) === 0 && them.place.at === 'ashore', `${people.length} people sent; the other's pack told: ${!!theirs?.storage}; seen holding a ${theirs?.fighter?.wielding}`);
-}
-
-// --- Orders ---------------------------------------------------------------------------
-// A ship of the player's with nobody aboard can be sent somewhere. She casts off, sails there and stops.
-{
-  const g = soloGame();
-  g.maxEnemies = 0; g.ships = [g.player];
-  const me = g.local;
-  const sloop = addShip(g, me, 'sloop');
-  const other = addPlayer(g, 'Other');
-  const out = HOME.spawn.facing;
-  const head = { x: HOME.anchorage.x, y: HOME.anchorage.y };
-  const off = (along: number, across: number) => ({ x: head.x + Math.cos(out) * along - Math.sin(out) * across, y: head.y + Math.sin(out) * along + Math.cos(out) * across });
-  const a = off(260, 0);
-  const b = off(260, 160);
-  const run = (sec: number) => { for (let i = 0; i < sec / STEP; i++) tick(g, { turn: 0 }, STEP); };
-  const far = (p: { x: number; y: number }) => Math.hypot(sloop.pos.x - p.x, sloop.pos.y - p.y);
-
-  // What may not be ordered.
-  applyCommand(g, other, { c: 'order', unit: sloop.id, order: { do: 'move', ...a } });
-  const stranger = sloop.orders!.length;
-  applyCommand(g, me, { c: 'order', unit: sloop.id, order: { do: 'move', ...HOME.middle } });
-  const ashore = sloop.orders!.length;
-  applyCommand(g, me, { c: 'order', unit: sloop.id, order: { do: 'dance' } });
-  applyCommand(g, me, { c: 'order', unit: g.ships.find((s) => s.owner === other.id)!.id, order: { do: 'move', ...a } });
-  const theirs = g.ships.find((s) => s.owner === other.id)!.orders!.length;
-  check('only her owner can order a ship, and only to open water', stranger === 0 && ashore === 0 && sloop.orders!.length === 0 && theirs === 0, `orders taken from a stranger: ${stranger}; to the middle of the island: ${ashore}; for someone else's ship: ${theirs}`);
-
-  // There and stopped, then on to a second point given with the first still to do.
-  applyCommand(g, me, { c: 'order', unit: sloop.id, order: { do: 'move', ...a } });
-  applyCommand(g, me, { c: 'order', unit: sloop.id, order: { do: 'move', ...b }, queue: true });
-  const given = sloop.orders!.length;
-  const told = inspect(g, { kind: 'ship', id: sloop.id }, me)!;
-  const snap = seenOf(g, me);
-  const seenByOther = seenOf(g, other);
-  let atA = false;
-  for (let i = 0; i < 240 / STEP && sloop.orders!.length > 0; i++) { tick(g, { turn: 0 }, STEP); if (sloop.orders!.length === 1 && !atA) atA = far(a) < ARRIVE + 1; }
-  run(10);
-  check('a ship under orders sails to each point in turn and stops at the last', given === 2 && atA && far(b) < ARRIVE + 15 && speed(sloop.motion) < 0.5 && sloop.orders!.length === 0, `given ${given} orders; passed the first: ${atA}; ended ${far(b).toFixed(0)} m from the second at ${speed(sloop.motion).toFixed(2)} m/s`);
-  check('her owner is told her orders, in the detail view and on the wire, and nobody else is', told.info.lines.some((l) => l.t === 'text' && l.left === 'Orders') && told.actions.some((x) => x.id === 'stop') && snap.entities.find((e) => e.id === sloop.id)?.orders?.length === 2 && seenByOther.entities.find((e) => e.id === sloop.id)?.orders === undefined, `detail view: ${told.info.lines.some((l) => l.t === 'text' && l.left === 'Orders')}; sent to her owner: ${snap.entities.find((e) => e.id === sloop.id)?.orders?.length}; to another: ${seenByOther.entities.find((e) => e.id === sloop.id)?.orders?.length}`);
-
-  // Calling them off, and taking the wheel, both end her orders.
-  applyCommand(g, me, { c: 'order', unit: sloop.id, order: { do: 'move', ...a } });
-  run(1);
-  applyCommand(g, me, { c: 'act', ref: { kind: 'ship', id: sloop.id }, id: 'stop' });
-  const calledOff = sloop.orders!.length;
-  run(15);
-  const lying = speed(sloop.motion);
-  applyCommand(g, me, { c: 'order', unit: sloop.id, order: { do: 'move', ...a } });
-  putAshore(me.person, sloop.pos.x, sloop.pos.y + def(sloop, 'hull').beam / 2 + 1, 0);
-  me.person.place = { at: 'swimming' };
-  const boarded = interact(g, me);
-  run(0.1);
-  applyCommand(g, me, { c: 'order', unit: sloop.id, order: { do: 'move', ...a } });
-  check('calling off her orders stops her, and she takes none with her owner aboard', calledOff === 0 && lying < 0.5 && boarded === 'board' && me.ship === sloop && sloop.orders!.length === 0, `orders after calling off: ${calledOff}, then lying at ${lying.toFixed(2)} m/s; ${boarded}; orders with her owner aboard: ${sloop.orders!.length}`);
-}
-
-// A ship of the player's with nobody aboard can be sent against another ship. She chases, turns her side to her and fires until she goes down.
-{
-  const g = soloGame();
-  g.maxEnemies = 0; g.ships = [g.player];
-  const me = g.local;
-  const escort = addShip(g, me, 'brig');
-  const out = HOME.spawn.facing;
-  const head = { x: HOME.anchorage.x, y: HOME.anchorage.y };
-  const off = (along: number, across: number) => ({ x: head.x + Math.cos(out) * along - Math.sin(out) * across, y: head.y + Math.sin(out) * along + Math.cos(out) * across });
-  const attack = (target: number, queue = false) => applyCommand(g, me, { c: 'order', unit: escort.id, order: { do: 'attack', target }, queue });
-  const hunt = (prey: { hull: { sinking: number } }, sec: number) => { let t = 0; while (t < sec && prey.hull.sinking === 0) { tick(g, { turn: 0 }, STEP); t += STEP; } return t; };
-
-  // What may not be attacked.
-  attack(escort.id);
-  attack(g.player.id);
-  attack(me.person.id);
-  attack(987654);
-  const refused = escort.orders!.length;
-
-  // One lying still, then one under sail.
-  const still = shipAt(g, off(320, 80).x, off(320, 80).y, 'sloop');
-  orderSail(still.sails, 0);
-  const sailing = shipAt(g, off(420, -150).x, off(420, -150).y, 'brig');
-  face(sailing, out + Math.PI / 2);
-  attack(still.id);
-  attack(sailing.id, true);
-  const told = inspect(g, { kind: 'ship', id: escort.id }, me)!.info.lines.find((l) => l.t === 'text' && l.left === 'Orders');
-  const first = hunt(still, 150);
-  tick(g, { turn: 0 }, STEP);
-  const between = escort.orders!.length;
-  const second = hunt(sailing, 300);
-  for (let i = 0; i < 20 / STEP; i++) tick(g, { turn: 0 }, STEP);
-  check('only another ship can be attacked: not herself, not one of her owner\'s, and nothing that is not a ship', refused === 0, `orders taken: ${refused}`);
-  check('a ship ordered to attack sinks one ship after another, and then lies to', still.hull.sinking > 0 && between === 1 && sailing.hull.sinking > 0 && me.kills === 2 && escort.orders!.length === 0 && speed(escort.motion) < 0.5 && escort.hull.sinking === 0, `the one lying still sunk: ${still.hull.sinking > 0} after ${first.toFixed(0)} s; then ${between} order left; the one under sail sunk: ${sailing.hull.sinking > 0} after ${second.toFixed(0)} s; kills ${me.kills}; then lying at ${speed(escort.motion).toFixed(2)} m/s with ${escort.orders!.length} orders`);
-  check('her detail view says what she is attacking', told?.t === 'text' && /Attacking a sloop/.test(told.right ?? '') && /then 1 more/.test(told.right ?? ''), `Orders: ${told?.t === 'text' ? told.right : ''}`);
 }
 
 // --- Commands wait for the next step -------------------------------------------------
@@ -2462,68 +1531,39 @@ check('every kind is well formed', checkKinds().length === 0, checkKinds().join(
   check('a shape cut from another leaves water where it was, and the land round it as it was', near(dist(bayed, 0, 60), 30) && near(dist(bayed, 0, 20), -10) && near(dist(bayed, 0, -90), -10) && near(dist(bayed, 60, 60), -Math.min(30, 100 - Math.hypot(60, 60))) && near(dist(bayed, 0, 150), 50), `${dist(bayed, 0, 60)} in the bay, ${dist(bayed, 0, 20)} at its head, ${dist(bayed, 0, -90)} on the far shore, ${dist(bayed, 0, 150)} out past its mouth`);
   check('a blend rounds the corner where shapes meet and leaves the rest alone', dist(soft, 30, 95.4) > 1 && Math.abs(dist(bayed, 30, 95.4)) < 0.1 && near(dist(soft, 0, -90), -10) && near(dist(soft, 0, 60), 30), `at the corner of the mouth ${dist(bayed, 30, 95.4).toFixed(2)} sharp, ${dist(soft, 30, 95.4).toFixed(2)} blended`);
   // The home island is made this way, and big enough for a fleet.
-  const { bay, middle, spawn, anchorage } = HOME;
+  const { bay, middle, anchorage } = HOME;
   const mouth = firstPointWithin(bay.x, bay.y, Math.PI / 2, -1, 1500);
   const width = [0, Math.PI].map((a) => firstPointWithin(bay.x, bay.y, a, 0)).reduce((w, p) => w + Math.abs(p.x - bay.x), 0);
-  check('the home island has a bay, with ships at anchor at its head and open sea beyond its mouth', distanceToNearestShoreline(middle.x, middle.y) < -150 && distanceToNearestShoreline(bay.x, bay.y) > 200 && width > 450 && distanceToNearestShoreline(spawn.x, spawn.y) < 0 && distanceToNearestShoreline(anchorage.x, anchorage.y) > 60 && Math.hypot(mouth.x - bay.x, mouth.y - bay.y) >= 1499, `the middle is ${(-distanceToNearestShoreline(middle.x, middle.y)).toFixed(0)} m inland; the bay is ${width.toFixed(0)} m wide; the pier head has ${distanceToNearestShoreline(anchorage.x, anchorage.y).toFixed(0)} m of water round it; due south of the bay there is no land for ${Math.hypot(mouth.x - bay.x, mouth.y - bay.y).toFixed(0)} m`);
+  check('the home island has a bay, with ships at anchor at its head and open sea beyond its mouth', distanceToNearestShoreline(middle.x, middle.y) < -150 && distanceToNearestShoreline(bay.x, bay.y) > 200 && width > 450 && distanceToNearestShoreline(anchorage.x, anchorage.y) > 60 && Math.hypot(mouth.x - bay.x, mouth.y - bay.y) >= 1499, `the middle is ${(-distanceToNearestShoreline(middle.x, middle.y)).toFixed(0)} m inland; the bay is ${width.toFixed(0)} m wide; the anchorage has ${distanceToNearestShoreline(anchorage.x, anchorage.y).toFixed(0)} m of water round it; due south of the bay there is no land for ${Math.hypot(mouth.x - bay.x, mouth.y - bay.y).toFixed(0)} m`);
 
 }
 
-// What stands on the ground is in the way of whatever goes on foot.
+// What stands on the land stops shot.
 {
   const g = soloGame();
   g.maxEnemies = 0; g.ships = [g.player];
-  for (const m of creatures(g)) remove(m);
-  g.creatureSpawns.length = 0;
-  const c = g.person;
-  // A rock, straight up the beach from where they stand. Its footprint is round.
-  const at = { x: Math.round(HOME.spawn.x), y: Math.round(HOME.spawn.y) - 30 };
-  const r = kindDef('rock').footprint!.size[0] / 2;
+  // A rock on the shore north of the anchorage. Its footprint is round.
+  const at = { x: Math.round(HOME.anchorage.x), y: Math.round(HOME.anchorage.y) - 120 };
+  const r = kindDef('rock').footprint!.across / 2;
   const rock = create(g, 'rock', { pos: { ...at } });
   tick(g, { turn: 0 }, STEP);
-  const inside = distanceToNearestObstacle(g, at.x, at.y, 'ground');
-  const beside = distanceToNearestObstacle(g, at.x + r + 2, at.y, 'ground');
-  const away = directionAwayFromNearestObstacle(g, at.x + r + 2, at.y, 'ground');
-  const far = distanceToNearestObstacle(g, at.x + 200, at.y, 'ground');
-  check('a rock is an obstacle to what goes on the ground', Math.abs(inside + r) < 1e-6 && Math.abs(beside - 2) < 1e-6 && Math.abs(away.x - 1) < 1e-6 && far === Infinity, `${inside} in its middle, ${beside} m off its side, away is (${away.x.toFixed(2)}, ${away.y.toFixed(2)}); 200 m off ${far}`);
-
-  // What is fired or thrown across it is stopped at the side it comes to first.
   const south = { x: at.x, y: at.y + 10 };
   const north = { x: at.x, y: at.y - 10 };
-  const met = firstObstacleBetween(g, south.x, south.y, north.x, north.y, 'shot');
-  const past = firstObstacleBetween(g, south.x + 5, south.y, north.x + 5, north.y, 'shot');
-  const short = firstObstacleBetween(g, south.x, south.y, south.x, at.y + 4, 'shot');
+  const met = firstObstacleBetween(g, south.x, south.y, north.x, north.y);
+  const past = firstObstacleBetween(g, south.x + 5, south.y, north.x + 5, north.y);
+  const short = firstObstacleBetween(g, south.x, south.y, south.x, at.y + 4);
   check('a line across a rock meets its nearer side, and one beside it or short of it meets nothing', met?.id === rock.id && Math.abs(met.y - (at.y + r)) < 0.02 && past === null && short === null, `met ${met ? (met.y - at.y).toFixed(3) : 'nothing'} m south of its middle; beside it: ${past}; short of it: ${short}`);
-  const seen = g.events.length;
-  const since = (type: string) => g.events.slice(seen).filter((e) => e.type === type) as { type: string; x: number; y: number }[];
-  putAshore(c, south.x + 20, south.y, 0);
-  looseBullet(g, 'musket', south.x, south.y, 0, -120, 1);
+  g.events.length = 0;
+  fireCannonball(g, g.player, south.x, south.y, 0, -120, 1);
   for (let i = 0; i < 1 / STEP; i++) tick(g, { turn: 0 }, STEP);
-  const spentAt = since('shot-spent');
-  lob(g, g.local, south, north, 1);
-  for (let i = 0; i < 1.2 / STEP; i++) tick(g, { turn: 0 }, STEP);
-  const burst = since('explode');
-  const atSide = (e?: { y: number }) => !!e && Math.abs(e.y - (at.y + r)) < 0.05;
-  check('a bullet and a grenade are each stopped by a rock in their way', spentAt.length === 1 && atSide(spentAt[0]) && burst.length === 1 && atSide(burst[0]), `${spentAt.length} bullet spent, ${burst.length} burst, each at its side: ${atSide(spentAt[0])}, ${atSide(burst[0])}`);
-
-  // Walking at it off centre they slide round it and go on, never inside it.
-  putAshore(c, at.x + 0.4, at.y + 8, -Math.PI / 2);
-  let touched = false, sunkIn = 0;
-  for (let i = 0; i < 5 / STEP; i++) {
-    tick(g, { turn: 0, moveX: 0, moveY: -1 }, STEP);
-    const d = distanceToNearestObstacle(g, c.pos.x, c.pos.y, 'ground');
-    if (d < PERSON_RADIUS + 0.01) touched = true;
-    if (d < PERSON_RADIUS - 1e-6) sunkIn++;
-  }
-  check('someone walking into a rock slides round it and past, never through it', touched && sunkIn === 0 && c.pos.y < at.y - r, `ended ${(at.y - c.pos.y).toFixed(1)} m beyond its middle; ${sunkIn} steps inside it`);
+  const hits = g.events.flatMap((e) => (e.type === 'impact' ? [e] : []));
+  check('a cannonball is stopped by a rock in its way', hits.length === 1 && hits[0].surface === 'structure' && hits[0].on === 'rock' && Math.abs(hits[0].y - (at.y + r)) < 0.05, `${hits.length} impact, on ${hits[0]?.surface} (${hits[0]?.on}), ${(hits[0]?.y - at.y).toFixed(2)} m south of its middle`);
 }
 
 // Trees and rocks are put into the world, a chunk at a time, when a player first comes near.
 {
   const g = soloGame();
   g.maxEnemies = 0; g.ships = [g.player];
-  for (const m of creatures(g)) remove(m);
-  g.creatureSpawns.length = 0;
   const of = (kind: string) => g.entities.filter((e) => e.kind === kind && !e.removed) as (Entity & { pos: { x: number; y: number } })[];
   const before = of('tree').length + of('rock').length;
   tick(g, { turn: 0 }, STEP);
@@ -2534,30 +1574,12 @@ check('every kind is well formed', checkKinds().length === 0, checkKinds().join(
   const same = again.entities.filter((e) => e.kind === 'tree').length === trees.length && again.entities.find((e) => e.kind === 'tree')!.pos!.x === trees[0].pos.x;
   for (let i = 0; i < 20; i++) tick(g, { turn: 0 }, STEP);
   const wet = [...trees, ...rocks].filter((e) => distanceToNearestShoreline(e.pos.x, e.pos.y) > 0).length;
-  const nearStart = [...trees, ...rocks].filter((e) => Math.hypot(e.pos.x - HOME.spawn.x, e.pos.y - HOME.spawn.y) < 60).length;
-  const reach = Math.max(...trees.map((e) => Math.hypot(e.pos.x - g.person.pos.x, e.pos.y - g.person.pos.y)));
-  check('trees and rocks grow on the land near a player, once, and the same each time', before === 0 && trees.length > 50 && rocks.length > 5 && of('tree').length === trees.length && same && wet === 0 && nearStart === 0 && reach < 3 * CHUNK, `${before} before the first step; then ${trees.length} trees and ${rocks.length} rocks, none more after 20 steps; ${wet} in the sea; ${nearStart} within 60 m of where a player starts; the furthest ${reach.toFixed(0)} m off`);
+  const reach = Math.max(...trees.map((e) => Math.hypot(e.pos.x - g.player.pos.x, e.pos.y - g.player.pos.y)));
+  check('trees and rocks grow on the land near a player, once, and the same each time', before === 0 && trees.length > 50 && rocks.length > 5 && of('tree').length === trees.length && same && wet === 0 && reach < 3 * CHUNK, `${before} before the first step; then ${trees.length} trees and ${rocks.length} rocks, none more after 20 steps; ${wet} in the sea; the furthest ${reach.toFixed(0)} m off`);
 
-  // Each is in the way of whoever walks.
-  const tree = trees.reduce((a, b) => (Math.hypot(a.pos.x - HOME.spawn.x, a.pos.y - HOME.spawn.y) < Math.hypot(b.pos.x - HOME.spawn.x, b.pos.y - HOME.spawn.y) ? a : b));
-  const rock = rocks[0];
-  const c = g.person;
-  putAshore(c, tree.pos.x + 0.2, tree.pos.y + 5, -Math.PI / 2);
-  let gap = Infinity;
-  for (let i = 0; i < 2 / STEP; i++) {
-    tick(g, { turn: 0, moveX: 0, moveY: -1 }, STEP);
-    gap = Math.min(gap, Math.hypot(c.pos.x - tree.pos.x, c.pos.y - tree.pos.y));
-  }
-  const trunk = kindDef('tree').footprint!.size[0] / 2;
-  check('a tree turns aside someone walking into it', gap >= trunk + PERSON_RADIUS - 1e-6 && gap < trunk + PERSON_RADIUS + 0.01 && c.pos.y < tree.pos.y - 1, `never nearer than ${gap.toFixed(2)} m to its middle, and ended ${(tree.pos.y - c.pos.y).toFixed(1)} m past it`);
-
-  // Each can be picked and looked at, though there is nothing to do to one.
-  const picked = pickAt(g, tree.pos.x + 0.4, tree.pos.y);
-  const looked = picked && inspect(g, picked, g.local);
-  const rockSeen = inspect(g, { kind: 'nature', id: rock.id }, g.local);
-  applyCommand(g, g.local, { c: 'act', ref: { kind: 'nature', id: tree.id }, id: 'fell' });
-  check('a tree or a rock can be picked and looked at', picked?.kind === 'nature' && picked.id === tree.id && looked?.info.title === 'Tree' && looked.actions.length === 0 && rockSeen?.info.title === 'Rock' && Math.abs(rockSeen.info.x - rock.pos.x) < 1e-9 && pickAt(g, tree.pos.x + 6, tree.pos.y)?.id !== tree.id, `picked ${picked?.kind} "${looked?.info.title}": ${looked?.info.lines.map((l) => ('left' in l ? l.left + (l.right ? ' ' + l.right : '') : '')).join('; ')}`);
-
+  // The nearest of each, since what is far off is told of less often.
+  const nearest = (all: typeof trees) => all.reduce((a, b) => (Math.hypot(a.pos.x - g.player.pos.x, a.pos.y - g.player.pos.y) < Math.hypot(b.pos.x - g.player.pos.x, b.pos.y - g.player.pos.y) ? a : b));
+  const [tree, rock] = [nearest(trees), nearest(rocks)];
   // A client is told of them once, and hears no more of them until one changes.
   const ledger = new Ledger();
   const told = toldNothing();
@@ -2571,37 +1593,28 @@ check('every kind is well formed', checkKinds().length === 0, checkKinds().join(
   const quiet = later.snap.standing === first.standing && !later.text.includes(`"id":${tree.id},`);
   tree.pos.x += 0.5;
   const moved = hear();
-  const retold = moved.text.includes(`"id":${tree.id},`) && !moved.text.includes(`"id":${rock.id},`) && Math.abs(moved.snap.standing.find((e) => e.id === tree.id)!.pos!.x - tree.pos.x) < 0.001;
+  const retold = moved.text.includes(`"id":${tree.id},`) && !moved.text.includes(`"id":${rock.id},`) && Math.abs(moved.snap.standing.find((e) => e.id === tree.id)!.pos!.x - tree.pos.x) < 0.006; // places are sent to the centimetre
   tree.pos.x -= 0.5;
-  check('what stands is kept apart from what moves, and is sent again only when it has changed', moving === 0 && standing === of('tree').length + of('rock').length && standing >= trees.length + rocks.length && quiet && retold && seen.entities.filter((e) => e.kind === 'tree').length === of('tree').length && distanceToNearestObstacle(seen, tree.pos.x, tree.pos.y, 'ground') < 0, `${moving} among what moves, ${standing} standing; nothing new, not sent: ${quiet}; one tree hurt, only it sent: ${retold}`);
+  check('what stands is kept apart from what moves, and is sent again only when it has changed', moving === 0 && standing === of('tree').length + of('rock').length && standing >= trees.length + rocks.length && quiet && retold && seen.entities.filter((e) => e.kind === 'tree').length === of('tree').length && firstObstacleBetween(seen, tree.pos.x, tree.pos.y, tree.pos.x + 1, tree.pos.y)?.id === tree.id, `${moving} among what moves, ${standing} standing; nothing new, not sent: ${quiet}; one tree moved, only it sent: ${retold}`);
 }
 
-// An admin can put themselves anywhere, or the ship they are steering anywhere at sea.
+// An admin can put their ship anywhere at sea.
 {
   const g = soloGame();
   g.maxEnemies = 0; g.ships = [g.player];
-  const c = g.person;
-  const inland = { x: HOME.middle.x + 30, y: HOME.middle.y - 200 };
-  const start = { x: c.pos.x, y: c.pos.y };
-  applyCommand(g, g.local, { c: 'teleport', ...inland });
-  const refused = c.pos.x === start.x && c.pos.y === start.y;
-  g.local.admin = true;
-  applyCommand(g, g.local, { c: 'teleport', ...inland });
-  tick(g, { turn: 0 }, STEP);
-  const walked = Math.hypot(c.pos.x - inland.x, c.pos.y - inland.y) < 3 && !isSwimming(c) && !isAboard(c);
-  applyCommand(g, g.local, { c: 'teleport', ...HOME.bay });
-  tick(g, { turn: 0 }, STEP);
-  const swam = Math.hypot(c.pos.x - HOME.bay.x, c.pos.y - HOME.bay.y) < 1 && isSwimming(c);
-  // At the helm it is the ship that goes, cast off, and they go with her. She is not put on land.
-  standAtHelm(c, g.player);
+  const { pos } = g.player;
+  const start = { ...pos };
   const sea = { x: HOME.bay.x + 20, y: HOME.bay.y + 900 };
+  const isAt = (p: { x: number; y: number }) => Math.hypot(pos.x - p.x, pos.y - p.y) < 1;
+  applyCommand(g, g.local, { c: 'teleport', ...sea });
+  const refused = isAt(start);
+  g.local.admin = true;
   applyCommand(g, g.local, { c: 'teleport', ...sea });
   tick(g, { turn: 0 }, STEP);
-  const sailed = Math.hypot(g.player.pos.x - sea.x, g.player.pos.y - sea.y) < 1 && isAtHelm(c) && Math.hypot(c.pos.x - sea.x, c.pos.y - sea.y) < 30;
-  applyCommand(g, g.local, { c: 'teleport', ...inland });
+  const went = isAt(sea);
+  applyCommand(g, g.local, { c: 'teleport', x: HOME.middle.x + 30, y: HOME.middle.y - 200 });
   tick(g, { turn: 0 }, STEP);
-  const notAshore = Math.hypot(g.player.pos.x - sea.x, g.player.pos.y - sea.y) < 1;
-  check('an admin is put where they ask, on foot or with the ship they steer, and nobody else is', refused && walked && swam && sailed && notAshore, `not an admin, stayed: ${refused}; inland on foot: ${walked}; in the bay, swimming: ${swam}; at the helm, ship and all, cast off: ${sailed}; the ship not put on land: ${notAshore}`);
+  check('an admin has their ship put where they ask, but not on land, and nobody else does', refused && went && isAt(sea), `not an admin, stayed: ${refused}; at sea: ${went}; not put on land: ${isAt(sea)}`);
 }
 
 // Breakage: what a hit does to a ship besides taking from her health.
@@ -2674,7 +1687,7 @@ check('every kind is well formed', checkKinds().length === 0, checkKinds().join(
   const close = npcs.filter((s) => Math.hypot(s.pos.x - p.ship.pos.x, s.pos.y - p.ship.pos.y) < 200);
   const nearest = Math.min(...close.map((s) => Math.hypot(s.pos.x - p.ship.pos.x, s.pos.y - p.ship.pos.y)));
   const wet = !onLand(p.ship.pos.x, p.ship.pos.y) && close.every((s) => !onLand(s.pos.x, s.pos.y));
-  check('a player who starts at sea is at her helm in open water, with NPC ships close around', isAtHelm(p.person) && wet && close.length >= 4 && nearest > 60 && ships(g).length === before + 6, `at the helm: ${isAtHelm(p.person)}; all afloat: ${wet}; ${close.length} NPC ships within 200 m, the nearest ${nearest.toFixed(0)} m off; ${ships(g).length - before} ships added`);
+  check('a player who starts at sea is in open water, with NPC ships close around', wet && close.length >= 4 && nearest > 60 && ships(g).length === before + 6, `all afloat: ${wet}; ${close.length} NPC ships within 200 m, the nearest ${nearest.toFixed(0)} m off; ${ships(g).length - before} ships added`);
 }
 
 process.exit(failures ? 1 : 0);

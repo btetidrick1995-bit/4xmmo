@@ -8,7 +8,7 @@ import type { ClothId, PartSlot, RudderId } from '../kinds/parts.ts';
 import { ships } from './hull.ts';
 import type { Ship } from './hull.ts';
 import { IDLE } from './intent.ts';
-import { drive, slow } from './motion.ts';
+import { drive } from './motion.ts';
 import { shift } from './pos.ts';
 
 // Sails: what moves a ship, and how handily. There is no wind: the sails are a throttle.
@@ -168,16 +168,9 @@ export function stow(sails: Sails): void {
   sails.set = 0;
 }
 
-/** Every ship sails on, with her wheel where her intent holds it. One told to lie at anchor takes in sail and loses way. */
+/** Every ship sails on, with her wheel where her intent holds it. */
 export function stepSails(world: World, dt: number): void {
-  for (const s of ships(world)) {
-    const intent = s.intent ?? IDLE;
-    if (intent.anchor) {
-      orderSail(s.sails, 0);
-      slow(s.motion, Math.max(0, 1 - 1.5 * dt));
-    }
-    sail(s, intent.turn, dt);
-  }
+  for (const s of ships(world)) sail(s, (s.intent ?? IDLE).turn, dt);
 }
 
 /** A ship sails for this long with the wheel held at `turn`: -1 to port, 1 to starboard. */

@@ -31,11 +31,6 @@ export function restoreHealth(health: Health, def: HealthDef, hp: number): void 
   health.hp = Math.max(1, Math.min(def.max, hp));
 }
 
-/** Give back this much, up to what it has when unhurt. */
-export function heal(health: Health, def: HealthDef, amount: number): void {
-  health.hp = Math.min(def.max, health.hp + amount);
-}
-
 /** Make it whole again, as if it had never been hurt. */
 export function mend(health: Health, def: HealthDef): void {
   health.hp = def.max;

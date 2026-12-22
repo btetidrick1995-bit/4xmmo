@@ -98,12 +98,11 @@ function patrolTurn(game: Game, ship: Ship, patrol: Patrol, owned: Ship[], dt: n
   return clamp(wrapAngle(patrol.course - ship.heading) * 2, -1, 1);
 }
 
-/** Which way to put the wheel over to miss land ahead, or 0 if the way is clear. Land further off than `reach` is not looked for. */
-export function avoidLand(ship: Ship, reach = Infinity): number {
+/** Which way to put the wheel over to miss land ahead, or 0 if the way is clear. */
+function avoidLand(ship: Ship): number {
   const fx = Math.cos(ship.heading);
   const fy = Math.sin(ship.heading);
   for (const d of [0, 60, 130]) {
-    if (d > reach) break;
     const x = ship.pos.x + fx * d;
     const y = ship.pos.y + fy * d;
     if (!nearLand(x, y, 35)) continue;

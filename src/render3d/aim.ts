@@ -4,20 +4,18 @@ import type { Ship } from '../sim/components/hull.ts';
 import { def } from '../sim/kinds.ts';
 import { GUNS } from '../sim/kinds/guns.ts';
 import { wrapAngle } from '../sim/math.ts';
-import { isAtHelm } from '../sim/components/place.ts';
 import type { State } from '../state.ts';
-import { toScreen } from '../camera.ts';
 import { pointerWorld } from '../view.ts';
 import { colour } from './batches.ts';
 import type { Brush } from './brush.ts';
 
-// Aiming, as the player at the helm sees it: the water her guns can reach on the side they are
+// Aiming, as the player sees it: the water her guns can reach on the side they are
 // pointing at, and round the cursor a ring that says which guns reach that spot and how
 // near each is to being loaded.
 
 /** Is the player aiming her guns now? */
 function aiming(s: State): Ship | null {
-  return isAtHelm(s.me.person) && s.me.ship.hull.sinking === 0 && !s.refit ? s.me.ship : null;
+  return s.me.ship.hull.sinking === 0 && !s.refit ? s.me.ship : null;
 }
 
 // --- The range, on the water ------------------------------------------------------
@@ -87,8 +85,7 @@ export function drawReloadRing(ctx: CanvasRenderingContext2D, s: State): void {
   const ship = aiming(s);
   if (!ship) return;
   const spot = pointerWorld(s);
-  // It goes with the mouse itself, unless the cursor is being held at a place in the world.
-  const { x, y } = s.pinned ? toScreen(s.cam, s.viewport, spot.x, spot.y) : s.mouse;
+  const { x, y } = s.mouse;
   const piece = (from: number, to: number, style: string, width: number) => {
     ctx.beginPath();
     ctx.arc(x, y, RADIUS, from, to);

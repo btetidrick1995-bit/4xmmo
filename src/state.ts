@@ -3,22 +3,14 @@ import type { Camera } from './camera.ts';
 import type { Viewport } from './render/frame.ts';
 import { playerById } from './sim/game.ts';
 import type { Player, World } from './sim/game.ts';
-import type { Ref } from './sim/inspect.ts';
 import type { Toast } from './toasts.ts';
-import { mode } from './view.ts';
 
 // Everything the client holds, as one plain value. It is made when the world first arrives (see main.ts).
 // It is never changed: each step of a frame returns a new one (see update.ts), built by actions.ts.
 // It holds no connection, sound or canvas; those belong to main.ts.
 
-/** What the player has in hand, which decides what a click on the world does: fight, or throw. */
-export type Hand = 'weapon' | 'grenade';
-
-/** Which of a ship's guns a click at the helm fires: her guns, her turrets among them, or her torpedo tubes. */
+/** Which of a ship's guns a click fires: her guns, her turrets among them, or her torpedo tubes. */
 export type Firing = 'gun' | 'tube';
-
-/** The keys that do one thing on a tap and another when held. */
-export type HoldKey = 'KeyF';
 
 export interface State {
   /** The size of the view in CSS pixels, and how many device pixels each of them is. */
@@ -30,7 +22,7 @@ export interface State {
 
   /** The server's latest picture of the world. The client only reads it. */
   readonly world: World;
-  /** Who this client is in that world: their ship, their body, their name. Found afresh in each picture. */
+  /** Who this client is in that world: their ship, their name. Found afresh in each picture. */
   readonly me: Player;
 
   /** The messages on screen, oldest first. */
@@ -39,38 +31,25 @@ export interface State {
   readonly muted: boolean;
 
   readonly cam: Readonly<Camera>;
-  /** Sailing, walking the deck and walking ashore want different scales, so each remembers its own zoom. */
-  readonly zoom: Readonly<{ ship: number; deck: number; foot: number }>;
+  /** The zoom the player has asked for. The camera eases to it. */
+  readonly zoom: number;
   /** The mouse, in CSS pixels from the canvas corner. */
   readonly mouse: Readonly<{ x: number; y: number }>;
-  /** A world point the cursor is held at whatever the mouse does (debug). */
-  readonly pinned: Readonly<{ x: number; y: number }> | null;
 
-  // What the player has open. None of it is in the world: the server never hears of it except through the commands it leads to.
-  /** The thing whose detail view is open. */
-  readonly selected: Ref | null;
+  // None of the rest is in the world: the server never hears of it except through the commands it leads to.
   /** The refit screen is open, and `mount` is the mount whose guns it lists, counted as the ship's kind lists them. Null while it is shut. */
   readonly refit: Readonly<{ mount: number | null }> | null;
 
-  /** Which of her guns a click fires at the helm. */
+  /** Which of her guns a click fires. */
   readonly firing: Firing;
-  /** What is in hand. */
-  readonly hand: Hand;
-
-  // What the player is in the middle of doing.
-  /** When each held key went down. */
-  readonly holds: ReadonlyMap<HoldKey, number>;
-  /** The left button is down on the world: keep swinging. */
-  readonly attacking: boolean;
   /** Every key that is down. */
   readonly keys: ReadonlySet<string>;
 }
 
-/** The client's state at its first sight of the world: looking straight at the character, with nothing open. */
-/** `you` is this client's player id, as the server gave it. */
+/** The client's state at its first sight of the world: looking straight at the player's ship, with nothing open. `you` is this client's player id, as the server gave it. */
 export function defaults(world: World, you: number, viewport: Viewport, now: number, muted: boolean): State {
   const me = playerById(world, you)!;
-  const zoom = { ship: 7, deck: 20, foot: 26 };
+  const zoom = 7;
   return {
     viewport,
     now,
@@ -79,16 +58,11 @@ export function defaults(world: World, you: number, viewport: Viewport, now: num
     me,
     toasts: [],
     muted,
-    cam: { x: me.person.pos.x, y: me.person.pos.y, z: 0, zoom: zoom[mode(me)], turn: NORTH, tilt: 0.5 },
+    cam: { x: me.ship.pos.x, y: me.ship.pos.y, z: 0, zoom, turn: NORTH, tilt: 0.5 },
     zoom,
     mouse: { x: 0, y: 0 },
-    pinned: null,
-    selected: null,
     refit: null,
-    holds: new Map(),
     firing: 'gun',
-    hand: 'weapon',
-    attacking: false,
     keys: new Set(),
   };
 }

@@ -16,7 +16,6 @@ import type { State } from './state.ts';
 import { update } from './update.ts';
 import type { FrameInput } from './update.ts';
 import { readInput } from './view.ts';
-import { isAboard } from './sim/components/place.ts';
 
 // The client's shell: the only code that reads the clock, the server and the page, and the only
 // code that sends, plays or draws. Each frame it gathers what came in, has update.ts work out
@@ -32,7 +31,7 @@ const sound = new Sound();
 /** What the player has done since the last frame. */
 const queue: Press[] = [];
 debugStart(params);
-/** The view of the world, once its code has been fetched: it is most of the download, so there is something to look at meanwhile. It draws under the canvas, which holds only the HUD and the marks. ?hour=19 sets the time of day. */
+/** The view of the world, once its code has been fetched: it is most of the download, so there is something to look at meanwhile. It draws under the canvas, which holds only the HUD. ?hour=19 sets the time of day. */
 let view: World3D | null = null;
 void import('./render3d/world.ts').then((m) => { view = new m.World3D(canvas, Number(params.get('hour') ?? 10)); });
 listen(canvas, queue, sound);
@@ -49,10 +48,9 @@ function run(output: Output): void {
   else if (sound.muted !== output.mute) sound.toggleMute();
 }
 
-/** Play what has just happened in the world, and the sea. You hear from your ship while aboard her, and from yourself otherwise. */
+/** Play what has just happened in the world, and the sea. You hear from your ship. */
 function playSounds(me: Player, events: GameEvent[]): void {
-  const ears = isAboard(me.person) ? me.ship.pos : me.person.pos;
-  for (const e of events) sound.event(e, ears);
+  for (const e of events) sound.event(e, me.ship.pos);
   sound.ambient(me);
 }
 

@@ -168,15 +168,6 @@ const sheer = (u: number, high: number) => (u > 0 ? 2.6 : 3.4) * u * u * high * 
 const LOW = 2.4;
 const FORE = 4.3;
 
-/** How high the deck is that a person walks on, at so many metres forward of midships. */
-export function deckHeight(id: ShipId, x: number): number {
-  if (id === 'destroyer') return x > 13.5 ? FORE : LOW;
-  const { length, beam } = SHIPS[id].hull;
-  const high = deckAmidships(beam);
-  // Aft, she is walked on over her cabin.
-  return high + sheer(x / length, high) + (x < -length * 0.325 ? beam * 0.2 + 0.2 : 0);
-}
-
 /** How high the gun on a mount stands. */
 export function gunHeight(id: ShipId, m: Mount): number {
   if (id === 'destroyer') return m.x > 13 ? FORE : LOW;

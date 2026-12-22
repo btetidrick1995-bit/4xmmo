@@ -1,8 +1,6 @@
 import type { GameEvent, Player, Surface } from '../sim/game.ts';
-import { ITEMS } from '../sim/items.ts';
 import { speed as speedOf } from '../sim/components/motion.ts';
 import { distanceToNearestShoreline } from '../sim/islands.ts';
-import { isAboard, isSwimming } from '../sim/components/place.ts';
 
 // Sound effects. Everything is made in code with Web Audio: short tones and
 // filtered noise, light and a little toy-like to suit the art. Nothing here
@@ -14,9 +12,7 @@ import { isAboard, isSwimming } from '../sim/components/place.ts';
 
 export type SoundId =
   | 'cannon' | 'splash' | 'hit' | 'thud' | 'sunk'
-  | 'swing' | 'punch' | 'gunshot' | 'bow' | 'tick' | 'creatureDie' | 'hurt' | 'death'
-  | 'toss' | 'explosion' | 'torpedoBlast'
-  | 'demolished' | 'sail'
+  | 'torpedoBlast' | 'demolished' | 'sail'
   | 'click' | 'error' | 'open';
 
 /** Recordings that replace the synthesised sound of the same name, e.g. { cannon: ['/sounds/cannon1.ogg', '/sounds/cannon2.ogg'] }. */
@@ -101,22 +97,8 @@ const DEFS: Record<SoundId, Def> = {
   thud: { reach: 300, bus: 'effects', length: 0.2, make: (v) => noise(v, 'lowpass', 400, 150, 0.7, 0.15, 2) },
   // Down she goes: a long sigh of water and a string of bubbles.
   sunk: { reach: 500, bus: 'effects', length: 1.8, make: (v) => { noise(v, 'lowpass', 600, 80, 0.7, 1.6, 1, 0, 0.2); for (let i = 0; i < 7; i++) tone(v, 'sine', 300 + i * 50, 500 + i * 70, 0.07, 0.18, 0.25 + i * 0.17); } },
-  swing: { reach: 25, bus: 'effects', length: 0.2, make: (v) => noise(v, 'bandpass', 600, 2400, 1.5, 0.14, 0.8, 0, 0.04) },
-  // A pop and a puff: a toy pistol, not a rifle.
-  gunshot: { reach: 120, bus: 'effects', length: 0.25, make: (v) => { noise(v, 'bandpass', 1800, 500, 1, 0.16, 0.6, 0, 0.002); tone(v, 'sine', 240, 80, 0.1, 0.5, 0, 0.002); } },
-  // An arm going over: a shorter, lower whoosh than a swing.
-  toss: { reach: 25, bus: 'effects', length: 0.2, make: (v) => noise(v, 'bandpass', 400, 1100, 1.2, 0.18, 0.6, 0, 0.06) },
-  // A grenade: a sharp crack over a short boom. Smaller than a cannon, and heard less far.
-  explosion: { reach: 250, bus: 'effects', length: 0.5, make: (v) => { noise(v, 'highpass', 1800, 1800, 0.7, 0.04, 0.5, 0, 0.002); tone(v, 'sine', 110, 40, 0.35, 0.6, 0, 0.003); noise(v, 'lowpass', 1200, 150, 0.7, 0.4, 0.6); } },
   // A torpedo going off: a deep boom felt more than heard, and a long fall of water after it. The loudest thing at sea.
   torpedoBlast: { reach: 600, bus: 'effects', length: 1.7, make: (v) => { noise(v, 'highpass', 1500, 1500, 0.7, 0.05, 0.25, 0, 0.002); tone(v, 'sine', 85, 28, 0.9, 0.55, 0, 0.004); noise(v, 'lowpass', 900, 80, 0.7, 0.8, 0.5); noise(v, 'bandpass', 700, 1800, 0.8, 1.3, 0.4, 0.3, 0.25); } },
-  bow: { reach: 40, bus: 'effects', length: 0.25, make: (v) => { tone(v, 'triangle', 330, 290, 0.2, 0.3, 0, 0.002); noise(v, 'bandpass', 1500, 3000, 2, 0.08, 0.12, 0, 0.02); } },
-  tick: { reach: 40, bus: 'effects', length: 0.06, make: (v) => noise(v, 'bandpass', 1400, 700, 2, 0.04, 1.2, 0, 0.002) },
-  punch: { reach: 30, bus: 'effects', length: 0.12, make: (v) => { tone(v, 'sine', 180, 70, 0.09, 0.5, 0, 0.002); noise(v, 'highpass', 1500, 1500, 0.7, 0.03, 0.2); } },
-  creatureDie: { reach: 30, bus: 'effects', length: 0.3, make: (v) => { tone(v, 'triangle', 520, 130, 0.28, 0.35); tone(v, 'square', 260, 65, 0.28, 0.08); } },
-  hurt: { reach: 30, bus: 'effects', length: 0.25, make: (v) => { tone(v, 'sawtooth', 200, 90, 0.2, 0.25); noise(v, 'lowpass', 500, 300, 0.7, 0.1, 0.3); } },
-  death: { reach: 40, bus: 'effects', length: 0.9, make: (v) => [392, 311, 196].forEach((f, i) => tone(v, 'triangle', f, f, 0.32, 0.35, i * 0.2, 0.01)) },
-  // A ship's bell, small.
   demolished: { reach: 150, bus: 'effects', length: 0.5, make: (v) => { noise(v, 'lowpass', 800, 150, 0.7, 0.4, 0.5); tone(v, 'triangle', 392, 392, 0.14, 0.22); tone(v, 'triangle', 294, 294, 0.2, 0.22, 0.12); } },
   sail: { reach: 0, bus: 'effects', length: 0.35, make: (v) => noise(v, 'bandpass', 400, 900, 0.8, 0.3, 0.9, 0, 0.08) },
   click: { reach: 0, bus: 'interface', length: 0.05, make: (v) => tone(v, 'sine', 1200, 1200, 0.03, 0.15, 0, 0.002) },
@@ -126,10 +108,7 @@ const DEFS: Record<SoundId, Def> = {
 
 /** Which sound an event makes, and whether it happens at a place in the world. */
 const EVENT_SOUND: Record<Exclude<GameEvent['type'], 'impact'>, SoundId> = {
-  shoot: 'gunshot', 'shot-spent': 'tick',
-  throw: 'toss', explode: 'explosion',
-  fire: 'cannon', splash: 'splash', sunk: 'sunk',
-  swing: 'swing', 'creature-hit': 'punch', 'creature-die': 'creatureDie', 'player-hit': 'hurt', 'player-die': 'death',
+  fire: 'cannon', sunk: 'sunk',
   broke: 'demolished',
 };
 
@@ -262,7 +241,7 @@ export class Sound {
 
   /** The sound of something that happened in the world. */
   event(e: GameEvent, ears: { x: number; y: number }): void {
-    const id = e.type === 'impact' ? (e.shot === 'torpedo' ? TORPEDO_SOUND : IMPACT_SOUND)[e.surface] : e.type === 'shoot' && ITEMS[e.item].weapon?.style === 'bow' ? 'bow' : EVENT_SOUND[e.type];
+    const id = e.type === 'impact' ? (e.shot === 'torpedo' ? TORPEDO_SOUND : IMPACT_SOUND)[e.surface] : EVENT_SOUND[e.type];
     this.play(id, 'x' in e ? e : undefined, ears);
   }
 
@@ -270,17 +249,13 @@ export class Sound {
   ambient(me: Player): void {
     const ac = this.ac;
     if (!ac) return;
-    const c = me.person;
-    const ashore = !isAboard(c) && !isSwimming(c);
-    const speed = isAboard(c) ? speedOf(me.ship.motion) : 0;
-    const off = distanceToNearestShoreline(c.pos.x, c.pos.y);
+    const { pos, motion } = me.ship;
+    const off = distanceToNearestShoreline(pos.x, pos.y);
     const shore = off < 15 ? 1 : off < 70 ? 0.45 : 0;
-    // Well inland the sea is only a murmur.
-    const inland = ashore && off < -35 ? 0.35 : 1;
     const set = (g: GainNode, v: number) => g.gain.setTargetAtTime(v, ac.currentTime, 0.4);
-    set(this.sea, 0.07 * inland);
-    set(this.wash, Math.min(1, speed / 10) * 0.09);
-    set(this.surf, shore * 0.07 * inland);
+    set(this.sea, 0.07);
+    set(this.wash, Math.min(1, speedOf(motion) / 10) * 0.09);
+    set(this.surf, shore * 0.07);
   }
 }
 

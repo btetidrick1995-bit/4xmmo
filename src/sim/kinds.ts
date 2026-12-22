@@ -1,8 +1,4 @@
-import type { BodyDef } from './components/body.ts';
-import type { BurstDef } from './components/burst.ts';
 import type { CannonballDef } from './components/cannonball.ts';
-import type { CreatureDef } from './components/creature.ts';
-import { LAYERS } from './components/footprint.ts';
 import type { FootprintDef } from './components/footprint.ts';
 import type { GunsDef, MountType } from './components/guns.ts';
 import type { HullDef } from './components/hull.ts';
@@ -15,11 +11,7 @@ import type { Entity } from './entities.ts';
 import { each } from './entities.ts';
 import type { Component, With } from './entities.ts';
 import type { World } from './game.ts';
-import type { StorageDef } from './items.ts';
-import { CREATURES } from './kinds/creatures.ts';
 import { NATURE } from './kinds/nature.ts';
-import { PEOPLE } from './kinds/people.ts';
-import { PROJECTILES } from './kinds/projectiles.ts';
 import { AMMO, GUNS } from './kinds/guns.ts';
 import type { GunDef } from './kinds/guns.ts';
 import { partDef, RUDDERS, SAILCLOTH } from './kinds/parts.ts';
@@ -30,7 +22,7 @@ import { SHIPS } from './kinds/ships.ts';
 // A new kind is a new row in one of the tables in kinds/; no rule needs to change for it.
 
 /** Which painter draws it, on the client. Nothing else about how a kind looks is kept here. */
-export type Family = 'cannonball' | 'shell' | 'torpedo' | 'shot' | 'grenade' | 'creature' | 'ship' | 'person' | 'tree' | 'rock';
+export type Family = 'cannonball' | 'shell' | 'torpedo' | 'ship' | 'tree' | 'rock';
 
 export interface KindDef {
   /** What to call one of them. */
@@ -38,23 +30,19 @@ export interface KindDef {
   family: Family;
 
   // One optional field for each component that has numbers. Each is described in its own file in components/.
-  body?: BodyDef;
   breakage?: BreakageDef;
-  burst?: BurstDef;
   cannonball?: CannonballDef;
-  creature?: CreatureDef;
   footprint?: FootprintDef;
   guns?: GunsDef;
   health?: HealthDef;
   hull?: HullDef;
   patrol?: PatrolDef;
   sails?: SailsDef;
-  storage?: StorageDef;
   torpedo?: TorpedoDef;
 }
 
 /** Every kind there is, by id. */
-export const KINDS = { ...AMMO, ...PROJECTILES, ...CREATURES, ...NATURE, ...SHIPS, ...PEOPLE } satisfies Record<string, KindDef>;
+export const KINDS = { ...AMMO, ...NATURE, ...SHIPS } satisfies Record<string, KindDef>;
 export type KindId = keyof typeof KINDS;
 
 /** The most circles a hull may have: every question asked of a hull goes through each of them. */
@@ -97,14 +85,7 @@ export function checkKinds(): string[] {
   for (const [id, kind] of Object.entries(KINDS) as [string, KindDef][]) {
     const say = (what: string) => wrong.push(`${id}: ${what}`);
     if (!kind.name) say('has no name');
-    if (kind.body && !(kind.body.radius > 0)) say('body.radius must be more than 0');
     if (kind.health && !(kind.health.max > 0)) say('health.max must be more than 0');
-    if (kind.creature) {
-      if (!kind.health) say('a creature needs health');
-      if (!kind.body) say('a creature needs a body');
-      const { speed, damage, reach, windup, cooldown, aggro, leash } = kind.creature;
-      if (![speed, damage, reach, windup, cooldown, aggro, leash].every((n) => n > 0)) say('every number of a creature must be more than 0');
-    }
     if (kind.hull && !(kind.hull.length > 0 && kind.hull.beam > 0)) say('hull.length and hull.beam must be more than 0');
     if (kind.hull && !(kind.hull.height > 0)) say('hull.height must be more than 0');
     if (kind.hull?.circles) {
@@ -112,7 +93,6 @@ export function checkKinds(): string[] {
       if (!circles.length || circles.length > MAX_HULL_CIRCLES) say(`hull.circles must have from 1 to ${MAX_HULL_CIRCLES} circles`);
       if (!circles.every(([x, y, r]) => Number.isFinite(x) && Number.isFinite(y) && r > 0)) say('every circle of a hull needs a place and a radius of more than 0');
     }
-    if (kind.hull?.wheel !== undefined && !(Math.abs(kind.hull.wheel) < kind.hull.length / 2)) say(`hull.wheel must be within her length: ${kind.hull.wheel}`);
     if (kind.hull?.price !== undefined && !(Number.isFinite(kind.hull.price) && kind.hull.price >= 0)) say(`hull.price must be a number, 0 or more: ${kind.hull.price}`);
     for (const better of kind.hull?.upgradeTo ?? []) {
       const to = (KINDS as Record<string, KindDef>)[better];
@@ -147,10 +127,7 @@ export function checkKinds(): string[] {
       if (!kind.sails || !kind.health) say('a ship that patrols needs sails and health');
       if (!(kind.patrol.weight > 0)) say('patrol.weight must be more than 0');
     }
-    if (kind.storage && !(kind.storage.capacity > 0)) say('storage.capacity must be more than 0');
-    if (kind.footprint && !(kind.footprint.radius > 0 && kind.footprint.size.every((n) => n > 0))) say('footprint.size and footprint.radius must be more than 0');
-    if (kind.footprint && !kind.footprint.blocks.every((l) => LAYERS.includes(l))) say('footprint.blocks names a layer there is not');
-    if (kind.burst && !(kind.burst.radius > 0 && kind.burst.damage > 0)) say('burst.radius and burst.damage must be more than 0');
+    if (kind.footprint && !(kind.footprint.across > 0)) say('footprint.across must be more than 0');
     if (kind.cannonball && !(kind.cannonball.damage > 0 && kind.cannonball.hole > 0)) say('cannonball.damage and cannonball.hole must be more than 0');
     if (kind.torpedo && !(kind.torpedo.damage > 0 && kind.torpedo.hole > 0)) say('torpedo.damage and torpedo.hole must be more than 0');
     if (kind.breakage && !kind.hull) say('only a ship has breakage');

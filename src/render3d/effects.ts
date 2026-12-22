@@ -1,6 +1,5 @@
 import { groundHeight } from '../ground.ts';
 import type { GameEvent, Surface } from '../sim/game.ts';
-import { ITEMS } from '../sim/items.ts';
 import type { KindId } from '../sim/kinds.ts';
 import { colour } from './batches.ts';
 import { BALL, CUBE, matrix, near, RING } from './brush.ts';
@@ -118,9 +117,6 @@ export class Effects3D {
   spawn(e: GameEvent, carry?: { vx: number; vy: number }): void {
     if (!('x' in e)) return;
     this.carry = carry ?? { vx: 0, vy: 0 };
-    const ground = Math.max(0, groundHeight(e.x, e.y));
-    const chest = { x: e.x, y: e.y, z: ground + 1.2 };
-    const feet = { x: e.x, y: e.y, z: ground + 0.2 };
     switch (e.type) {
       case 'impact':
         this.impact(e);
@@ -131,32 +127,6 @@ export class Effects3D {
         this.spray(at, 5, e.dir, 0.2, [5, 18], [0.3, 1.4], { life: 3, r0: 0.7, r1: 3.2, tint: POWDER, alpha: 0.55, drag: 1.9 });
         break;
       }
-      case 'splash':
-        this.column(e.x, e.y, 2.5);
-        break;
-      case 'explode':
-        this.blast(feet, 3);
-        break;
-      case 'shoot': {
-        if (ITEMS[e.item].weapon?.style !== 'gun') break;
-        const at = { ...chest, x: e.x + Math.cos(e.dir) * 0.8, y: e.y + Math.sin(e.dir) * 0.8 };
-        this.add(at, { life: 0.07, r0: 0.2, r1: 0.45, tint: FLASH, alpha: 0.95 });
-        this.spray(at, 4, e.dir, 0.3, [1.5, 5], [0.2, 0.8], { life: 1.3, r0: 0.15, r1: 0.7, tint: POWDER, alpha: 0.5, drag: 3 });
-        break;
-      }
-      case 'shot-spent':
-        this.spray(feet, 3, 0, Math.PI, [0.5, 2], [0.5, 1.5], { life: 0.5, r0: 0.15, r1: 0.45, tint: DUST, drag: 3 });
-        break;
-      case 'creature-hit':
-        this.spray(feet, 5, 0, Math.PI, [1, 4], [1, 4], { life: 0.5, r0: 0.12, r1: 0.06, tint: '#fff0dc', form: 'chip', falls: 1 });
-        break;
-      case 'player-hit':
-        this.spray(chest, 6, 0, Math.PI, [1, 4], [1, 4], { life: 0.5, r0: 0.12, r1: 0.06, tint: '#dc2828', form: 'chip', falls: 1 });
-        break;
-      case 'creature-die':
-      case 'player-die':
-        this.spray(feet, 9, 0, Math.PI, [0.5, 3], [0.5, 2.5], { life: 0.9, r0: 0.3, r1: 0.9, tint: '#e6dcc8', drag: 2 });
-        break;
       case 'sunk':
         this.ring(e.x, e.y, 32, 3);
         this.spray({ x: e.x, y: e.y, z: 0 }, 14, 0, Math.PI, [2, 9], [2, 8], { life: 2, r0: 1.4, r1: 0.8, tint: FOAM, falls: 0.7 });

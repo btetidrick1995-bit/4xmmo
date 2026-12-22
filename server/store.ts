@@ -1,14 +1,11 @@
 import { createHash } from 'node:crypto';
 import pg from 'pg';
-import type { ItemId } from '../src/sim/items.ts';
 
 // What outlives a server restart, and where it is kept. The game runs from
 // memory; this is read when the server starts and when someone signs in, and
 // written every few seconds and when someone leaves.
 
-type Items = Partial<Record<ItemId, number>>;
-
-/** A player as they were when last seen. */
+/** A ship as she was when her player was last seen. */
 export interface SavedShip {
   cls: string;
   x: number;
@@ -21,18 +18,11 @@ export interface SavedShip {
   parts?: { cloth?: string; rudder?: string };
 }
 
+/** A player as they were when last seen. */
 export interface SavedPlayer {
   kills: number;
-  /** Every ship they own. Never empty. */
-  ships: SavedShip[];
-  /** Which of `ships` they are aboard, or were last aboard. */
-  current: number;
-  /** Their body: where it is, how it fares and what it carries. Aboard, it is on the ship `current` names. */
-  person: { x: number; y: number; heading: number; hp: number; pack: Items; place: SavedPlace };
+  ship: SavedShip;
 }
-
-/** Where a saved body is. One in the water is saved as ashore, and found to be swimming when the world next steps. */
-export type SavedPlace = { at: 'helm' } | { at: 'deck'; x: number; y: number } | { at: 'ashore' };
 
 /**
  * A saved player as it was read from the store, if it is in the form above. One in a form
@@ -40,7 +30,7 @@ export type SavedPlace = { at: 'helm' } | { at: 'deck'; x: number; y: number } |
  */
 export function readPlayer(state: unknown): SavedPlayer | null {
   const s = state as Partial<SavedPlayer> | null;
-  return s && Array.isArray(s.ships) && s.ships.length > 0 && s.person?.place ? (s as SavedPlayer) : null;
+  return typeof s?.ship?.cls === 'string' ? (s as SavedPlayer) : null;
 }
 
 export interface Account {

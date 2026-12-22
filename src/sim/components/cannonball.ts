@@ -64,7 +64,7 @@ export function stepCannonballs(game: Game, dt: number): void {
     const x1 = x0 + e.motion.vx * dt;
     const y1 = y0 + e.motion.vy * dt;
     // Anything that stops shot, in the stretch it crosses this step, stops it there.
-    const wall = firstObstacleBetween(game, x0, y0, x1, y1, 'shot');
+    const wall = firstObstacleBetween(game, x0, y0, x1, y1);
     const dir = Math.atan2(e.motion.vy, e.motion.vx);
     if (wall) {
       game.events.push({ type: 'impact', x: wall.x, y: wall.y, shot: e.kind, surface: 'structure', dir, on: byId(game, wall.id)?.kind });

@@ -9,7 +9,7 @@ import type { Brush } from './brush.ts';
 import { Faces, join, meshesIn } from './parts.ts';
 import { spotsOf } from '../sim/components/breakage.ts';
 import type { Breakage } from '../sim/components/breakage.ts';
-import { buildGun, buildShip, deckHeight, gunHeight } from './ships.ts';
+import { buildGun, buildShip, gunHeight } from './ships.ts';
 import type { Sail, ShipId } from './ships.ts';
 
 // A ship as she is drawn: her hull and all that stands on it as one shape, and over that the
@@ -231,6 +231,3 @@ export function paintShip(b: Brush, ship: Ship, whose: keyof typeof FLAGS, dt: n
     b.batches.put(gunShape(g.gun), at.multiplyMatrices(base, matrix(mount.x, mount.y, gunHeight(id, mount), mount.face + g.train)));
   });
 }
-
-/** How high the deck is under someone aboard, for painting them on it. */
-export const deckUnder = (ship: Ship, x: number) => deckHeight(ship.kind as ShipId, x);

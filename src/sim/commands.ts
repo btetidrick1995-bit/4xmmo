@@ -4,20 +4,14 @@ import { becomeBlock, rebuild } from './components/hull.ts';
 import type { Ship } from './components/hull.ts';
 import { GUNS } from './kinds/guns.ts';
 import type { GunId } from './kinds/guns.ts';
-import { canOrder, giveOrder, readOrder } from './components/orders.ts';
-import type { Order } from './components/orders.ts';
 import { fitPart, orderSail, partBlock } from './components/sails.ts';
 import { partDef } from './kinds/parts.ts';
 import type { PartSlot } from './kinds/parts.ts';
 import { byId } from './entities.ts';
-import { interact, jumpOverboard, spend, teleport } from './game.ts';
-import { throwGrenade } from './components/thrower.ts';
+import { spend, teleport } from './game.ts';
 import type { Game, Player } from './game.ts';
-import { act } from './inspect.ts';
-import type { Ref } from './inspect.ts';
 import { kindDef, KINDS } from './kinds.ts';
 import type { KindId } from './kinds.ts';
-import { isAtHelm } from './components/place.ts';
 
 // Commands: everything a player can do besides holding the controls. A client
 // sends them to the server, which applies them here on that player's behalf.
@@ -33,20 +27,9 @@ export type Command =
   | { c: 'upgrade-ship'; ship: number; to: KindId }
   /** Have a part fitted to a ship of yours, in place of the one she has in that slot, for its price in gold: a row of SAILCLOTH for `cloth`, of RUDDERS for `rudder`. */
   | { c: 'fit-part'; ship: number; slot: PartSlot; part: string }
-  /** The F key: take or leave the helm, climb aboard. */
-  | { c: 'interact' }
-  /** Hold F: jump overboard. */
-  | { c: 'hold' }
-  /** An admin puts themselves, or the ship they are steering, at a spot in the world. */
-  | { c: 'teleport'; x: number; y: number }
-  /** Throw a grenade at a spot in the world. */
-  | { c: 'throw'; x: number; y: number }
-  /** One of the actions the detail view offered on something. */
-  | { c: 'act'; ref: Ref; id: string }
-  /** Give a unit of yours an order: after those it has, or in place of them. */
-  | { c: 'order'; unit: number; order: Order; queue?: boolean };
+  /** An admin puts their ship at a spot in the world. */
+  | { c: 'teleport'; x: number; y: number };
 
-const REF_KINDS = ['creature', 'ship', 'nature'];
 const num = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
 
 /**
@@ -69,16 +52,16 @@ export function applyCommand(game: Game, who: Player, raw: unknown): void {
   if (typeof raw !== 'object' || raw === null) return;
   const cmd = raw as Record<string, unknown>;
   const ship = who.ship;
-  const atHelm = isAtHelm(who.person) && ship.hull.sinking === 0;
+  const afloat = ship.hull.sinking === 0;
   switch (cmd.c) {
     case 'sail':
-      if (!atHelm) return;
+      if (!afloat) return;
       if (cmd.d === 1) orderSail(ship.sails, ship.sails.notch + 1);
       if (cmd.d === -1) orderSail(ship.sails, ship.sails.notch - 1);
       return;
     case 'fire':
       // Anything but a plain 'tube' is taken as her guns, as a command with no type is.
-      if (atHelm && num(cmd.x) && num(cmd.y)) orderFire(ship, cmd.x, cmd.y, cmd.type === 'tube' ? 'tube' : 'gun');
+      if (afloat && num(cmd.x) && num(cmd.y)) orderFire(ship, cmd.x, cmd.y, cmd.type === 'tube' ? 'tube' : 'gun');
       return;
     case 'fit': {
       const s = num(cmd.ship) ? byId(game, cmd.ship) : undefined;
@@ -113,30 +96,8 @@ export function applyCommand(game: Game, who: Player, raw: unknown): void {
       fitPart(s.sails, slot, part);
       return;
     }
-    case 'interact':
-      interact(game, who);
-      return;
-    case 'hold':
-      jumpOverboard(who);
-      return;
     case 'teleport':
       if (num(cmd.x) && num(cmd.y)) teleport(who, cmd.x, cmd.y);
       return;
-    case 'throw':
-      if (num(cmd.x) && num(cmd.y)) throwGrenade(game, who, cmd.x, cmd.y);
-      return;
-    case 'order': {
-      const unit = num(cmd.unit) ? byId(game, cmd.unit) : undefined;
-      const order = readOrder(cmd.order);
-      if (!unit?.orders || unit.owner !== who.id || !order || !canOrder(game, unit, order)) return;
-      giveOrder(unit as typeof unit & { orders: Order[] }, order, cmd.queue === true);
-      return;
-    }
-    case 'act': {
-      const ref = cmd.ref as Ref | undefined;
-      if (!ref || !REF_KINDS.includes(ref.kind) || !num(ref.id) || typeof cmd.id !== 'string') return;
-      act(game, { kind: ref.kind, id: ref.id }, cmd.id, who);
-      return;
-    }
   }
 }

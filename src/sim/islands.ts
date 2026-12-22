@@ -16,11 +16,9 @@ interface Piece {
   y: number;
   reach: number;
   land: Compound;
-  /** Ground that nothing grows on, kept open. */
-  clear: Shape[];
 }
 
-/** The middle of the home island. It is set down so that the beach a player starts on is where it was when the island was small. */
+/** The middle of the home island. It is set down so that the beach at the head of its bay is where it was when the island was small. */
 const HOME_X = 350;
 const HOME_Y = 275;
 /** A point given by how far east and south of the middle of the home island it is, in metres. */
@@ -55,8 +53,6 @@ const HOME_PIECE: Piece = {
     ],
     cut: [],
   },
-  // The ground behind the head of the bay, and the beach before it.
-  clear: [{ shape: 'box', ...home(0, 80), length: 440, width: 280, rot: 0, round: 60 }],
 };
 
 /** Every piece of land made by hand. */
@@ -162,16 +158,6 @@ export function directionAwayFromNearestLand(x: number, y: number): { x: number;
   return land ? directionAwayFromShape(land, x, y) : { x: 0, y: 0 };
 }
 
-/** How far a point is from ground that a piece of land made by hand keeps clear: less than nothing on it, and Infinity where there is none. */
-export function distanceToClearedGround(x: number, y: number): number {
-  return Math.min(...PIECES.flatMap((p) => p.clear.map((shape) => distanceToShape(shape, x, y))));
-}
-
-/** Is this ground that nothing grows on, because a piece of land made by hand keeps it clear? */
-export function keptClear(x: number, y: number): boolean {
-  return distanceToClearedGround(x, y) < 0;
-}
-
 /** How far apart the shoreline is measured when looking along a line for it, in metres. */
 const STRIDE = 4;
 
@@ -197,23 +183,20 @@ export function firstPointWithin(x: number, y: number, angle: number, off: numbe
   return { x: x + dx * far, y: y + dy * far };
 }
 
-/** Where a new game starts: the home island, where ships lie there, and where the player stands. */
+/** Where a new game starts: the home island, and where ships lie there. */
 function makeHome() {
   const bay = home(0, 450);
   // The beach at the head of the bay, on its north shore, and the way straight out to sea from it.
   const foot = firstPointWithin(bay.x, bay.y, -Math.PI / 2, 0);
   const out = directionAwayFromNearestLand(foot.x, foot.y);
-  const angle = Math.atan2(out.y, out.x);
   return {
     /** The middle of the island, and how far from it the island reaches. */
     middle: home(0, 0),
     reach: HOME_PIECE.reach,
     /** The middle of the bay. */
     bay,
-    /** In the bay off the beach, where ships with nobody aboard lie at anchor. */
-    anchorage: { x: foot.x + out.x * 80, y: foot.y + out.y * 80 },
-    /** On the beach, looking out to sea. */
-    spawn: { x: foot.x - out.x * 12, y: foot.y - out.y * 12, facing: angle },
+    /** In the bay off the beach, where ships lie at anchor, and the way out to sea from there. */
+    anchorage: { x: foot.x + out.x * 80, y: foot.y + out.y * 80, out: Math.atan2(out.y, out.x) },
   };
 }
 export const HOME = makeHome();
