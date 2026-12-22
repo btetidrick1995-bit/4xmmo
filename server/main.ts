@@ -5,7 +5,7 @@ import type { Told } from '../src/net/changes.ts';
 import { MAX_PLAYERS, PROTOCOL_VERSION, SNAPSHOT_HZ, TICK_HZ } from '../src/net/wire.ts';
 import type { ClientMessage, ServerMessage } from '../src/net/wire.ts';
 import { queueCommand } from '../src/sim/commands.ts';
-import { addPlayer, addShip, createWorld, earn, fleet, removePlayer, stepGame } from '../src/sim/game.ts';
+import { addPlayer, addShip, createWorld, earn, fleet, removePlayer, startAtSea, stepGame } from '../src/sim/game.ts';
 import type { Game, GameEvent, Player } from '../src/sim/game.ts';
 import { face } from '../src/sim/components/heading.ts';
 import { restoreGuns } from '../src/sim/components/guns.ts';
@@ -123,7 +123,8 @@ const PLAYTEST_GOLD = 1_000_000;
  * `onCrash` is what to do once the rules have failed and the world has been saved:
  * by default, stop the process so that whatever runs the server can start it again.
  * `playtest` is for trying things out: everyone who joins starts afresh in a sloop with
- * `PLAYTEST_GOLD`, whatever was saved for them, and what was saved is written over as they play.
+ * `PLAYTEST_GOLD`, at sea among NPC ships, whatever was saved for them, and what was saved is
+ * written over as they play.
  */
 export async function startServer(port: number, store: Store, onCrash: () => void = () => process.exit(1), playtest = false): Promise<Server> {
   const wrong = checkKinds();
@@ -174,9 +175,13 @@ export async function startServer(port: number, store: Store, onCrash: () => voi
     player.admin = ADMINS.includes(account.name.toLowerCase());
     if (saved) restore(game, player, saved);
     // Until there is a way to come by one in play: FLEET=sloop,galleon gives every new account those ships too.
-    else for (const n of (process.env.FLEET ?? '').split(',')) {
-      const kind = shipNamed(n);
-      if (kind) addShip(game, player, kind);
+    else {
+      // In a play-test someone new starts afloat at her helm, ringed by NPC ships, not on the beach.
+      if (playtest) startAtSea(game, player);
+      for (const n of (process.env.FLEET ?? '').split(',')) {
+        const kind = shipNamed(n);
+        if (kind) addShip(game, player, kind);
+      }
     }
     const session: Session = { ws, account: account.id, player, ack: 0, events: [], told: toldNothing() };
     sessions.set(ws, session);

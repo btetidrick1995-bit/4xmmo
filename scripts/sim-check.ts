@@ -1,7 +1,7 @@
 // Headless sanity check of the sailing model: node scripts/sim-check.ts
 import { PERSON_RADIUS } from '../src/sim/components/place.ts';
 import { availableAction, goOverboard, helmPosition, isAboard, isAtHelm, isSwimming, putAshore, standAtHelm, standOnDeck, WALK_SPEED } from '../src/sim/components/place.ts';
-import { action, addPlayer, addShip, BOUNTY, earn, spend, fleet, holdAction, holdInteract, interact, playerById, removePlayer, stepGame } from '../src/sim/game.ts';
+import { action, addPlayer, addShip, BOUNTY, earn, spend, fleet, holdAction, holdInteract, interact, playerById, removePlayer, startAtSea, stepGame } from '../src/sim/game.ts';
 import { addItem, createStorage, storageStacks, storageUsed, transfer } from '../src/sim/items.ts';
 import { creatures, spawnCreature } from '../src/sim/components/creature.ts';
 import type { CreatureEntity } from '../src/sim/components/creature.ts';
@@ -43,7 +43,7 @@ import { GUNS } from '../src/sim/kinds/guns.ts';
 import type { GunDef } from '../src/sim/kinds/guns.ts';
 import { batteryLoaded, batteryOf, bears, canFire, fit, fitBlock, gunReach, gunsToward, hasBattery, makeReady, muzzle, muzzleOn, pivot as pivotOf, restoreGuns, orderFire, shotSpeed, sideOf } from '../src/sim/components/guns.ts';
 import type { Mount } from '../src/sim/components/guns.ts';
-import { becomeBlock, collideShip, hullMetBetween, hullShape, pointInHull, rebuild, separateShips, SINK_TIME } from '../src/sim/components/hull.ts';
+import { becomeBlock, collideShip, hullMetBetween, hullShape, pointInHull, rebuild, separateShips, ships, SINK_TIME } from '../src/sim/components/hull.ts';
 import type { Ship } from '../src/sim/components/hull.ts';
 import { drive, speed } from '../src/sim/components/motion.ts';
 import { ARRIVE } from '../src/sim/orders/move.ts';
@@ -3345,6 +3345,19 @@ check('every kind is well formed', checkKinds().length === 0, checkKinds().join(
   const corner = distanceToNearestObstacle(g, eastEnd.x - 0.2, eastEnd.y - 0.2, 'ground');
   const picked = pickAt(g, at.x - 1, at.y + 0.2);
   check('a built wall costs stone, stops whoever walks into it and whatever is shot at it, and can be picked', first.built && second.built && third!.built && stoneLeft === 6 && held && shot?.id === first.id && corner < 0 && picked?.kind === 'building' && picked.id === first.id, `all three built: ${first.built && second.built && third!.built}; ${stoneLeft} stone left of 12; stopped at its face: ${held}; a shot across it meets it: ${shot?.id === first.id}; no gap at the corner: ${corner < 0}`);
+}
+
+{
+  // A start at sea: afloat at her helm in open water, with NPC ships close around.
+  const g = createWorld(7);
+  const before = ships(g).length;
+  const p = addPlayer(g, 'Afloat', 'sloop');
+  startAtSea(g, p);
+  const npcs = ships(g).filter((s) => s.owner === undefined);
+  const close = npcs.filter((s) => Math.hypot(s.pos.x - p.ship.pos.x, s.pos.y - p.ship.pos.y) < 200);
+  const nearest = Math.min(...close.map((s) => Math.hypot(s.pos.x - p.ship.pos.x, s.pos.y - p.ship.pos.y)));
+  const wet = !onLand(g, p.ship.pos.x, p.ship.pos.y) && close.every((s) => !onLand(g, s.pos.x, s.pos.y));
+  check('a player who starts at sea is at her helm in open water, unmoored, with NPC ships close around', isAtHelm(p.person) && p.ship.mooring === undefined && wet && close.length >= 4 && nearest > 60 && ships(g).length === before + 6, `at the helm: ${isAtHelm(p.person)}; moored: ${p.ship.mooring !== undefined}; all afloat: ${wet}; ${close.length} NPC ships within 200 m, the nearest ${nearest.toFixed(0)} m off; ${ships(g).length - before} ships added`);
 }
 
 process.exit(failures ? 1 : 0);

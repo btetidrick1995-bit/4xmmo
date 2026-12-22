@@ -148,8 +148,8 @@ function pickEnemy(game: Game): KindId {
   return ENEMY_KINDS[0];
 }
 
-/** An enemy arrives, under sail and laden: one of this kind, or of whichever kind comes up. */
-export function spawnEnemy(game: Game, kind: KindId = pickEnemy(game)): Ship {
+/** A place in the water around the home island, clear of every ship already there. */
+export function openWaterNearHome(game: Game): { x: number; y: number } {
   // In the water around the home island, wherever a player is, so the starting waters are never empty.
   const others = ships(game);
   let { x, y } = HOME.middle;
@@ -161,7 +161,12 @@ export function spawnEnemy(game: Game, kind: KindId = pickEnemy(game)): Ship {
     ({ x, y } = firstPointWithin(HOME.middle.x + Math.cos(a) * far, HOME.middle.y + Math.sin(a) * far, a + Math.PI, off));
     if (others.every((o) => Math.hypot(o.pos.x - x, o.pos.y - y) > 80)) break;
   }
-  const s = createShip(game, kind, x, y);
+  return { x, y };
+}
+
+/** An enemy arrives, under sail and laden: one of this kind, or of whichever kind comes up, at the place given or in open water. */
+export function spawnEnemy(game: Game, kind: KindId = pickEnemy(game), at: { x: number; y: number } = openWaterNearHome(game)): Ship {
+  const s = createShip(game, kind, at.x, at.y);
   face(s, game.rng() * TAU - Math.PI);
   fill(s.sails);
   loadCargo(game, s);

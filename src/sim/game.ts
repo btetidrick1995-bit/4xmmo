@@ -1,7 +1,7 @@
 import { addItem } from './items.ts';
 import type { ItemId } from './items.ts';
 import { STARTING_GRENADES, stepThrowers } from './components/thrower.ts';
-import { makeRng } from './math.ts';
+import { makeRng, TAU } from './math.ts';
 import { homeSpawns, respawnCreatures, separateCreatures, spawnCreature, stepCreatures } from './components/creature.ts';
 import type { CreatureSpawn } from './components/creature.ts';
 import { stepHealth } from './components/health.ts';
@@ -34,8 +34,8 @@ import type { Regrowth } from './components/resource.ts';
 import { nearLand, stepFootprints } from './components/footprint.ts';
 import type { Obstacles } from './components/footprint.ts';
 import { drive } from './components/motion.ts';
-import { ENEMY_KINDS, MAX_ENEMIES, respawnEnemies, spawnEnemy, stepPatrols } from './components/patrol.ts';
-import { availableAction, canBoard, createPerson, goOverboard, interact as personInteract, isAboard, isAtHelm, putAshore, stepWalking } from './components/place.ts';
+import { ENEMY_KINDS, MAX_ENEMIES, openWaterNearHome, respawnEnemies, spawnEnemy, stepPatrols } from './components/patrol.ts';
+import { availableAction, canBoard, createPerson, goOverboard, interact as personInteract, isAboard, isAtHelm, putAshore, standAtHelm, stepWalking } from './components/place.ts';
 import type { Action, Person } from './components/place.ts';
 import { place } from './components/pos.ts';
 import { makeWhole, stepBreakage } from './components/breakage.ts';
@@ -334,6 +334,33 @@ export function addPlayer(game: Game, name: string, kind: KindId = 'brig'): Play
   const player: Player = { id, name, ship, person, input: { turn: 0 }, kills: 0, gold: 0, admin: false };
   game.players.push(player);
   return player;
+}
+
+/** How many NPC ships ring a player who starts at sea, and how far off the nearest and the furthest lie. */
+const START_NPCS = 5;
+const START_RING_MIN = 90;
+const START_RING_SPREAD = 80;
+
+/**
+ * A player who has just joined starts afloat instead of on the beach: their ship in open water,
+ * them at her helm, and a ring of NPC ships close around them.
+ */
+export function startAtSea(game: Game, who: Player): void {
+  const ship = who.ship;
+  const at = openWaterNearHome(game);
+  castOff(ship);
+  place(ship.pos, at.x, at.y);
+  face(ship, game.rng() * TAU - Math.PI);
+  standAtHelm(who.person, ship);
+  for (let i = 0; i < START_NPCS; i++) {
+    // Evenly round the ship, with a little give so they do not form a perfect circle.
+    const a = ((i + game.rng() * 0.5) / START_NPCS) * TAU;
+    const d = START_RING_MIN + game.rng() * START_RING_SPREAD;
+    const x = at.x + Math.cos(a) * d;
+    const y = at.y + Math.sin(a) * d;
+    // One that would lie on land is put in open water instead.
+    spawnEnemy(game, undefined, nearLand(game, x, y, 35) ? undefined : { x, y });
+  }
 }
 
 /** Another ship for someone who already has one. She arrives at home, empty, with nobody aboard. */
