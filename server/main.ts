@@ -12,15 +12,11 @@ import { restoreGuns } from '../src/sim/components/guns.ts';
 import { restoreParts } from '../src/sim/components/sails.ts';
 import { restoreHealth } from '../src/sim/components/health.ts';
 import { restoreItems } from '../src/sim/items.ts';
-import { berthPose, castOff, moor, mooredAt } from '../src/sim/components/mooring.ts';
 import { place } from '../src/sim/components/pos.ts';
 import { checkKinds, def, kindDef } from '../src/sim/kinds.ts';
 import type { KindId } from '../src/sim/kinds.ts';
 import { SHIPS } from '../src/sim/kinds/ships.ts';
-import { buildings } from '../src/sim/components/building.ts';
-import { stepFootprints } from '../src/sim/components/footprint.ts';
-import { harborsOf } from '../src/sim/components/pier.ts';
-import { getHarbor, HOME } from '../src/sim/islands.ts';
+import { HOME } from '../src/sim/islands.ts';
 import { MemoryStore, PostgresStore } from './store.ts';
 import type { SavedPlayer, SavedShip, Store } from './store.ts';
 import type { Ship } from '../src/sim/components/hull.ts';
@@ -57,7 +53,7 @@ function snapshotPlayer(game: Game, p: Player): SavedPlayer {
   const ships = fleet(game, p);
   return {
     kills: p.kills,
-    ships: ships.map((s) => ({ cls: kindDef(s.kind).name, x: s.pos.x, y: s.pos.y, heading: s.heading, hp: s.health.hp, hold: { ...s.storage.items }, mooring: s.mooring ? { harbor: s.mooring.harbor, berth: s.mooring.berth } : null, guns: s.guns.mounts.map((gun) => gun.gun), parts: { ...s.sails.fitted } })),
+    ships: ships.map((s) => ({ cls: kindDef(s.kind).name, x: s.pos.x, y: s.pos.y, heading: s.heading, hp: s.health.hp, hold: { ...s.storage.items }, guns: s.guns.mounts.map((gun) => gun.gun), parts: { ...s.sails.fitted } })),
     current: Math.max(0, ships.indexOf(p.ship)),
     person: { x: c.pos.x, y: c.pos.y, heading: c.heading, hp: c.health.hp, pack: { ...c.storage.items }, place: c.place.at === 'helm' ? { at: 'helm' } : c.place.at === 'deck' ? { at: 'deck', x: c.place.x, y: c.place.y } : { at: 'ashore' } },
   };
@@ -74,38 +70,25 @@ const ADMINS = (process.env.ADMINS ?? '').split(',').map((name) => name.trim().t
 const shipNamed = (name: string | undefined) => SHIP_KINDS.find((kind) => kindDef(kind).name.toLowerCase() === name?.trim().toLowerCase());
 
 /** Put a ship back where she was left. She arrives stopped, sails furled. */
-function restoreShip(game: Game, s: Ship, saved: SavedShip): void {
+function restoreShip(s: Ship, saved: SavedShip): void {
   restoreHealth(s.health, def(s, 'health'), saved.hp);
   restoreItems(s.storage, saved.hold);
   restoreGuns(s.guns, def(s, 'guns'), saved.guns);
   restoreParts(s.sails, saved.parts);
-  const at = saved.mooring;
-  const harbor = at ? getHarbor(game.harbors, at.harbor) : undefined;
-  const lying = at && harbor?.berths[at.berth] ? mooredAt(game, harbor, at.berth) : undefined;
-  if (at && harbor && harbor.berths[at.berth] && (!lying || lying === s)) {
-    // Back into the berth she was left in.
-    castOff(s);
-    const pose = berthPose(harbor.berths[at.berth], def(s, 'hull'));
-    place(s.pos, pose.x, pose.y);
-    face(s, pose.heading);
-    moor(s, harbor, at.berth, true);
-  } else if (!at) {
-    castOff(s);
-    place(s.pos, saved.x, saved.y);
-    face(s, saved.heading);
-  } // else: her berth is gone or taken, so she stays where joining put her, at home.
+  place(s.pos, saved.x, saved.y);
+  face(s, saved.heading);
 }
 
-/** How far from the home pier a ship still counts as being at home. */
+/** How far from the anchorage a ship still counts as being at home. */
 const HOME_RANGE = 300;
 
-/** Put a returning player back where they were, with every ship they own. If none of them is at home, a new one waits in the harbour. */
+/** Put a returning player back where they were, with every ship they own. If none of them is at home, a new one waits there. */
 function restore(game: Game, p: Player, saved: SavedPlayer): void {
   const c = p.person;
   p.kills = saved.kills;
   const ships = saved.ships.map((s, i) => (i === 0 ? p.ship : addShip(game, p, shipNamed(s.cls))));
-  ships.forEach((s, i) => restoreShip(game, s, saved.ships[i]));
-  if (!ships.some((s) => Math.hypot(s.pos.x - HOME.pier.x1, s.pos.y - HOME.pier.y1) < HOME_RANGE)) addShip(game, p);
+  ships.forEach((s, i) => restoreShip(s, saved.ships[i]));
+  if (!ships.some((s) => Math.hypot(s.pos.x - HOME.anchorage.x, s.pos.y - HOME.anchorage.y) < HOME_RANGE)) addShip(game, p);
   p.ship = ships[saved.current] ?? ships[0];
   const was = saved.person;
   if (was.place.at === 'helm') standAtHelm(c, p.ship);
@@ -120,7 +103,7 @@ function restore(game: Game, p: Player, saved: SavedPlayer): void {
 const PLAYTEST_GOLD = 1_000_000;
 
 /**
- * `onCrash` is what to do once the rules have failed and the world has been saved:
+ * `onCrash` is what to do once the rules have failed and the players have been saved:
  * by default, stop the process so that whatever runs the server can start it again.
  * `playtest` is for trying things out: everyone who joins starts afresh in a sloop with
  * `PLAYTEST_GOLD`, at sea among NPC ships, whatever was saved for them, and what was saved is
@@ -131,15 +114,6 @@ export async function startServer(port: number, store: Store, onCrash: () => voi
   if (wrong.length) throw new Error(`the kinds are not well formed:\n  ${wrong.join('\n  ')}`);
   await store.init();
   const game = createWorld(Date.now() % 2 ** 31);
-  const world = await store.loadWorld();
-  if (world) {
-    // What was built replaces what a new world starts with, the home harbour included.
-    game.entities = [...world.buildings, ...game.entities.filter((e) => !e.building)];
-    game.nextId = Math.max(game.nextId, world.nextId);
-    game.harbors = harborsOf(game.entities);
-    stepFootprints(game);
-  }
-
   const sessions = new Map<WebSocket, Session>();
   const byAccount = new Map<number, Session>();
   const send = (ws: WebSocket, msg: ServerMessage) => ws.readyState === ws.OPEN && ws.send(JSON.stringify(msg));
@@ -231,10 +205,8 @@ export async function startServer(port: number, store: Store, onCrash: () => voi
   function save(): Promise<void> {
     // Copy now, write after: the world moves on while the database works.
     const players = [...sessions.values()].map((s) => [s.account, snapshotPlayer(game, s.player)] as const);
-    const saved = { nextId: game.nextId, buildings: structuredClone([...buildings(game)]) };
     saving = saving
       .then(async () => {
-        await store.saveWorld(saved);
         for (const [id, state] of players) await store.savePlayer(id, state);
       })
       .catch((e) => console.error('save failed:', e));

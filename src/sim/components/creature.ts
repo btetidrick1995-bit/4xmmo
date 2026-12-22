@@ -85,11 +85,11 @@ export function homeSpawns(): CreatureSpawn[] {
   const ashore = (kind: KindId, bearing: number, inland: number) => {
     out.push({ kind, ...firstPointWithin(bay.x, bay.y, bearing, -inland), respawn: 0 });
   };
-  // The pier, as seen from the middle of the bay. Crabs keep to either side of it, so a new player isn't jumped on arrival.
-  const pier = Math.atan2(spawn.y - bay.y, spawn.x - bay.x);
+  // The beach a player starts on, as seen from the middle of the bay. Crabs keep to either side of it, so a new player isn't jumped on arrival.
+  const start = Math.atan2(spawn.y - bay.y, spawn.x - bay.x);
   for (let i = 0; i < 7; i++) {
     const side = i % 2 ? 1 : -1;
-    ashore('crab', pier + side * (0.5 + (1.5 * (Math.floor(i / 2) + rng() * 0.6)) / 4), 6 + rng() * 10);
+    ashore('crab', start + side * (0.5 + (1.5 * (Math.floor(i / 2) + rng() * 0.6)) / 4), 6 + rng() * 10);
   }
   // Boars roam the ground behind the beach.
   const back = spawn.facing + Math.PI;
@@ -98,9 +98,9 @@ export function homeSpawns(): CreatureSpawn[] {
     const far = 60 + rng() * 40;
     out.push({ kind: 'boar', x: spawn.x + Math.cos(back) * 150 + Math.cos(a) * far, y: spawn.y + Math.sin(back) * 150 + Math.sin(a) * far, respawn: 0 });
   }
-  // Gulls keep to the shores of the bay well away from the pier, just off the beach.
+  // Gulls keep to the shores of the bay well away from there, just off the beach.
   for (let i = 0; i < 3; i++) {
-    ashore('gull', pier + (i - 1) * 1.7 + (i === 1 ? 2.2 : 0) + (rng() - 0.5) * 0.3, -(10 + rng() * 12));
+    ashore('gull', start + (i - 1) * 1.7 + (i === 1 ? 2.2 : 0) + (rng() - 0.5) * 0.3, -(10 + rng() * 12));
   }
   return out;
 }

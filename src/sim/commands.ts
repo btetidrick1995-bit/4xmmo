@@ -1,6 +1,3 @@
-import { transfer } from './items.ts';
-import type { ItemId } from './items.ts';
-import { ITEMS } from './items.ts';
 import { fit, fitBlock, orderFire } from './components/guns.ts';
 import type { MountType } from './components/guns.ts';
 import { becomeBlock, rebuild } from './components/hull.ts';
@@ -13,13 +10,11 @@ import { fitPart, orderSail, partBlock } from './components/sails.ts';
 import { partDef } from './kinds/parts.ts';
 import type { PartSlot } from './kinds/parts.ts';
 import { byId } from './entities.ts';
-import { holdInteract, interact, spend, teleport } from './game.ts';
+import { interact, jumpOverboard, spend, teleport } from './game.ts';
 import { throwGrenade } from './components/thrower.ts';
 import type { Game, Player } from './game.ts';
 import { act } from './inspect.ts';
 import type { Ref } from './inspect.ts';
-import { BUILDABLE, buildings, cancelJob, hasJob, markDemolish, markUpgrade, placeGhost } from './components/building.ts';
-import { counterpart, nearContainer } from './components/storage.ts';
 import { kindDef, KINDS } from './kinds.ts';
 import type { KindId } from './kinds.ts';
 import { isAtHelm } from './components/place.ts';
@@ -34,29 +29,24 @@ export type Command =
   | { c: 'fire'; x: number; y: number; type?: MountType }
   /** Stand another gun on one of the mounts of a ship of yours, in place of the one there. `mount` is its place in her kind's list of mounts. */
   | { c: 'fit'; ship: number; mount: number; gun: GunId }
-  /** Change a ship of yours for one of another kind, where she lies, for that kind's price in gold. 'upgrade' is a building's. */
+  /** Change a ship of yours for one of another kind, where she lies, for that kind's price in gold. */
   | { c: 'upgrade-ship'; ship: number; to: KindId }
   /** Have a part fitted to a ship of yours, in place of the one she has in that slot, for its price in gold: a row of SAILCLOTH for `cloth`, of RUDDERS for `rudder`. */
   | { c: 'fit-part'; ship: number; slot: PartSlot; part: string }
   /** The F key: take or leave the helm, climb aboard. */
   | { c: 'interact' }
-  /** Hold F: dock, cast off, or jump overboard. */
+  /** Hold F: jump overboard. */
   | { c: 'hold' }
   /** An admin puts themselves, or the ship they are steering, at a spot in the world. */
   | { c: 'teleport'; x: number; y: number }
   /** Throw a grenade at a spot in the world. */
   | { c: 'throw'; x: number; y: number }
-  /** Set out a piece to be built. `rot` is the way it faces, for a piece that turns. */
-  | { c: 'place'; kind: KindId; x: number; y: number; rot?: number }
-  | { c: 'upgrade' | 'demolish' | 'cancel'; id: number }
   /** One of the actions the detail view offered on something. */
   | { c: 'act'; ref: Ref; id: string }
   /** Give a unit of yours an order: after those it has, or in place of them. */
-  | { c: 'order'; unit: number; order: Order; queue?: boolean }
-  /** Move items between an open container and whatever it trades with: `in` puts them into the container. */
-  | { c: 'transfer'; building: number; item: ItemId; qty: number; dir: 'in' | 'out' };
+  | { c: 'order'; unit: number; order: Order; queue?: boolean };
 
-const REF_KINDS = ['creature', 'drop', 'ship', 'building', 'nature'];
+const REF_KINDS = ['creature', 'drop', 'ship', 'nature'];
 const num = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
 
 /**
@@ -83,7 +73,7 @@ export function applyCommand(game: Game, who: Player, raw: unknown): void {
   switch (cmd.c) {
     case 'sail':
       if (!atHelm) return;
-      if (cmd.d === 1 && !ship.mooring) orderSail(ship.sails, ship.sails.notch + 1);
+      if (cmd.d === 1) orderSail(ship.sails, ship.sails.notch + 1);
       if (cmd.d === -1) orderSail(ship.sails, ship.sails.notch - 1);
       return;
     case 'fire':
@@ -127,27 +117,14 @@ export function applyCommand(game: Game, who: Player, raw: unknown): void {
       interact(game, who);
       return;
     case 'hold':
-      holdInteract(game, who);
+      jumpOverboard(who);
       return;
     case 'teleport':
-      if (num(cmd.x) && num(cmd.y)) teleport(game, who, cmd.x, cmd.y);
+      if (num(cmd.x) && num(cmd.y)) teleport(who, cmd.x, cmd.y);
       return;
     case 'throw':
       if (num(cmd.x) && num(cmd.y)) throwGrenade(game, who, cmd.x, cmd.y);
       return;
-    case 'place':
-      if (num(cmd.x) && num(cmd.y) && BUILDABLE.includes(cmd.kind as KindId)) placeGhost(game, cmd.kind as KindId, cmd.x, cmd.y, who.person.pos, who.id, num(cmd.rot) ? cmd.rot : 0);
-      return;
-    case 'upgrade':
-    case 'demolish':
-    case 'cancel': {
-      const s = [...buildings(game)].find((o) => o.id === cmd.id);
-      if (!s) return;
-      if (cmd.c === 'upgrade') markUpgrade(s, who.id);
-      else if (cmd.c === 'demolish') markDemolish(game, s, who.id);
-      else if (hasJob(s)) cancelJob(game, s);
-      return;
-    }
     case 'order': {
       const unit = num(cmd.unit) ? byId(game, cmd.unit) : undefined;
       const order = readOrder(cmd.order);
@@ -159,17 +136,6 @@ export function applyCommand(game: Game, who: Player, raw: unknown): void {
       const ref = cmd.ref as Ref | undefined;
       if (!ref || !REF_KINDS.includes(ref.kind) || !num(ref.id) || typeof cmd.id !== 'string') return;
       act(game, { kind: ref.kind, id: ref.id }, cmd.id, who);
-      return;
-    }
-    case 'transfer': {
-      // Only with the container you are standing at.
-      const s = nearContainer(game, who);
-      if (!s || s.id !== cmd.building || !s.storage) return;
-      if (typeof cmd.item !== 'string' || !(cmd.item in ITEMS) || !num(cmd.qty) || cmd.qty < 1) return;
-      const other = counterpart(game, s, who).storage;
-      const qty = Math.floor(cmd.qty);
-      if (cmd.dir === 'in') transfer(other, s.storage, cmd.item as ItemId, qty);
-      else if (cmd.dir === 'out') transfer(s.storage, other, cmd.item as ItemId, qty);
       return;
     }
   }

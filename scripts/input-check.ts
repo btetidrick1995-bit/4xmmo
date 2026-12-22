@@ -16,9 +16,8 @@ import { restoreGuns } from '../src/sim/components/guns.ts';
 import type { Mount } from '../src/sim/components/guns.ts';
 import { def, KINDS } from '../src/sim/kinds.ts';
 import type { GameEvent, World } from '../src/sim/game.ts';
-import { placeGhost } from '../src/sim/components/building.ts';
 import { distanceToNearestShoreline, HOME } from '../src/sim/islands.ts';
-import { groundHeight, PIER_HEIGHT, standHeight } from '../src/ground.ts';
+import { groundHeight, standHeight } from '../src/ground.ts';
 import { defaults } from '../src/state.ts';
 import type { State } from '../src/state.ts';
 import { TOAST_MS } from '../src/toasts.ts';
@@ -69,7 +68,7 @@ function play(s: State, presses: Press[], buttons: Button[] = []): Step {
   return { state: frozen(s), outputs };
 }
 const key = (code: string): Press => ({ on: 'key', code });
-const click = (button: 0 | 1 | 2 = 0, shift = false): Press => ({ on: 'click', button, shift });
+const click = (button: 0 | 2 = 0, shift = false): Press => ({ on: 'click', button, shift });
 const sent = (st: Step): Command[] => st.outputs.flatMap((o) => ('send' in o ? [o.send] : []));
 const played = (st: Step): string[] => st.outputs.flatMap((o) => ('play' in o ? [o.play] : []));
 /** The same state with the cursor held at a world point. */
@@ -80,13 +79,12 @@ const frame = (s: State, now: number, keyPresses: Press[] = [], events: GameEven
 
 // --- What is in hand ---------------------------------------------------------------
 {
-  const hammer = play(ashore(), [key('Digit2')]);
   const grenade = play(ashore(), [key('Digit3')]);
   const back = play(grenade.state, [key('Digit1')]);
-  check('1, 2 and 3 take the weapon, the hammer and a grenade in hand', hammer.state.hand === 'hammer' && grenade.state.hand === 'grenade' && back.state.hand === 'weapon' && played(hammer)[0] === 'click', `2: ${hammer.state.hand}; 3: ${grenade.state.hand}; then 1: ${back.state.hand}`);
+  check('1 and 3 take the weapon and a grenade in hand', grenade.state.hand === 'grenade' && back.state.hand === 'weapon' && played(grenade)[0] === 'click', `3: ${grenade.state.hand}; then 1: ${back.state.hand}`);
 
-  const wheel = play(atHelm(), [key('Digit2')]);
-  check('nothing can be taken in hand at the wheel', wheel.state.hand === 'weapon' && played(wheel)[0] === 'error', `2 at the helm: holding the ${wheel.state.hand}, heard "${played(wheel)[0]}"`);
+  const wheel = play(atHelm(), [key('Digit3')]);
+  check('nothing can be taken in hand at the wheel', wheel.state.hand === 'weapon' && played(wheel)[0] === 'error', `3 at the helm: holding the ${wheel.state.hand}, heard "${played(wheel)[0]}"`);
 
   const none = ashore();
   none.me.person.storage.items.grenade = 0;
@@ -112,35 +110,12 @@ const frame = (s: State, now: number, keyPresses: Press[] = [], events: GameEven
   const order = sent(sentTo)[0] as Extract<Command, { c: 'order' }> | undefined;
   const nothing = play(at(s, there.x, there.y), [click(2)]);
   const theirs = play(at(play(at(s, enemy.pos.x, enemy.pos.y), [click()]).state, there.x, there.y), [click(2)]);
-  const hammer = play(at(play(chosen, [key('Digit2')]).state, there.x, there.y), [click(2)]);
-  check('a right click with a ship of yours selected sends her to the cursor', chosen.selected?.id === sloop.id && order?.c === 'order' && order.unit === sloop.id && order.order.x === there.x && order.order.y === there.y && !order.queue && (sent(added)[0] as { queue?: boolean }).queue === true && played(sentTo)[0] === 'click' && sent(nothing).length === 0 && sent(theirs).length === 0 && sent(hammer).length === 0 && hammer.state.menu, `sent ${JSON.stringify(order)}; with shift, queue: ${(sent(added)[0] as { queue?: boolean })?.queue}; nothing selected: ${sent(nothing).length} sent; an enemy selected: ${sent(theirs).length} sent; hammer in hand: list open ${hammer.state.menu}`);
+  check('a right click with a ship of yours selected sends her to the cursor', chosen.selected?.id === sloop.id && order?.c === 'order' && order.unit === sloop.id && order.order.x === there.x && order.order.y === there.y && !order.queue && (sent(added)[0] as { queue?: boolean }).queue === true && played(sentTo)[0] === 'click' && sent(nothing).length === 0 && sent(theirs).length === 0, `sent ${JSON.stringify(order)}; with shift, queue: ${(sent(added)[0] as { queue?: boolean })?.queue}; nothing selected: ${sent(nothing).length} sent; an enemy selected: ${sent(theirs).length} sent`);
   const against = sent(play(at(chosen, enemy.pos.x, enemy.pos.y), [click(2)]))[0] as Extract<Command, { c: 'order' }> | undefined;
   const own = sent(play(at(chosen, g.player.pos.x, g.player.pos.y), [click(2)]))[0] as Extract<Command, { c: 'order' }> | undefined;
   check('a right click on another ship sends her against it, and on one of your own sends her there', against?.order.do === 'attack' && against.order.target === enemy.id && against.unit === sloop.id && own?.order.do === 'move', `on an enemy: ${JSON.stringify(against?.order)}; on your other ship: ${JSON.stringify(own?.order)}`);
   const afloat = sent(play(at(chosen, goods.pos.x, goods.pos.y), [click(2)]))[0] as Extract<Command, { c: 'order' }> | undefined;
   check('a right click on goods afloat sends her to gather them', afloat?.order.do === 'gather' && afloat.order.from === goods.id && afloat.unit === sloop.id, `on loose timber: ${JSON.stringify(afloat?.order)}`);
-}
-
-// --- The hammer ----------------------------------------------------------------------
-{
-  const s = play(ashore(), [key('Digit2')]).state;
-  const c = s.me.person;
-  const near = play(at(s, c.pos.x - 3, c.pos.y - 3), [click()]);
-  const far = play(at(s, c.pos.x - 3, c.pos.y - 12), [click()]);
-  const place = sent(near)[0];
-  check('a click with the hammer sets out its piece at the cursor', place?.c === 'place' && place.kind === 'chest' && place.x === c.pos.x - 3 && played(near)[0] === 'place' && played(far)[0] === 'error', `in reach: sent ${JSON.stringify(place)}, heard "${played(near)[0]}"; out of reach: heard "${played(far)[0]}"`);
-
-  const open = play(s, [click(2)]);
-  const beside = play(open.state, [click()]);
-  const list: Button[] = [{ x: 0, y: 0, w: 100, h: 100, press: { do: 'pick-piece', piece: 'storehouse' } }];
-  const picked = play(open.state, [{ on: 'mouse', x: 10, y: 10 }, click()], list);
-  check('a right click opens the list of pieces; a click on one chooses it, and a click beside it only closes it', open.state.menu && !beside.state.menu && sent(beside).length === 0 && picked.state.piece === 'storehouse' && !picked.state.menu && sent(picked).length === 0, `open: ${open.state.menu}; click beside: open ${beside.state.menu}, ${sent(beside).length} sent; click on Storehouse: building the ${picked.state.piece}`);
-
-  const ghost = placeGhost(s.world, 'chest', c.pos.x - 3, c.pos.y - 3)!;
-  const removed = play(at(s, ghost.pos.x, ghost.pos.y), [click(1)]);
-  const nothing = play(at(s, c.pos.x + 4, c.pos.y), [click(1)]);
-  const weapon = play(at(play(s, [key('Digit1')]).state, ghost.pos.x, ghost.pos.y), [click(1)]);
-  check('a middle click with the hammer takes down what is under the cursor', sent(removed)[0]?.c === 'demolish' && (sent(removed)[0] as { id: number }).id === ghost.id && sent(nothing).length === 0 && sent(weapon).length === 0, `on a plan: sent ${JSON.stringify(sent(removed)[0])}; on bare ground: ${sent(nothing).length} sent; without the hammer: ${sent(weapon).length} sent`);
 }
 
 // --- Grenades ------------------------------------------------------------------------
@@ -157,16 +132,15 @@ const frame = (s: State, now: number, keyPresses: Press[] = [], events: GameEven
 // --- What is in front takes Escape first ------------------------------------------------
 {
   const s = ashore();
-  const ghost = placeGhost(s.world, 'chest', s.me.person.pos.x - 3, s.me.person.pos.y - 3)!;
-  const all: State = frozen({ ...s, container: ghost, selected: { kind: 'building', id: ghost.id }, hand: 'hammer', menu: true });
+  const all: State = frozen({ ...s, selected: { kind: 'ship', id: s.me.ship.id }, hand: 'grenade' });
   const seen: string[] = [];
   let st = all;
-  for (let i = 0; i < 4; i++) {
+  for (let i = 0; i < 2; i++) {
     // Each Escape is a fresh press: the key comes up in between.
     st = play(st, [key('Escape'), { on: 'keyup', code: 'Escape' }]).state;
-    seen.push(`${st.container ? 'container ' : ''}${st.selected ? 'details ' : ''}${st.menu ? 'list ' : ''}${st.hand}`);
+    seen.push(`${st.selected ? 'details ' : ''}${st.hand}`);
   }
-  check('Escape puts away one thing at a time, the one in front first', seen.join(' | ') === 'details list hammer | list hammer | hammer | weapon', seen.join(' | '));
+  check('Escape puts away one thing at a time, the one in front first', seen.join(' | ') === 'grenade | weapon', seen.join(' | '));
 
   const held = play(atHelm(), [key('KeyW'), key('KeyW'), key('KeyW')]);
   check('a key held down counts once', sent(held).length === 1 && sent(held)[0].c === 'sail', `three keydowns of W without a keyup: ${sent(held).length} sent`);
@@ -181,26 +155,21 @@ const frame = (s: State, now: number, keyPresses: Press[] = [], events: GameEven
   const let_go = play(swing.state, [{ on: 'release' }]);
   check('a click on bare ground swings toward the cursor until the button comes up', swing.state.attacking && input.attack === true && Math.abs(input.aim ?? 9) < 1e-9 && !let_go.state.attacking && readInput(let_go.state).attack === false, `attacking: ${swing.state.attacking}, aim ${input.aim}; after release: ${let_go.state.attacking}`);
 
-  const ghost = placeGhost(s.world, 'chest', c.pos.x - 3, c.pos.y - 3)!;
-  const looked = play(at(s, ghost.pos.x, ghost.pos.y), [click()]);
-  check('a click on a building opens its details and does not swing', looked.state.selected?.kind === 'building' && looked.state.selected.id === ghost.id && !looked.state.attacking && played(looked)[0] === 'click', `selected ${JSON.stringify(looked.state.selected)}; attacking: ${looked.state.attacking}`);
+  const ship = s.me.ship;
+  const looked = play(at(s, ship.pos.x, ship.pos.y), [click()]);
+  check('a click on a ship opens its details and does not swing', looked.state.selected?.kind === 'ship' && looked.state.selected.id === ship.id && !looked.state.attacking && played(looked)[0] === 'click', `selected ${JSON.stringify(looked.state.selected)}; attacking: ${looked.state.attacking}`);
 
   const panel: Button[] = [
     { x: 0, y: 0, w: 300, h: 300, press: { do: 'nothing' } },
-    { x: 10, y: 10, w: 50, h: 20, press: { do: 'act', ref: { kind: 'building', id: ghost.id }, id: 'cancel' } },
+    { x: 10, y: 10, w: 50, h: 20, press: { do: 'act', ref: { kind: 'ship', id: ship.id }, id: 'stop' } },
     { x: 200, y: 10, w: 20, h: 20, press: { do: 'deselect' } },
   ];
   const acted = play(looked.state, [{ on: 'mouse', x: 20, y: 20 }, click()], panel);
   const closed = play(looked.state, [{ on: 'mouse', x: 210, y: 20 }, click()], panel);
   const backing = play(looked.state, [{ on: 'mouse', x: 150, y: 150 }, click()], panel);
   const a = sent(acted)[0];
-  check('a click on a panel presses its button, and its backing keeps the click from the world', a?.c === 'act' && a.id === 'cancel' && closed.state.selected === null && backing.state.selected !== null && !backing.state.attacking && sent(backing).length === 0, `button: sent ${JSON.stringify(a)}; close: selected ${closed.state.selected}; backing: still selected, attacking ${backing.state.attacking}`);
+  check('a click on a panel presses its button, and its backing keeps the click from the world', a?.c === 'act' && a.id === 'stop' && closed.state.selected === null && backing.state.selected !== null && !backing.state.attacking && sent(backing).length === 0, `button: sent ${JSON.stringify(a)}; close: selected ${closed.state.selected}; backing: still selected, attacking ${backing.state.attacking}`);
 
-  const rows: Button[] = [{ x: 0, y: 0, w: 50, h: 20, press: { do: 'move', building: 7, dir: 'in', item: 'timber', qty: 12 } }];
-  const withBox: State = frozen({ ...s, container: ghost });
-  const one = sent(play(withBox, [{ on: 'mouse', x: 5, y: 5 }, click()], rows))[0] as { qty: number };
-  const stack = sent(play(withBox, [{ on: 'mouse', x: 5, y: 5 }, click(0, true)], rows))[0] as { qty: number };
-  check('a row in a container moves one on a click and the whole stack on a shift-click', one.qty === 1 && stack.qty === 12, `click: ${one.qty}; shift-click: ${stack.qty}`);
 }
 
 // --- Keys at the helm, and sound --------------------------------------------------------
@@ -284,7 +253,6 @@ const frame = (s: State, now: number, keyPresses: Press[] = [], events: GameEven
 
   // A ship stands up out of the water: pointing at her masts is pointing at her.
   const other = addShip(g, g.local, 'brig');
-  other.mooring = undefined;
   other.pos.x = g.player.pos.x + 10; other.pos.y = g.player.pos.y - 90;
   const t = client(g);
   const masts = toScreen(t.cam, VIEW, other.pos.x, other.pos.y, 10);
@@ -303,9 +271,8 @@ const frame = (s: State, now: number, keyPresses: Press[] = [], events: GameEven
   const h = client(soloGame());
   const over = { ...h.cam, x: hill.x, y: hill.y, z: hill.high };
   const top = pointerWorld({ ...h, cam: over, mouse: toScreen(over, VIEW, hill.x, hill.y, hill.high) } as State);
-  const { pier } = HOME;
-  const planks = standHeight(h.world, (pier.x0 + pier.x1) / 2, (pier.y0 + pier.y1) / 2);
-  check('land is above the sea and the sea bed below it, a pier is walked on over the water, and a hill is pointed at where it stands', hill.high > 4 && groundHeight(SEA.x, SEA.y) < 0 && planks === PIER_HEIGHT && Math.hypot(top.x - hill.x, top.y - hill.y) < 1.5, `the highest hill is ${hill.high.toFixed(1)} m; pointing at it misses by ${Math.hypot(top.x - hill.x, top.y - hill.y).toFixed(2)} m`);
+  const wading = standHeight(SEA.x, SEA.y);
+  check('land is above the sea and the sea bed below it, a swimmer is at the surface, and a hill is pointed at where it stands', hill.high > 4 && groundHeight(SEA.x, SEA.y) < 0 && wading === 0 && Math.hypot(top.x - hill.x, top.y - hill.y) < 1.5, `the highest hill is ${hill.high.toFixed(1)} m; pointing at it misses by ${Math.hypot(top.x - hill.x, top.y - hill.y).toFixed(2)} m`);
 
   // Dragging turns the camera, and W then walks the way it looks.
   const drag: Press = { on: 'turn', dx: 100, dy: -1000 };
@@ -343,20 +310,6 @@ const frame = (s: State, now: number, keyPresses: Press[] = [], events: GameEven
   const zoomed = frame(ashore(), 1016, [{ on: 'wheel', deltaY: -200 }]).state;
   const lost = frame(ashore(), 1016, [key('KeyD'), { on: 'blur' }]).state;
   check('the wheel zooms for what you are doing, and losing the window lets every key go', zoomed.zoom.foot > ashore().zoom.foot && zoomed.zoom.ship === ashore().zoom.ship && lost.keys.size === 0, `foot zoom ${zoomed.zoom.foot.toFixed(1)}, ship zoom ${zoomed.zoom.ship}; keys down after blur: ${lost.keys.size}`);
-}
-
-// --- Turning a wall ------------------------------------------------------------------------
-{
-  const hammer = play(ashore(), [key('Digit2')]).state;
-  const wall = frozen({ ...hammer, piece: 'wall' as const });
-  const c = wall.me.person;
-  const there = { x: c.pos.x - 2.4, y: c.pos.y - 3.7 };
-  const straight = sent(play(at(wall, there.x, there.y), [click()]))[0] as Extract<Command, { c: 'place' }> | undefined;
-  const twice = play(wall, [key('KeyR'), { on: 'keyup', code: 'KeyR' }, key('KeyR')]).state;
-  const turned = sent(play(at(twice, there.x, there.y), [click()]))[0] as Extract<Command, { c: 'place' }> | undefined;
-  const round = play(wall, Array.from({ length: 12 }, () => [key('KeyR'), { on: 'keyup' as const, code: 'KeyR' }]).flat()).state;
-  const unarmed = play(ashore(), [key('KeyR')]).state;
-  check('R turns the piece in the hammer a step at a time, and a click sets it out facing that way', straight?.kind === 'wall' && straight.rot === 0 && straight.x === there.x && Math.abs((turned?.rot ?? 0) - Math.PI / 6) < 1e-9 && Math.abs(round.pieceRot) < 1e-9 && unarmed.pieceRot === 0, `unturned: rot ${straight?.rot}; after two presses: ${((turned?.rot ?? 0) * 180 / Math.PI).toFixed(0)} degrees; after twelve: ${(round.pieceRot * 180 / Math.PI).toFixed(0)}; without the hammer R does nothing: ${unarmed.pieceRot === 0}`);
 }
 
 // --- The refit screen ----------------------------------------------------------------------

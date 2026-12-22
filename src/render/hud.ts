@@ -1,29 +1,15 @@
 import type { Action } from '../sim/components/place.ts';
 import type { Person } from '../sim/components/place.ts';
-import type { Player, World } from '../sim/game.ts';
-import { ITEMS, storageStacks, storageUsed } from '../sim/items.ts';
-import type { BuildView } from '../build.ts';
 import type { Button } from '../buttons.ts';
 import type { State } from '../state.ts';
-import { buildView, drawDetailView, holdFraction } from '../view.ts';
+import { drawDetailView, holdFraction } from '../view.ts';
 import type { DetailView } from '../view.ts';
 import { TOAST_MS } from '../toasts.ts';
 import type { Toast } from '../toasts.ts';
-import { BUILDABLE, buildings, costEntries, hasJob } from '../sim/components/building.ts';
-import type { Cost } from '../sim/components/building.ts';
-import { counterpart, nearContainer } from '../sim/components/storage.ts';
-import type { Container } from '../sim/components/storage.ts';
-import { sources, SUPPLY_RANGE } from '../sim/components/supply.ts';
-import { def, kindDef } from '../sim/kinds.ts';
-import { action as keyAction, holdAction } from '../sim/game.ts';
+import { def } from '../sim/kinds.ts';
+import { action as keyAction } from '../sim/game.ts';
 import type { Tone } from '../sim/inspect.ts';
-import { dockCheck, freeBerths } from '../sim/components/mooring.ts';
-import type { DockRefusal } from '../sim/components/mooring.ts';
-import { getHarbor } from '../sim/islands.ts';
-import { toScreen } from '../camera.ts';
-import type { Camera } from '../camera.ts';
-import type { Viewport } from './frame.ts';
-import { isAboard, isAtHelm, isSwimming } from '../sim/components/place.ts';
+import { isAboard, isSwimming } from '../sim/components/place.ts';
 import { drawRefit } from './refit.ts';
 
 const PANEL = 'rgba(8, 24, 36, 0.55)';
@@ -38,23 +24,17 @@ const ACTION_LABEL: Record<Action, string> = {
   overboard: 'Jump overboard',
   board: 'Climb aboard',
 };
-const REFUSAL: Record<DockRefusal, (cls: string) => string> = {
-  full: () => 'Harbour full: every berth is taken',
-  'too-big': (cls) => `No free berth is long enough for a ${cls}`,
-};
 const FONT = 'system-ui, sans-serif';
 const FOOT_PANEL_H = 126;
 
 /** Draw the HUD as the state has it, and say where its buttons are. Reads the state; changes nothing in it. */
 export function drawHud(ctx: CanvasRenderingContext2D, state: State): Button[] {
-  const { world, me, cam, container, toasts, now, menu } = state;
+  const { world, me, toasts, now } = state;
   const { width: w, height: h, dpr } = state.viewport;
   /** 0..1 progress of the hold-to-jump-overboard gesture. */
   const hold = holdFraction(state, 'KeyF');
   /** Whatever the player clicked on, for the detail view. */
   const detail = drawDetailView(state);
-  /** With the hammer in hand: its piece where the cursor is. */
-  const hammer = buildView(state);
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   const ship = me.ship;
   const c = me.person;
@@ -70,31 +50,15 @@ export function drawHud(ctx: CanvasRenderingContext2D, state: State): Button[] {
     }
   }
   // Say what F will do, except at the helm, where it would be on screen all the time.
-  const action = keyAction(world, me);
   // While F is being held, show the jump filling up instead.
-  // Holding F does something different by a harbour: say what, or why it can't.
-  const holdDoes = holdAction(world, me);
-  const check = isAtHelm(c) ? dockCheck(world, ship) : null;
-  let holdLabel = ACTION_LABEL.overboard;
-  if (holdDoes === 'cast-off') holdLabel = `Cast off from ${getHarbor(world.harbors, ship.mooring!.harbor)?.name ?? 'harbour'}`;
-  else if (holdDoes === 'dock') holdLabel = `Dock at ${check!.harbor.name}`;
-  if (check) drawHarborNote(ctx, w / 2, h - 146, check.harbor.name, freeBerths(world, check.harbor), check.harbor.berths.length, check.refusal ? REFUSAL[check.refusal](kindDef(ship.kind).name) : null);
-  if (holdDoes === 'refused') {
-    // Nothing to hold for: the note above explains.
-  } else if (hold > 0.15 && isAboard(c)) drawPrompt(ctx, w / 2, h - 112, 'F', holdLabel, hold);
-  else if (holdDoes === 'dock' || holdDoes === 'cast-off') drawPrompt(ctx, w / 2, h - 112, 'F', `Hold to ${holdLabel[0].toLowerCase()}${holdLabel.slice(1)}`);
+  const action = keyAction(world, me);
+  if (hold > 0.15 && isAboard(c)) drawPrompt(ctx, w / 2, h - 112, 'F', ACTION_LABEL.overboard, hold);
   else if (action && action !== 'leave-helm') drawPrompt(ctx, w / 2, h - 112, 'F', ACTION_LABEL[action]);
 
-  const box = !isAboard(c) ? nearContainer(world, me) : null;
-  if (box && !container && !(action && action !== 'leave-helm')) drawPrompt(ctx, w / 2, h - 112, 'F', `Open ${kindDef(box.kind).name.toLowerCase()}`);
   // The panels say where their buttons are as they draw them.
   const buttons: Button[] = [];
   // The refit screen stands where the detail view does, so the detail view waits until it is shut.
-  if (detail && !state.refit) drawDetail(ctx, 16, 60, detail, container === null, buttons);
-  if (container) drawTransfer(ctx, w, h, world, me, container, buttons);
-
-  drawJobs(ctx, w / 2, 30, world);
-  if (hammer) drawHammer(ctx, state.viewport, cam, hammer, menu, buttons);
+  if (detail && !state.refit) drawDetail(ctx, 16, 60, detail, buttons);
 
   drawToasts(ctx, w / 2, h - 156, toasts, now);
 
@@ -173,95 +137,13 @@ function drawFootPanel(
   ctx.fillRect(px, y + 104, (W - 28) * frac, 8);
 }
 
-// --- The transfer panel ---------------------------------------------------------------
-// Two lists side by side: what you brought (the ship's hold, or your pack) and
-// what the container holds. Click a row to move one across, shift-click to move
-// the whole stack, or use the buttons to move everything.
-
-function drawTransfer(ctx: CanvasRenderingContext2D, w: number, h: number, world: World, me: Player, s: Container, buttons: Button[]): void {
-  const other = counterpart(world, s, me);
-  const sides = [
-    { name: other.name, storage: other.storage, to: s.storage },
-    { name: kindDef(s.kind).name, storage: s.storage, to: other.storage },
-  ];
-  const COL = 250;
-  const ROW = 26;
-  const rows = Math.max(4, ...sides.map((side) => storageStacks(side.storage).length));
-  const W = COL * 2 + 48;
-  const H = 96 + rows * ROW + 50;
-  const x0 = w / 2 - W / 2;
-  const y0 = Math.max(60, h / 2 - H / 2 - 30);
-  ctx.fillStyle = 'rgba(8, 24, 36, 0.92)';
-  ctx.beginPath();
-  ctx.roundRect(x0, y0, W, H, 12);
-  ctx.fill();
-  // The panel swallows clicks so a stray one does not throw a punch.
-  buttons.push({ x: x0, y: y0, w: W, h: H, press: { do: 'nothing' } });
-  ctx.textBaseline = 'middle';
-  ctx.textAlign = 'center';
-  ctx.fillStyle = DIM;
-  ctx.font = `12px ${FONT}`;
-  ctx.fillText('Click to move one · Shift-click to move the stack · F or Esc to close', w / 2, y0 + H - 16);
-
-  sides.forEach((side, i) => {
-    const x = x0 + 16 + i * (COL + 16);
-    const used = storageUsed(side.storage);
-    ctx.textAlign = 'left';
-    ctx.fillStyle = TEXT;
-    ctx.font = `700 14px ${FONT}`;
-    ctx.fillText(side.name, x, y0 + 26);
-    ctx.textAlign = 'right';
-    ctx.fillStyle = DIM;
-    ctx.font = `12px ${FONT}`;
-    ctx.fillText(`${used} / ${side.storage.capacity}`, x + COL, y0 + 26);
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.12)';
-    ctx.fillRect(x, y0 + 40, COL, 4);
-    ctx.fillStyle = TEXT;
-    ctx.fillRect(x, y0 + 40, COL * Math.min(1, used / side.storage.capacity), 4);
-
-    const stacks = storageStacks(side.storage);
-    if (!stacks.length) {
-      ctx.textAlign = 'left';
-      ctx.fillStyle = DIM;
-      ctx.font = `13px ${FONT}`;
-      ctx.fillText('Empty', x, y0 + 56 + ROW / 2);
-    }
-    stacks.forEach((st, r) => {
-      const y = y0 + 56 + r * ROW;
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.06)';
-      ctx.fillRect(x, y, COL, ROW - 3);
-      ctx.fillStyle = `rgb(${ITEMS[st.id].color})`;
-      ctx.fillRect(x + 8, y + 6, 11, 11);
-      ctx.textAlign = 'left';
-      ctx.fillStyle = TEXT;
-      ctx.font = `13px ${FONT}`;
-      ctx.fillText(ITEMS[st.id].name, x + 28, y + ROW / 2 - 1);
-      ctx.textAlign = 'right';
-      ctx.fillText(`${st.qty}  ${i === 0 ? '›' : '‹'}`, x + COL - 8, y + ROW / 2 - 1);
-      buttons.push({ x, y, w: COL, h: ROW - 3, press: { do: 'move', building: s.id, dir: i === 0 ? 'in' : 'out', item: st.id, qty: st.qty } });
-    });
-
-    // Move everything across.
-    const by = y0 + 56 + rows * ROW + 6;
-    ctx.fillStyle = 'rgba(40, 110, 190, 0.9)';
-    ctx.beginPath();
-    ctx.roundRect(x, by, COL, 28, 6);
-    ctx.fill();
-    ctx.fillStyle = '#ffffff';
-    ctx.textAlign = 'center';
-    ctx.font = `600 13px ${FONT}`;
-    ctx.fillText(i === 0 ? 'Store everything  ›' : '‹  Take everything', x + COL / 2, by + 14);
-    buttons.push({ x, y: by, w: COL, h: 28, press: { do: 'move-all', building: s.id, dir: i === 0 ? 'in' : 'out', stacks: stacks.map((st) => ({ item: st.id, qty: st.qty })) } });
-  });
-}
-
 // --- The detail view -------------------------------------------------------------------
 // One panel for anything that can be selected. What it says and what its
 // buttons are come from sim/inspect.ts as plain data; this only draws them.
 
 const TONES: Record<Tone, string> = { good: '#8fe38a', warn: WARN, bad: BAD, dim: DIM, plan: '#6ebeff' };
 
-function drawDetail(ctx: CanvasRenderingContext2D, x: number, y0: number, view: DetailView, live: boolean, buttons: Button[]): void {
+function drawDetail(ctx: CanvasRenderingContext2D, x: number, y0: number, view: DetailView, buttons: Button[]): void {
   const W = 300;
   const PAD = 14;
   const lines = view.info.lines;
@@ -271,7 +153,7 @@ function drawDetail(ctx: CanvasRenderingContext2D, x: number, y0: number, view: 
   ctx.beginPath();
   ctx.roundRect(x, y0, W, H, 12);
   ctx.fill();
-  if (live) buttons.push({ x, y: y0, w: W, h: H, press: { do: 'nothing' } });
+  buttons.push({ x, y: y0, w: W, h: H, press: { do: 'nothing' } });
 
   ctx.textBaseline = 'middle';
   ctx.textAlign = 'left';
@@ -282,7 +164,7 @@ function drawDetail(ctx: CanvasRenderingContext2D, x: number, y0: number, view: 
   ctx.font = `600 16px ${FONT}`;
   ctx.textAlign = 'center';
   ctx.fillText('×', x + W - 20, y0 + 25);
-  if (live) buttons.push({ x: x + W - 36, y: y0 + 8, w: 32, h: 34, press: { do: 'deselect' } });
+  buttons.push({ x: x + W - 36, y: y0 + 8, w: 32, h: 34, press: { do: 'deselect' } });
 
   let y = y0 + 46;
   for (const l of lines) {
@@ -321,7 +203,7 @@ function drawDetail(ctx: CanvasRenderingContext2D, x: number, y0: number, view: 
     ctx.textAlign = 'center';
     ctx.fillStyle = a.enabled ? '#ffffff' : DIM;
     ctx.fillText(a.label, x + W / 2, y + 18);
-    if (a.enabled && live) buttons.push({ x: x + PAD, y: y + 4, w: W - PAD * 2, h: 26, press: { do: 'act', ref: view.ref, id: a.id } });
+    if (a.enabled) buttons.push({ x: x + PAD, y: y + 4, w: W - PAD * 2, h: 26, press: { do: 'act', ref: view.ref, id: a.id } });
     y += 34;
     if (a.note) {
       ctx.font = `12px ${FONT}`;
@@ -330,110 +212,6 @@ function drawDetail(ctx: CanvasRenderingContext2D, x: number, y0: number, view: 
       y += 18;
     }
   }
-}
-
-function costText(cost: Cost): string {
-  return costEntries(cost).map(([item, n]) => `${n} ${ITEMS[item].name}`).join(', ');
-}
-
-/** One line on the state of construction: how many jobs are waiting, and on what. */
-function drawJobs(ctx: CanvasRenderingContext2D, cx: number, cy: number, world: World): void {
-  const jobs = [...buildings(world)].filter(hasJob);
-  if (!jobs.length) return;
-  const served = jobs.filter((s) => sources(world, s.pos, s.building.demolish ? s : null).length > 0);
-  const missing = served.find((s) => s.building.missing)?.building.missing;
-  const working = served.some((s) => s.building.demolish || !s.building.missing);
-  const n = `${jobs.length} ${jobs.length === 1 ? 'job' : 'jobs'}`;
-  let text = `Crew at work · ${n} planned`;
-  let color = TEXT;
-  if (!served.length) {
-    text = `${n} planned · no storehouse in reach: stop your ship within ${SUPPLY_RANGE} m`;
-    color = WARN;
-  } else if (!working && missing) {
-    text = `${n} planned · out of ${ITEMS[missing].name}`;
-    color = WARN;
-  }
-  ctx.font = `600 13px ${FONT}`;
-  const tw = ctx.measureText(text).width;
-  ctx.fillStyle = PANEL;
-  ctx.beginPath();
-  ctx.roundRect(cx - tw / 2 - 12, cy - 13, tw + 24, 26, 8);
-  ctx.fill();
-  ctx.fillStyle = color;
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillText(text, cx, cy + 1);
-}
-
-/** A note by the cursor saying why a click would do nothing, or what it would do. */
-function drawCursorNote(ctx: CanvasRenderingContext2D, view: Viewport, cam: Camera, build: BuildView): void {
-  if (!build.note) return;
-  const { x: sx, y: sy } = toScreen(cam, view, build.x, build.y);
-  ctx.font = `600 12px ${FONT}`;
-  ctx.textBaseline = 'middle';
-  const nw = ctx.measureText(build.note).width;
-  ctx.fillStyle = PANEL;
-  ctx.beginPath();
-  ctx.roundRect(sx + 16, sy + 14, nw + 16, 24, 6);
-  ctx.fill();
-  ctx.fillStyle = build.ok ? TEXT : BAD;
-  ctx.textAlign = 'left';
-  ctx.fillText(build.note, sx + 24, sy + 27);
-}
-
-/**
- * The hammer in hand: a note by the cursor when the piece cannot go there, and, when its list
- * is open, the pieces it can build with what each costs. A click on one chooses it.
- */
-function drawHammer(ctx: CanvasRenderingContext2D, view: Viewport, cam: Camera, plan: BuildView, menu: boolean, buttons: Button[]): void {
-  if (!menu) return drawCursorNote(ctx, view, cam, plan);
-  const { width: w, height: h } = view;
-  const W = 280;
-  const ROW = 46;
-  const PAD = 10;
-  const H = 40 + BUILDABLE.length * ROW + PAD;
-  const x = w / 2 - W / 2;
-  const y = h / 2 - H / 2;
-  ctx.fillStyle = PANEL;
-  ctx.beginPath();
-  ctx.roundRect(x, y, W, H, 12);
-  ctx.fill();
-  buttons.push({ x, y, w: W, h: H, press: { do: 'nothing' } });
-  ctx.textBaseline = 'middle';
-  ctx.textAlign = 'left';
-  ctx.fillStyle = DIM;
-  ctx.font = `700 11px ${FONT}`;
-  ctx.fillText('BUILD WITH THE HAMMER', x + PAD + 4, y + 22);
-  BUILDABLE.forEach((kind, i) => {
-    const ry = y + 40 + i * ROW;
-    const on = plan.piece === kind;
-    ctx.fillStyle = on ? 'rgba(40, 110, 190, 0.95)' : 'rgba(255, 255, 255, 0.07)';
-    ctx.beginPath();
-    ctx.roundRect(x + PAD, ry, W - PAD * 2, ROW - 6, 8);
-    ctx.fill();
-    ctx.fillStyle = TEXT;
-    ctx.font = `700 13px ${FONT}`;
-    ctx.fillText(kindDef(kind).name, x + PAD + 12, ry + 13);
-    ctx.fillStyle = on ? TEXT : DIM;
-    ctx.font = `11px ${FONT}`;
-    ctx.fillText(costText(kindDef(kind).building!.cost), x + PAD + 12, ry + 29);
-    buttons.push({ x: x + PAD, y: ry, w: W - PAD * 2, h: ROW - 6, press: { do: 'pick-piece', piece: kind } });
-  });
-}
-
-/** The harbour in range: its name and free berths, and in red why the ship can't dock, if it can't. */
-function drawHarborNote(ctx: CanvasRenderingContext2D, cx: number, cy: number, name: string, free: number, total: number, refusal: string | null): void {
-  const text = refusal ?? `${name} · ${free} of ${total} berths free`;
-  ctx.font = `600 13px ${FONT}`;
-  const tw = ctx.measureText(text).width;
-  ctx.fillStyle = PANEL;
-  ctx.beginPath();
-  ctx.roundRect(cx - tw / 2 - 12, cy - 13, tw + 24, 26, 8);
-  ctx.fill();
-  ctx.fillStyle = refusal ? BAD : TEXT;
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillText(text, cx, cy + 1);
 }
 
 /** A key-cap hint for something the player can do right now. */

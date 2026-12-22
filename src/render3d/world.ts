@@ -1,7 +1,6 @@
 import * as THREE from 'three';
 import { eyeOf, FIELD } from '../camera.ts';
 import { groundHeight } from '../ground.ts';
-import { buildings } from '../sim/components/building.ts';
 import { creatures } from '../sim/components/creature.ts';
 import { ships } from '../sim/components/hull.ts';
 import type { Ship } from '../sim/components/hull.ts';
@@ -11,7 +10,6 @@ import { byId, each } from '../sim/entities.ts';
 import type { GameEvent } from '../sim/game.ts';
 import { def, eachOf } from '../sim/kinds.ts';
 import type { State } from '../state.ts';
-import { buildView } from '../view.ts';
 import { drawReloadRing, paintRange } from './aim.ts';
 import { Batches } from './batches.ts';
 import type { Brush } from './brush.ts';
@@ -22,7 +20,7 @@ import { NIGHT } from './parts.ts';
 import { Sea, Wake } from './sea.ts';
 import { beginShips, paintShip } from './ship.ts';
 import { lightAt, Sky } from './sky.ts';
-import { paintBall, paintBuilding, paintBullet, paintCreature, paintDrop, paintGhost, paintGrenade, paintPerson, paintPier, paintRock, paintShell, paintTorpedo, paintTree } from './things.ts';
+import { paintBall, paintBullet, paintCreature, paintDrop, paintGrenade, paintPerson, paintRock, paintShell, paintTorpedo, paintTree } from './things.ts';
 
 // The view of the world. It reads the state and changes nothing in
 // it. It keeps only what the world does not hold: the land it has made, smoke, spray and wakes.
@@ -92,21 +90,17 @@ export class World3D {
     }
     for (const p of world.players) {
       const on = isAboard(p.person) ? byId(world, (p.person.place as { ship: number }).ship) : undefined;
-      paintPerson(b, world, p.person, on as Ship | undefined, p === me ? '#2f6fd6' : '#3fa860');
+      paintPerson(b, p.person, on as Ship | undefined, p === me ? '#2f6fd6' : '#3fa860');
     }
-    for (const e of creatures(world)) paintCreature(b, world, e);
+    for (const e of creatures(world)) paintCreature(b, e);
     for (const e of eachOf(world, 'tree', 'pos')) paintTree(b, e);
     for (const e of eachOf(world, 'rock', 'pos')) paintRock(b, e);
-    for (const h of world.harbors) paintPier(b, h.pier);
-    for (const e of buildings(world)) paintBuilding(b, e);
-    const build = s.menu ? null : buildView(s);
-    if (build) paintGhost(b, build.piece, build.placement, build.ok ? '#7fe08a' : '#ff7a6c');
-    for (const e of each(world, 'pos', 'stack')) paintDrop(b, world, e);
+    for (const e of each(world, 'pos', 'stack')) paintDrop(b, e);
     for (const e of eachOf(world, 'cannonball', 'pos', 'motion', 'flight')) paintBall(b, e);
     for (const e of eachOf(world, 'shell', 'pos', 'motion', 'flight')) paintShell(b, e);
     for (const e of eachOf(world, 'torpedo', 'pos', 'motion', 'flight')) paintTorpedo(b, e);
     for (const e of eachOf(world, 'grenade', 'pos', 'flight')) paintGrenade(b, e);
-    for (const e of eachOf(world, 'shot', 'pos', 'motion', 'flight', 'bullet')) paintBullet(b, world, e);
+    for (const e of eachOf(world, 'shot', 'pos', 'motion', 'flight', 'bullet')) paintBullet(b, e);
     paintRange(b, s);
     this.effects.paint(b);
     this.batches.end();

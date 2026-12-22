@@ -16,9 +16,9 @@ export type SoundId =
   | 'cannon' | 'splash' | 'hit' | 'thud' | 'sunk'
   | 'swing' | 'punch' | 'gunshot' | 'bow' | 'tick' | 'creatureDie' | 'hurt' | 'death'
   | 'toss' | 'explosion' | 'torpedoBlast'
-  | 'pickup' | 'noRoom' | 'docked' | 'castOff' | 'refused'
-  | 'hammer' | 'built' | 'demolished' | 'sail'
-  | 'click' | 'place' | 'error' | 'open';
+  | 'pickup' | 'noRoom'
+  | 'demolished' | 'sail'
+  | 'click' | 'error' | 'open';
 
 /** Recordings that replace the synthesised sound of the same name, e.g. { cannon: ['/sounds/cannon1.ogg', '/sounds/cannon2.ogg'] }. */
 export const SAMPLES: Partial<Record<SoundId, string[]>> = {};
@@ -119,16 +119,10 @@ const DEFS: Record<SoundId, Def> = {
   death: { reach: 40, bus: 'effects', length: 0.9, make: (v) => [392, 311, 196].forEach((f, i) => tone(v, 'triangle', f, f, 0.32, 0.35, i * 0.2, 0.01)) },
   pickup: { reach: 0, bus: 'effects', length: 0.25, make: (v) => { tone(v, 'triangle', 660, 660, 0.08, 0.28); tone(v, 'triangle', 990, 990, 0.14, 0.28, 0.07); } },
   noRoom: { reach: 0, bus: 'effects', length: 0.3, make: (v) => { tone(v, 'triangle', 220, 220, 0.09, 0.3); tone(v, 'triangle', 196, 196, 0.12, 0.3, 0.12); } },
-  docked: { reach: 0, bus: 'effects', length: 0.35, make: (v) => { knock(v, 300, 0.6); knock(v, 240, 0.5, 0.16); } },
   // A ship's bell, small.
-  castOff: { reach: 0, bus: 'effects', length: 0.7, make: (v) => { tone(v, 'sine', 880, 880, 0.6, 0.22, 0, 0.002); tone(v, 'sine', 1320, 1320, 0.4, 0.1, 0, 0.002); } },
-  refused: { reach: 0, bus: 'effects', length: 0.35, make: (v) => { tone(v, 'square', 160, 160, 0.11, 0.2); tone(v, 'square', 150, 150, 0.14, 0.2, 0.15); } },
-  hammer: { reach: 80, bus: 'effects', length: 0.1, make: (v) => knock(v, 380, 0.45) },
-  built: { reach: 150, bus: 'effects', length: 0.6, make: (v) => [523, 659, 784, 1047].forEach((f, i) => tone(v, 'triangle', f, f, 0.22, 0.28, i * 0.08, 0.01)) },
   demolished: { reach: 150, bus: 'effects', length: 0.5, make: (v) => { noise(v, 'lowpass', 800, 150, 0.7, 0.4, 0.5); tone(v, 'triangle', 392, 392, 0.14, 0.22); tone(v, 'triangle', 294, 294, 0.2, 0.22, 0.12); } },
   sail: { reach: 0, bus: 'effects', length: 0.35, make: (v) => noise(v, 'bandpass', 400, 900, 0.8, 0.3, 0.9, 0, 0.08) },
   click: { reach: 0, bus: 'interface', length: 0.05, make: (v) => tone(v, 'sine', 1200, 1200, 0.03, 0.15, 0, 0.002) },
-  place: { reach: 0, bus: 'interface', length: 0.1, make: (v) => tone(v, 'triangle', 440, 660, 0.08, 0.25) },
   error: { reach: 0, bus: 'interface', length: 0.12, make: (v) => tone(v, 'square', 140, 140, 0.1, 0.18) },
   open: { reach: 0, bus: 'interface', length: 0.15, make: (v) => { knock(v, 260, 0.4); tone(v, 'sine', 520, 520, 0.1, 0.1, 0.04); } },
 };
@@ -139,8 +133,6 @@ const EVENT_SOUND: Record<Exclude<GameEvent['type'], 'impact'>, SoundId> = {
   throw: 'toss', explode: 'explosion',
   fire: 'cannon', splash: 'splash', sunk: 'sunk',
   swing: 'swing', 'creature-hit': 'punch', 'creature-die': 'creatureDie', 'player-hit': 'hurt', 'player-die': 'death',
-  docked: 'docked', 'cast-off': 'castOff', 'dock-refused': 'refused',
-  supplied: 'hammer', built: 'built', demolished: 'demolished',
   broke: 'demolished',
   pickup: 'pickup', 'no-room': 'noRoom',
 };

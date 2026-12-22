@@ -17,8 +17,6 @@ import { remove, sweep } from './entities.ts';
 import type { Entity } from './entities.ts';
 import { def } from './kinds.ts';
 import type { KindId } from './kinds.ts';
-import { createHomeBuilding, stepBuildings } from './components/building.ts';
-import { harborsOf } from './components/pier.ts';
 import { stepGuns, makeReady } from './components/guns.ts';
 import { face } from './components/heading.ts';
 import { mend } from './components/health.ts';
@@ -26,10 +24,8 @@ import { createShip, raise, separateShips, ships, SINK_TIME, stepGrounding, step
 import { clearIntents, stepPilots } from './components/intent.ts';
 import { stepOrders } from './components/orders.ts';
 import type { Ship } from './components/hull.ts';
-import { berthPose, berthTaken, castOff, dockCheck, moor, stepMoorings } from './components/mooring.ts';
-import type { DockRefusal } from './components/mooring.ts';
 import { stepChunks } from './chunks.ts';
-import { nearLand, stepFootprints } from './components/footprint.ts';
+import { stepFootprints } from './components/footprint.ts';
 import type { Obstacles } from './components/footprint.ts';
 import { drive } from './components/motion.ts';
 import { ENEMY_KINDS, MAX_ENEMIES, openWaterNearHome, respawnEnemies, spawnEnemy, stepPatrols } from './components/patrol.ts';
@@ -39,8 +35,7 @@ import { place } from './components/pos.ts';
 import { makeWhole, stepBreakage } from './components/breakage.ts';
 import type { SpotSort } from './components/breakage.ts';
 import { stepSails, stow } from './components/sails.ts';
-import { getHarbor, HOME } from './islands.ts';
-import type { Harbor } from './islands.ts';
+import { HOME, nearLand } from './islands.ts';
 
 /** What shot can come down on. */
 export type Surface = 'hull' | 'structure' | 'land' | 'water';
@@ -64,12 +59,6 @@ type Happening =
   | { type: 'creature-die'; x: number; y: number }
   | { type: 'player-hit'; x: number; y: number }
   | { type: 'player-die'; x: number; y: number; player: number }
-  | { type: 'docked'; harbor: string }
-  | { type: 'cast-off'; harbor: string }
-  | { type: 'dock-refused'; harbor: string; reason: DockRefusal }
-  | { type: 'supplied'; item: ItemId; x: number; y: number }
-  | { type: 'built'; name: string; x: number; y: number }
-  | { type: 'demolished'; name: string; x: number; y: number }
   | { type: 'pickup'; item: ItemId; qty: number; into: 'hold' | 'pack' }
   | { type: 'no-room'; item: ItemId; into: 'hold' | 'pack' };
 
@@ -104,10 +93,8 @@ export interface World {
   time: number;
   /** Everyone in the world. The rules treat them all alike. */
   players: Player[];
-  /** Everything in the world but the players, of whatever kind (see entities.ts): what sails, what is built or planned, what lives wild, what flies and what lies loose. */
+  /** Everything in the world but the players, of whatever kind (see entities.ts): what sails, what grows, what lives wild, what flies and what lies loose. */
   entities: Entity[];
-  /** The harbours standing: the home harbour first, then each built one. Worked out again whenever one is built or taken down. */
-  harbors: Harbor[];
   /** Everything that stands in the way, arranged for finding what is near a point (see footprint.ts). The server gathers them at the start of each step; a client is not sent them. */
   obstacles?: Obstacles;
 }
@@ -122,8 +109,6 @@ export interface Game extends World {
   /** How many enemies the world keeps afloat at once. */
   maxEnemies: number;
   nextId: number;
-  /** Seconds until each player's crew does its next piece of construction work, by the player's id. See stepBuildings. */
-  workTimers: Map<number, number>;
   /** The chunks whose trees and rocks have been put into the world (see chunks.ts). */
   chunks: Set<string>;
   /** Where creatures live, and how long until each empty one is filled again. */
@@ -156,50 +141,18 @@ export function createWorld(seed = 1): Game {
     maxEnemies: MAX_ENEMIES,
     nextId: 1,
     entities: [],
-    harbors: harborsOf([]),
-    workTimers: new Map(),
     chunks: new Set(),
     creatureSpawns: homeSpawns(),
   };
-  createHomeBuilding(game);
   for (let i = 0; i < game.creatureSpawns.length; i++) spawnCreature(game, i);
   // Start with one of each so every class is on show.
   for (const kind of ENEMY_KINDS) spawnEnemy(game, kind);
   return game;
 }
 
-/** The interact key: leave or take the helm, jump overboard, or climb aboard. */
-/** What holding F would do right now. */
-export type HoldAction = 'dock' | 'cast-off' | 'overboard' | 'refused';
-
-export function holdAction(world: World, who: Player): HoldAction | null {
-  const c = who.person;
-  if (!isAboard(c)) return null;
-  if (!isAtHelm(c)) return 'overboard';
-  if (who.ship.mooring) return 'cast-off';
-  const check = dockCheck(world, who.ship);
-  if (!check) return 'overboard';
-  return check.refusal ? 'refused' : 'dock';
-}
-
-/** Carry out the hold-F action: dock, cast off, or jump overboard. */
-export function holdInteract(game: Game, who: Player): HoldAction | null {
-  const action = holdAction(game, who);
-  const ship = who.ship;
-  if (action === 'overboard') goOverboard(who.person, ship, game);
-  else if (action === 'cast-off') {
-    const harbor = getHarbor(game.harbors, ship.mooring!.harbor);
-    castOff(ship);
-    game.events.push({ type: 'cast-off', harbor: harbor?.name ?? 'harbour', to: who.id });
-  } else if (action === 'dock' || action === 'refused') {
-    const check = dockCheck(game, ship)!;
-    if (check.refusal) game.events.push({ type: 'dock-refused', harbor: check.harbor.name, reason: check.refusal, to: who.id });
-    else {
-      moor(ship, check.harbor, check.berth);
-      game.events.push({ type: 'docked', harbor: check.harbor.name, to: who.id });
-    }
-  }
-  return action;
+/** Jump over the side of the ship they are aboard. Nothing, if they are aboard none. */
+export function jumpOverboard(who: Player): void {
+  if (isAboard(who.person)) goOverboard(who.person, who.ship);
 }
 
 /** Every ship a player owns, oldest first. */
@@ -247,43 +200,36 @@ export function action(world: World, who: Player): Action | null {
 }
 
 /** Climb aboard one of their ships. She becomes the ship they sail. */
-export function board(who: Player, ship: Ship, world: World): boolean {
+export function board(who: Player, ship: Ship): boolean {
   if (ship.owner !== who.id || !canBoard(who.person, ship)) return false;
   who.ship = ship;
-  personInteract(who.person, ship, world);
+  personInteract(who.person, ship);
   return true;
 }
 
 export function interact(game: Game, who: Player): Action | null {
-  if (isAboard(who.person)) return personInteract(who.person, who.ship, game);
+  if (isAboard(who.person)) return personInteract(who.person, who.ship);
   const ship = boardable(game, who);
-  return ship && board(who, ship, game) ? 'board' : null;
+  return ship && board(who, ship) ? 'board' : null;
 }
 
-/** Somewhere at home for a ship to lie: a free berth she fits, or failing that at anchor off the pier. */
+/** How far apart ships lie at anchor at home, in metres, and how far out from the middle of a row each place in it is, the nearest first. */
+const ANCHORED_APART = 50;
+const ROW = [0, 1, -1, 2, -2];
+
+/** Bring a ship home, stopped and with her sails in, to the first clear place in the rows of ships at anchor off the beach. */
 function bringHome(game: Game, ship: Ship): void {
   drive(ship.motion, 0, 0);
   stow(ship.sails);
   raise(ship.hull);
-  castOff(ship);
-  const h = HOME.harbor;
-  for (let i = 0; i < h.berths.length; i++) {
-    if (def(ship, 'hull').length > h.berths[i].maxLength || berthTaken(game, h, i)) continue;
-    const pose = berthPose(h.berths[i], def(ship, 'hull'));
-    place(ship.pos, pose.x, pose.y);
-    face(ship, pose.heading);
-    moor(ship, h, i, true);
-    return;
-  }
-  // No berth: anchor in the first clear spot in rows beyond the pier head.
   const out = HOME.spawn.facing;
   const others = ships(game).filter((o) => o !== ship);
   face(ship, out);
   for (let k = 0; k < 60; k++) {
-    const along = 70 + Math.floor(k / 5) * 60;
-    const across = ((k % 5) - 2) * 50;
-    const x = HOME.pier.x1 + Math.cos(out) * along - Math.sin(out) * across;
-    const y = HOME.pier.y1 + Math.sin(out) * along + Math.cos(out) * across;
+    const along = Math.floor(k / ROW.length) * 60;
+    const across = ROW[k % ROW.length] * ANCHORED_APART;
+    const x = HOME.anchorage.x + Math.cos(out) * along - Math.sin(out) * across;
+    const y = HOME.anchorage.y + Math.sin(out) * along + Math.cos(out) * across;
     place(ship.pos, x, y);
     if (others.every((o) => Math.hypot(o.pos.x - x, o.pos.y - y) > 45)) return;
   }
@@ -294,12 +240,11 @@ function bringHome(game: Game, ship: Ship): void {
  * helm it is their ship that goes, and they with her, but only to open water. Otherwise it is
  * they alone: off whatever ship they are aboard, to stand or swim at the spot.
  */
-export function teleport(game: Game, who: Player, x: number, y: number): void {
+export function teleport(who: Player, x: number, y: number): void {
   if (!who.admin) return;
   const ship = who.ship;
   if (isAtHelm(who.person) && ship.hull.sinking === 0) {
-    if (nearLand(game, x, y, def(ship, 'hull').length / 2)) return;
-    castOff(ship);
+    if (nearLand(x, y, def(ship, 'hull').length / 2)) return;
     place(ship.pos, x, y);
     drive(ship.motion, 0, 0);
     return;
@@ -312,14 +257,11 @@ function bringAshore(c: Person): void {
   putAshore(c, HOME.spawn.x, HOME.spawn.y, HOME.spawn.facing);
 }
 
-/** Someone joins the world: a ship at home, and them standing on the beach beside it. */
+/** Someone joins the world: a ship at anchor at home, and them standing on the beach. */
 export function addPlayer(game: Game, name: string, kind: KindId = 'brig'): Player {
   const id = game.nextId++;
   const ship = createShip(game, kind, 0, 0, id);
   bringHome(game, ship);
-  // Enough to try building: a few chests, a storehouse or a small harbour.
-  addItem(ship.storage, 'timber', 24);
-  addItem(ship.storage, 'iron', 8);
   const person = createPerson(game, id, ship);
   addItem(person.storage, 'grenade', STARTING_GRENADES);
   bringAshore(person);
@@ -340,7 +282,6 @@ const START_RING_SPREAD = 80;
 export function startAtSea(game: Game, who: Player): void {
   const ship = who.ship;
   const at = openWaterNearHome(game);
-  castOff(ship);
   place(ship.pos, at.x, at.y);
   face(ship, game.rng() * TAU - Math.PI);
   standAtHelm(who.person, ship);
@@ -351,7 +292,7 @@ export function startAtSea(game: Game, who: Player): void {
     const x = at.x + Math.cos(a) * d;
     const y = at.y + Math.sin(a) * d;
     // One that would lie on land is put in open water instead.
-    spawnEnemy(game, undefined, nearLand(game, x, y, 35) ? undefined : { x, y });
+    spawnEnemy(game, undefined, nearLand(x, y, 35) ? undefined : { x, y });
   }
 }
 
@@ -389,7 +330,7 @@ export function loseGold(who: Player): void {
 
 /**
  * A player's sunk ship comes back at home, empty. If they went down with her, they have died:
- * they wash up on the beach without their gold.
+ * they are at her helm again, without their gold.
  */
 function refloat(game: Game, who: Player, s: Ship): void {
   const wasAboard = who.ship === s && isAboard(who.person);
@@ -398,7 +339,7 @@ function refloat(game: Game, who: Player, s: Ship): void {
   makeWhole(s);
   bringHome(game, s);
   if (wasAboard) {
-    bringAshore(who.person);
+    standAtHelm(who.person, s);
     loseGold(who);
   }
 }
@@ -430,7 +371,6 @@ export function stepGame(game: Game, dt: number): void {
 
   // Act.
   stepSinking(game, dt);
-  stepMoorings(game, dt);
   stepSails(game, dt);
   stepGrounding(game, dt);
   stepGuns(game, dt);
@@ -443,7 +383,6 @@ export function stepGame(game: Game, dt: number): void {
   stepCreatures(game, dt);
   separateCreatures(game);
   respawnCreatures(game, dt);
-  stepBuildings(game, dt);
   stepCannonballs(game, dt);
   stepTorpedoes(game, dt);
   stepThrowers(game, dt);

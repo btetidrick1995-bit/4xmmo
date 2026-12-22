@@ -1,20 +1,18 @@
 import { breakAt } from './breakage.ts';
-import { byId, create, each, remove } from '../entities.ts';
+import { create, each, remove } from '../entities.ts';
 import { ownerOf } from '../game.ts';
 import type { Game } from '../game.ts';
 import { distanceToNearestShoreline } from '../islands.ts';
 import { def, kindDef } from '../kinds.ts';
 import type { KindId } from '../kinds.ts';
 import { older, spent } from './flight.ts';
-import { firstObstacleBetween } from './footprint.ts';
 import { shift } from './pos.ts';
 import { damageShip, hullMetBetween, ships } from './hull.ts';
 import type { Ship } from './hull.ts';
 
 // Torpedo: launched from a ship's tube. It runs straight through the water at a steady speed,
 // and holes the first ship it meets, other than the one that fired it. It stays in the water:
-// where a cannonball flies over land, a torpedo is stopped by the shore, and by anything that
-// is in the way of what floats, such as a pier. It runs as far as its tube sends it, wherever
+// where a cannonball flies over land, a torpedo is stopped by the shore. It runs as far as its tube sends it, wherever
 // it was aimed, and is then gone. Its `flight` is its run: how long it has been in the water,
 // and how long it lasts.
 
@@ -40,7 +38,7 @@ export function fireTorpedo(game: Game, from: Ship, x: number, y: number, vx: nu
 
 /**
  * Every torpedo runs on, and stops at the first thing in the stretch of water it crosses this
- * step: something that is in the way of what floats, a ship, the shore, or the end of its run.
+ * step: a ship, the shore, or the end of its run.
  * Only a ship is hurt by it. What it met is told as an `impact`, as a cannonball's is.
  */
 export function stepTorpedoes(game: Game, dt: number): void {
@@ -53,13 +51,6 @@ export function stepTorpedoes(game: Game, dt: number): void {
     const x1 = x0 + e.motion.vx * dt;
     const y1 = y0 + e.motion.vy * dt;
     const dir = Math.atan2(e.motion.vy, e.motion.vx);
-    // Anything that stops what floats, in the stretch it crosses this step, stops it there.
-    const wall = firstObstacleBetween(game, x0, y0, x1, y1, 'water');
-    if (wall) {
-      game.events.push({ type: 'impact', x: wall.x, y: wall.y, shot: e.kind, surface: 'structure', dir, on: byId(game, wall.id)?.kind });
-      remove(e);
-      continue;
-    }
     shift(e.pos, e.motion.vx * dt, e.motion.vy * dt);
 
     // The first ship along the stretch it crossed, other than the one that fired it.

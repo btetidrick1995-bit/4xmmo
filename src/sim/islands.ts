@@ -16,11 +16,11 @@ interface Piece {
   y: number;
   reach: number;
   land: Compound;
-  /** Ground that nothing grows on of its own accord, kept for building. */
+  /** Ground that nothing grows on, kept open. */
   clear: Shape[];
 }
 
-/** The middle of the home island. It is set down so that the foot of the home pier is where it was when the island was small. */
+/** The middle of the home island. It is set down so that the beach a player starts on is where it was when the island was small. */
 const HOME_X = 350;
 const HOME_Y = 275;
 /** A point given by how far east and south of the middle of the home island it is, in metres. */
@@ -28,7 +28,7 @@ const home = (east: number, south: number) => ({ x: HOME_X + east, y: HOME_Y + s
 
 /**
  * The home island: about 1,300 m across, with a bay some 500 m wide let into its south shore,
- * big enough for a town and its harbours. A hook of land from each side narrows the mouth of
+ * big enough for a fleet to lie in. A hook of land from each side narrows the mouth of
  * the bay to shelter it.
  */
 const HOME_PIECE: Piece = {
@@ -55,7 +55,7 @@ const HOME_PIECE: Piece = {
     ],
     cut: [],
   },
-  // The ground behind the head of the bay, where the town will stand, and the beach before it.
+  // The ground behind the head of the bay, and the beach before it.
   clear: [{ shape: 'box', ...home(0, 80), length: 440, width: 280, rot: 0, round: 60 }],
 };
 
@@ -142,6 +142,16 @@ export function distanceToNearestShoreline(x: number, y: number): number {
   return land ? distanceToShape(land, x, y) : Infinity;
 }
 
+/** Is this place on land? */
+export function onLand(x: number, y: number): boolean {
+  return distanceToNearestShoreline(x, y) < 0;
+}
+
+/** Is there land within `margin` metres of a point? */
+export function nearLand(x: number, y: number, margin: number): boolean {
+  return distanceToNearestShoreline(x, y) < margin;
+}
+
 /**
  * Which way to go from a point to get further from the nearest land, or further out of it:
  * a vector one metre long, along which distanceToNearestShoreline grows fastest. On a
@@ -152,12 +162,12 @@ export function directionAwayFromNearestLand(x: number, y: number): { x: number;
   return land ? directionAwayFromShape(land, x, y) : { x: 0, y: 0 };
 }
 
-/** How far a point is from ground that a piece of land made by hand keeps clear for something: less than nothing on it, and Infinity where there is none. */
+/** How far a point is from ground that a piece of land made by hand keeps clear: less than nothing on it, and Infinity where there is none. */
 export function distanceToClearedGround(x: number, y: number): number {
   return Math.min(...PIECES.flatMap((p) => p.clear.map((shape) => distanceToShape(shape, x, y))));
 }
 
-/** Is this ground that nothing grows on of its own accord, because a piece of land made by hand keeps it for something? */
+/** Is this ground that nothing grows on, because a piece of land made by hand keeps it clear? */
 export function keptClear(x: number, y: number): boolean {
   return distanceToClearedGround(x, y) < 0;
 }
@@ -187,115 +197,23 @@ export function firstPointWithin(x: number, y: number, angle: number, off: numbe
   return { x: x + dx * far, y: y + dy * far };
 }
 
-// --- Piers ---------------------------------------------------------------------
-// The first thing built on land. A pier is a straight walkway from the beach out
-// into water deep enough to berth a ship: people walk on it, ships bump into it.
-
-export interface Pier {
-  x0: number;
-  y0: number;
-  x1: number;
-  y1: number;
-  width: number;
-}
-
-/** One slot in a harbour: a stretch of pier edge a ship can lie alongside. */
-export interface Berth {
-  /** The middle of the berth, on the edge of the pier. */
-  x: number;
-  y: number;
-  /** Unit vector pointing away from the pier, toward where the ship lies. */
-  nx: number;
-  ny: number;
-  /** The way a moored ship's bow points. */
-  heading: number;
-  /** The longest ship that fits. */
-  maxLength: number;
-}
-
-/** A building with a limited number of berths where ships can be kept. */
-export interface Harbor {
-  id: number;
-  name: string;
-  pier: Pier;
-  berths: Berth[];
-}
-
-/** Closest point on a pier's centreline, and the distance to it. */
-export function pierClosest(p: Pier, x: number, y: number): { x: number; y: number; d: number } {
-  const ax = p.x1 - p.x0;
-  const ay = p.y1 - p.y0;
-  const t = Math.max(0, Math.min(1, ((x - p.x0) * ax + (y - p.y0) * ay) / (ax * ax + ay * ay)));
-  const cx = p.x0 + ax * t;
-  const cy = p.y0 + ay * t;
-  return { x: cx, y: cy, d: Math.hypot(x - cx, y - cy) };
-}
-
-/** How wide a pier is, and how far back up the beach it starts from where it leaves the shore, in metres. */
-export const PIER_WIDTH = 4;
-export const PIER_ASHORE = 8;
-
-export type HarborTier = 'small' | 'large';
-
-/**
- * Harbour sizes. Berths are [metres out from the shore, side of the pier, longest ship].
- * The large harbour is the small one with a longer pier and two more berths, in the
- * same order, so a ship moored in a small harbour keeps its berth through an upgrade.
- */
-export const HARBOR_TIERS: Record<HarborTier, { length: number; berths: [number, 1 | -1, number][] }> = {
-  small: { length: 45, berths: [[29, 1, 30], [24, -1, 22]] },
-  large: { length: 80, berths: [[29, 1, 30], [24, -1, 22], [63, 1, 30], [50, -1, 22]] },
-};
-
-/** Lay out a harbour whose pier leaves the shore at a point on it and runs out the way `angle` points. */
-export function layoutHarbor(id: number, name: string, x: number, y: number, angle: number, tier: HarborTier): Harbor {
-  const dx = Math.cos(angle);
-  const dy = Math.sin(angle);
-  // A point `out` metres from the shore along the pier, `side` metres to its left looking out to sea.
-  const at = (out: number, side = 0) => ({
-    x: x + dx * out + dy * side,
-    y: y + dy * out - dx * side,
-  });
-  const width = PIER_WIDTH;
-  const start = at(-PIER_ASHORE);
-  const end = at(HARBOR_TIERS[tier].length);
-  const pier: Pier = { x0: start.x, y0: start.y, x1: end.x, y1: end.y, width };
-  const berths = HARBOR_TIERS[tier].berths.map(([out, side, maxLength]): Berth => ({
-    ...at(out, (side * width) / 2),
-    nx: dy * side,
-    ny: -dx * side,
-    heading: angle, // bows point out to sea
-    maxLength,
-  }));
-  return { id, name, pier, berths };
-}
-
-/** Where a new game starts: the home island, its harbour and where the player stands. */
+/** Where a new game starts: the home island, where ships lie there, and where the player stands. */
 function makeHome() {
   const bay = home(0, 450);
-  // The pier leaves the north shore of the bay, where the town will stand, and runs straight out from it.
+  // The beach at the head of the bay, on its north shore, and the way straight out to sea from it.
   const foot = firstPointWithin(bay.x, bay.y, -Math.PI / 2, 0);
   const out = directionAwayFromNearestLand(foot.x, foot.y);
   const angle = Math.atan2(out.y, out.x);
-  const harbor = layoutHarbor(0, 'Home Harbour', foot.x, foot.y, angle, 'large');
   return {
     /** The middle of the island, and how far from it the island reaches. */
     middle: home(0, 0),
     reach: HOME_PIECE.reach,
     /** The middle of the bay. */
     bay,
-    pier: harbor.pier,
-    harbor,
-    /** On the beach at the foot of the pier, looking down it. */
+    /** In the bay off the beach, where ships with nobody aboard lie at anchor. */
+    anchorage: { x: foot.x + out.x * 80, y: foot.y + out.y * 80 },
+    /** On the beach, looking out to sea. */
     spawn: { x: foot.x - out.x * 12, y: foot.y - out.y * 12, facing: angle },
   };
 }
 export const HOME = makeHome();
-
-// The harbours standing in a world are kept on the world (`world.harbors`), the home harbour
-// first, and handed to whatever here needs to know where the piers are.
-
-/** The harbour with this id, if it is among those standing. */
-export function getHarbor(harbors: Harbor[], id: number): Harbor | undefined {
-  return harbors.find((h) => h.id === id);
-}

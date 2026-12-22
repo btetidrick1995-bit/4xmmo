@@ -1,8 +1,7 @@
-import type { BuildView } from './build.ts';
 import { groundHeight } from './ground.ts';
 import { sightThrough, toWorld } from './camera.ts';
 import { crewed } from './sim/game.ts';
-import type { Player, PlayerInput, World } from './sim/game.ts';
+import type { Player, PlayerInput } from './sim/game.ts';
 import { hasFitted, hasTurret } from './sim/components/guns.ts';
 import { pointInHull, ships } from './sim/components/hull.ts';
 import { def } from './sim/kinds.ts';
@@ -10,8 +9,6 @@ import type { Ship } from './sim/components/hull.ts';
 import { BLAST_RADIUS, canThrow, landing, THROW_RANGE } from './sim/components/thrower.ts';
 import { inspect, pickAt } from './sim/inspect.ts';
 import type { ActionDef, Info, Ref } from './sim/inspect.ts';
-import { checkPlacement } from './sim/components/building.ts';
-import type { KindId } from './sim/kinds.ts';
 import type { HoldKey, State } from './state.ts';
 import { isAboard, isAtHelm, isSwimming } from './sim/components/place.ts';
 
@@ -65,19 +62,6 @@ function shipInSight(s: State): { x: number; y: number } | null {
 /** Whatever is under a world point. Small things get a few pixels of grace so they stay clickable zoomed out. */
 export function pick(s: State, x: number, y: number): Ref | null {
   return pickAt(s.world, x, y, 4 / s.cam.zoom);
-}
-
-/** Where a piece would go if set out at a world point, and whether the rules will let it. The ghost and the click both go by this. */
-export function planAt(world: World, me: Player, piece: KindId, x: number, y: number, rot = 0): BuildView {
-  const placement = checkPlacement(world, piece, x, y, me.person.pos, rot);
-  return { piece, x, y, placement, note: placement.reason, ok: placement.ok };
-}
-
-/** What to show of building this frame: with the hammer in hand, its piece where the cursor is. */
-export function buildView(s: State): BuildView | null {
-  if (s.hand !== 'hammer') return null;
-  const { x, y } = pointerWorld(s);
-  return planAt(s.world, s.me, s.piece, x, y, s.pieceRot);
 }
 
 /** The detail view, as the HUD needs it: what is selected, what to say about it, and what can be done to it. */

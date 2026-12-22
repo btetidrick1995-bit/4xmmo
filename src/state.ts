@@ -4,8 +4,6 @@ import type { Viewport } from './render/frame.ts';
 import { playerById } from './sim/game.ts';
 import type { Player, World } from './sim/game.ts';
 import type { Ref } from './sim/inspect.ts';
-import type { Container } from './sim/components/storage.ts';
-import type { KindId } from './sim/kinds.ts';
 import type { Toast } from './toasts.ts';
 import { mode } from './view.ts';
 
@@ -13,8 +11,8 @@ import { mode } from './view.ts';
 // It is never changed: each step of a frame returns a new one (see update.ts), built by actions.ts.
 // It holds no connection, sound or canvas; those belong to main.ts.
 
-/** What the player has in hand, which decides what a click on the world does: fight, build, or throw. */
-export type Hand = 'weapon' | 'hammer' | 'grenade';
+/** What the player has in hand, which decides what a click on the world does: fight, or throw. */
+export type Hand = 'weapon' | 'grenade';
 
 /** Which of a ship's guns a click at the helm fires: her guns, her turrets among them, or her torpedo tubes. */
 export type Firing = 'gun' | 'tube';
@@ -49,8 +47,6 @@ export interface State {
   readonly pinned: Readonly<{ x: number; y: number }> | null;
 
   // What the player has open. None of it is in the world: the server never hears of it except through the commands it leads to.
-  /** The chest or storehouse whose contents are on screen. */
-  readonly container: Container | null;
   /** The thing whose detail view is open. */
   readonly selected: Ref | null;
   /** The refit screen is open, and `mount` is the mount whose guns it lists, counted as the ship's kind lists them. Null while it is shut. */
@@ -60,12 +56,6 @@ export interface State {
   readonly firing: Firing;
   /** What is in hand. */
   readonly hand: Hand;
-  /** What the hammer builds: the piece last chosen for it. */
-  readonly piece: KindId;
-  /** The way a piece that turns will face when set out, in radians. */
-  readonly pieceRot: number;
-  /** The hammer's list of pieces is open, to choose one from. */
-  readonly menu: boolean;
 
   // What the player is in the middle of doing.
   /** When each held key went down. */
@@ -93,15 +83,11 @@ export function defaults(world: World, you: number, viewport: Viewport, now: num
     zoom,
     mouse: { x: 0, y: 0 },
     pinned: null,
-    container: null,
     selected: null,
     refit: null,
     holds: new Map(),
     firing: 'gun',
     hand: 'weapon',
-    piece: 'chest',
-    pieceRot: 0,
-    menu: false,
     attacking: false,
     keys: new Set(),
   };

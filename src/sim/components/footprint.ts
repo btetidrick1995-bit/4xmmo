@@ -1,12 +1,11 @@
 import type { Entity } from '../entities.ts';
 import type { World } from '../game.ts';
-import { distanceToNearestShoreline } from '../islands.ts';
 import { kindDef } from '../kinds.ts';
 import { directionAwayFromShape, distanceToShape } from '../shapes.ts';
 import type { Shape } from '../shapes.ts';
 
 // Footprint: the ground something takes up, and what it stops. Anything with a footprint
-// that stops something is an obstacle: a building now, and in time a rock, a tree, a wall.
+// that stops something is an obstacle: a tree, a rock.
 //
 // Whatever moves asks two questions of the obstacles, as it asks two of the shoreline: how
 // far is the nearest, and which way leads away from it. What is fired or thrown goes too far
@@ -22,25 +21,20 @@ import type { Shape } from '../shapes.ts';
 
 /**
  * What moves, moves in one of these, and an obstacle says which of them it stops.
- * `ground` is whatever goes on foot or on wheels, `water` is whatever floats or swims, and
- * `shot` is whatever is fired or thrown. What flies is in none of them, and nothing stops it.
+ * `ground` is whatever goes on foot, and `shot` is whatever is fired or thrown. What flies is in none of them, and nothing stops it.
  */
-export type Layer = 'ground' | 'water' | 'shot';
-export const LAYERS: Layer[] = ['ground', 'water', 'shot'];
+export type Layer = 'ground' | 'shot';
+export const LAYERS: Layer[] = ['ground', 'shot'];
 
 export interface FootprintDef {
   /** How wide and how deep it is, in metres: a rectangle about where it stands, turned the way it faces. */
   size: [number, number];
   /** It is round, and as far across as it is wide. Left out, it is the rectangle. */
   round?: boolean;
-  /** Nothing else may be built within this of its middle. */
+  /** A click within this of its middle picks it, in metres. */
   radius: number;
   /** What it stops. Nothing, if things pass over it. */
   blocks: Layer[];
-  /** What it bears up over water: a pier or a bridge carries what goes on the `ground`. Left out, it carries nothing. */
-  carries?: Layer[];
-  /** How far ahead of where it stands its middle lies, the way it faces, in metres. Left out, it stands on its middle. */
-  ahead?: number;
 }
 
 /** One thing in the way: its outline in the world, and what it stops. */
@@ -49,7 +43,6 @@ interface Obstacle {
   id: number;
   shape: Shape;
   blocks: Layer[];
-  carries: Layer[];
 }
 
 /** The obstacles of a world, by the bucket each reaches into. */
@@ -61,18 +54,16 @@ const BUCKET = 16;
 const bucket = (bx: number, by: number) => (bx + 32768) * 65536 + (by + 32768);
 
 /** The outline of an entity that takes up ground, where it stands now. */
-export function outline(e: Entity & { pos: { x: number; y: number } }, def: FootprintDef): Shape & { shape: 'box' | 'circle' } {
+function outline(e: Entity & { pos: { x: number; y: number } }, def: FootprintDef): Shape & { shape: 'box' | 'circle' } {
   const rot = e.heading ?? 0;
-  const ahead = def.ahead ?? 0;
-  const x = e.pos.x + Math.cos(rot) * ahead;
-  const y = e.pos.y + Math.sin(rot) * ahead;
+  const { x, y } = e.pos;
   if (def.round) return { shape: 'circle', x, y, r: def.size[0] / 2 };
   return { shape: 'box', x, y, length: def.size[0], width: def.size[1], rot, round: 0 };
 }
 
-/** Is this standing in the way? Something planned and not yet built is not. */
+/** Is this standing in the way? */
 function inTheWay(e: Entity): e is Entity & { pos: { x: number; y: number } } {
-  return !e.removed && !!e.pos && (!e.building || e.building.built);
+  return !e.removed && !!e.pos;
 }
 
 /** Go through everything in the world and put each obstacle in the buckets it reaches into. */
@@ -80,10 +71,9 @@ function gather(world: World): Obstacles {
   const all: Obstacles = new Map();
   for (const e of world.entities) {
     const def = kindDef(e.kind).footprint;
-    const carries = def?.carries ?? [];
-    if (!def || (def.blocks.length === 0 && carries.length === 0) || !inTheWay(e)) continue;
+    if (!def || def.blocks.length === 0 || !inTheWay(e)) continue;
     const shape = outline(e, def);
-    const obstacle = { id: e.id, shape, blocks: def.blocks, carries };
+    const obstacle = { id: e.id, shape, blocks: def.blocks };
     // Every bucket that a circle round the whole of it touches.
     const r = Math.hypot(def.size[0], def.size[1]) / 2;
     for (let by = Math.floor((shape.y - r) / BUCKET); by <= Math.floor((shape.y + r) / BUCKET); by++) {
@@ -103,8 +93,7 @@ function tally(world: World): number {
   let sum = 0;
   for (const e of world.entities) {
     if (!kindDef(e.kind).footprint || !inTheWay(e)) continue;
-    // Its kind counts too, since a building improved into another has another footprint.
-    sum = (sum + Math.imul(e.id + 1, 2654435761) + e.kind.length * 97 + e.kind.charCodeAt(e.kind.length - 1)) | 0;
+    sum = (sum + Math.imul(e.id + 1, 2654435761)) | 0;
   }
   return sum;
 }
@@ -114,8 +103,7 @@ const tallies = new WeakMap<Obstacles, number>();
 
 /**
  * At the start of each step of the world, the obstacles are gathered again if anything has
- * come to stand in the way or stopped since they last were. So what was built or taken down
- * in the last step is in the way, or out of it, in this. Nothing that stands is ever moved.
+ * come to stand in the way or stopped since they last were. Nothing that stands is ever moved.
  */
 export function stepFootprints(world: World): void {
   const now = tally(world);
@@ -167,23 +155,6 @@ function nearest(world: World, x: number, y: number, layer: Layer, within: numbe
  */
 export function distanceToNearestObstacle(world: World, x: number, y: number, layer: Layer, within = BUCKET): number {
   return nearest(world, x, y, layer, within).d;
-}
-
-/** Is a point on something that bears up what moves in a layer: a pier, for someone on foot? */
-export function carriedByObstacle(world: World, x: number, y: number, layer: Layer): boolean {
-  const all = obstaclesOf(world);
-  const list = all.get(bucket(Math.floor(x / BUCKET), Math.floor(y / BUCKET)));
-  return !!list && list.some((o) => o.carries.includes(layer) && distanceToShape(o.shape, x, y) <= 0);
-}
-
-/** Can someone on foot stand here? On land, or on something that carries them over the water. */
-export function onLand(world: World, x: number, y: number): boolean {
-  return distanceToNearestShoreline(x, y) < 0 || carriedByObstacle(world, x, y, 'ground');
-}
-
-/** Is there land, or anything that stops a ship, within `margin` metres of a point? */
-export function nearLand(world: World, x: number, y: number, margin: number): boolean {
-  return distanceToNearestShoreline(x, y) < margin || distanceToNearestObstacle(world, x, y, 'water', margin) < margin;
 }
 
 /**

@@ -60,6 +60,12 @@ export const BULK_ITEMS: ItemId[] = (Object.keys(ITEMS) as ItemId[]).filter((id)
 /** What a person can carry on them: one weapon and a few pocketfuls. Not a crate, and not two weapons. */
 export const PACK_CAPACITY = 10;
 
+/** Room to keep goods in, as a kind gives it. */
+export interface StorageDef {
+  /** How much it holds, in the units every item's volume is in. */
+  capacity: number;
+}
+
 export interface Storage {
   capacity: number;
   items: Partial<Record<ItemId, number>>;
@@ -100,13 +106,6 @@ export function removeItem(s: Storage, id: ItemId, qty: number): number {
     s.items[id] = (s.items[id] ?? 0) - n;
     if (!s.items[id]) delete s.items[id];
   }
-  return n;
-}
-
-/** Move up to `qty` of an item between containers. Returns how many moved (limited by stock and by room). */
-export function transfer(from: Storage, to: Storage, id: ItemId, qty: number): number {
-  const n = addItem(to, id, Math.min(qty, from.items[id] ?? 0));
-  removeItem(from, id, n);
   return n;
 }
 

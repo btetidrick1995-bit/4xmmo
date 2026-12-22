@@ -8,7 +8,6 @@ import type { ClothId, PartSlot, RudderId } from '../kinds/parts.ts';
 import { ships } from './hull.ts';
 import type { Ship } from './hull.ts';
 import { IDLE } from './intent.ts';
-import { isMoored } from './mooring.ts';
 import { drive, slow } from './motion.ts';
 import { shift } from './pos.ts';
 
@@ -169,10 +168,9 @@ export function stow(sails: Sails): void {
   sails.set = 0;
 }
 
-/** Every ship that is free to move sails on, with her wheel where her intent holds it. One told to lie at anchor takes in sail and loses way. */
+/** Every ship sails on, with her wheel where her intent holds it. One told to lie at anchor takes in sail and loses way. */
 export function stepSails(world: World, dt: number): void {
   for (const s of ships(world)) {
-    if (isMoored(s)) continue;
     const intent = s.intent ?? IDLE;
     if (intent.anchor) {
       orderSail(s.sails, 0);

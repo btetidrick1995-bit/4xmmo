@@ -1,5 +1,4 @@
 import type { Breakage } from './components/breakage.ts';
-import type { Building } from './components/building.ts';
 import type { Bullet } from './components/bullet.ts';
 import type { Cannonball } from './components/cannonball.ts';
 import type { Creature } from './components/creature.ts';
@@ -10,7 +9,6 @@ import type { Heading } from './components/heading.ts';
 import type { Health } from './components/health.ts';
 import type { Hull } from './components/hull.ts';
 import type { Intent } from './components/intent.ts';
-import type { Mooring } from './components/mooring.ts';
 import type { Motion } from './components/motion.ts';
 import type { Orders } from './components/orders.ts';
 import type { Patrol } from './components/patrol.ts';
@@ -44,7 +42,6 @@ export interface Entity {
 
   // One optional field for each component that has state. Each is described in its own file in components/.
   breakage?: Breakage;
-  building?: Building;
   bullet?: Bullet;
   cannonball?: Cannonball;
   creature?: Creature;
@@ -55,7 +52,6 @@ export interface Entity {
   health?: Health;
   hull?: Hull;
   intent?: Intent;
-  mooring?: Mooring;
   motion?: Motion;
   orders?: Orders;
   patrol?: Patrol;
@@ -94,9 +90,9 @@ export function sweep(world: World): void {
 /**
  * Components an entity is made with or never has. Nothing gives one to an entity later or takes
  * it away, so the entities that have one can be kept in a list. A component that comes and goes,
- * as `mooring`, `patrol` and `orders` do, must not be named here.
+ * as `patrol` and `orders` do, must not be named here.
  */
-const LASTING = ['building', 'bullet', 'cannonball', 'creature', 'fighter', 'flight', 'guns', 'hull', 'place', 'sails', 'stack', 'thrower', 'torpedo'] as const satisfies Component[];
+const LASTING = ['bullet', 'cannonball', 'creature', 'fighter', 'flight', 'guns', 'hull', 'place', 'sails', 'stack', 'thrower', 'torpedo'] as const satisfies Component[];
 type Lasting = (typeof LASTING)[number];
 const lasts = (k: Component): k is Lasting => (LASTING as readonly Component[]).includes(k);
 

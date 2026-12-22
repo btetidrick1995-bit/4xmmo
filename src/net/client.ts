@@ -1,9 +1,6 @@
 import type { Command } from '../sim/commands.ts';
 import type { GameEvent, PlayerInput, World } from '../sim/game.ts';
-import { harborsOf } from '../sim/components/pier.ts';
-import type { Entity } from '../sim/entities.ts';
 import { Picture } from './changes.ts';
-import type { Harbor } from '../sim/islands.ts';
 import { between, decode, PROTOCOL_VERSION, SNAPSHOT_HZ } from './wire.ts';
 import type { InputMessage, ServerMessage, Snapshot } from './wire.ts';
 
@@ -31,9 +28,6 @@ export class Connection {
   private arrived = 0;
   /** The world as put together from everything sent so far. */
   private picture = new Picture();
-  /** What stood when the harbours were last worked out from it. */
-  private standing: Entity[] | null = null;
-  private harbors: Harbor[] = [];
   private seq = 0;
   private sent = '';
   private sentAt = 0;
@@ -61,11 +55,6 @@ export class Connection {
       this.arrived = now;
       this.you = msg.you;
       this.events.push(...msg.events);
-      if (this.next.standing !== this.standing) {
-        this.standing = this.next.standing;
-        // The harbours follow from what is built, so they are worked out only when that changes.
-        this.harbors = harborsOf(this.standing);
-      }
       if (this.status === 'connecting') this.status = 'playing';
     }
   }
@@ -73,9 +62,9 @@ export class Connection {
   /** The world to draw right now: part-way from the picture before last to the last one. */
   view(now: number): World | null {
     if (!this.next) return null;
-    if (!this.prev) return decode(this.next, this.harbors);
+    if (!this.prev) return decode(this.next);
     const t = Math.min(1, (now - this.arrived) / INTERVAL);
-    return decode(between(this.prev, this.next, t, ((t - 1) * INTERVAL) / 1000), this.harbors);
+    return decode(between(this.prev, this.next, t, ((t - 1) * INTERVAL) / 1000));
   }
 
   /** Tell the server the controls: at once when they change, and a few times a second regardless. */

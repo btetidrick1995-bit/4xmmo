@@ -9,8 +9,8 @@ export type Press =
   | { on: 'keyup'; code: string }
   /** The mouse is somewhere new, in CSS pixels from the canvas corner. */
   | { on: 'mouse'; x: number; y: number }
-  /** A mouse button went down on the canvas: 0 left, 1 middle, 2 right. */
-  | { on: 'click'; button: 0 | 1 | 2; shift: boolean }
+  /** A mouse button went down on the canvas: 0 left, 2 right. */
+  | { on: 'click'; button: 0 | 2; shift: boolean }
   /** The left button came up. */
   | { on: 'release' }
   | { on: 'wheel'; deltaY: number }
@@ -50,10 +50,8 @@ export function listen(canvas: HTMLCanvasElement, queue: Press[], sound: Sound):
     sound.unlock();
     if (e.button === 2) dragged = 0;
     // The right button waits to see if it is dragged: see below.
-    if (e.button !== 0 && e.button !== 1) return;
-    // The middle button would otherwise start the browser scrolling.
-    if (e.button === 1) e.preventDefault();
-    queue.push(mouse(e), { on: 'click', button: e.button, shift: e.shiftKey });
+    if (e.button !== 0) return;
+    queue.push(mouse(e), { on: 'click', button: 0, shift: e.shiftKey });
   });
   window.addEventListener('mouseup', (e) => {
     if (e.button === 0) queue.push({ on: 'release' });

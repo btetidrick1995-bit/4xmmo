@@ -1,6 +1,4 @@
-import { fixZoom, openContainer, pickPiece, pinPointer, select, showMenu, showRefit, takeInHand } from './actions.ts';
-import { BUILDABLE } from './sim/components/building.ts';
-import type { KindId } from './sim/kinds.ts';
+import { fixZoom, pinPointer, select, showRefit, takeInHand } from './actions.ts';
 import { soundCheck } from './audio/sound.ts';
 import type { State } from './state.ts';
 import { pick } from './view.ts';
@@ -31,25 +29,16 @@ export function debugStart(params: URLSearchParams): void {
 export function debugJoin(s: State, params: URLSearchParams): State {
   // &zoom=1 sets the starting zoom.
   if (params.has('zoom')) s = fixZoom(s, Number(params.get('zoom')));
-  // &open=1 opens the container the player stands at.
-  if (params.has('open')) s = openContainer(s);
   // &select=x,y opens the detail view on whatever is at that world point.
   if (params.has('select')) {
     const [x, y] = point(params.get('select'));
     s = select(s, pick(s, x, y));
   }
-  // &build=<piece> starts with the hammer in hand, set to build that piece. With it or &grenade, &cursor=x,y puts the cursor at a world point.
-  if (params.has('build')) {
-    s = takeInHand(s, 'hammer');
-    if (BUILDABLE.includes(params.get('build') as KindId)) s = pickPiece(s, params.get('build') as KindId);
-  }
-  // &menu=1 opens the hammer's list of pieces.
-  if (params.has('menu')) s = showMenu(s, true);
   // &refit=1 opens the refit screen, if the player starts at the helm of a ship. It opens as R opens it, on her first mount.
   if (params.has('refit')) s = showRefit(s, true);
-  // &grenade=1 starts with a grenade in hand.
+  // &grenade=1 starts with a grenade in hand. With it, &cursor=x,y puts the cursor at a world point.
   if (params.has('grenade')) s = takeInHand(s, 'grenade');
-  if (params.has('cursor') && (params.has('build') || params.has('grenade'))) {
+  if (params.has('cursor') && params.has('grenade')) {
     const [x, y] = point(params.get('cursor'));
     s = pinPointer(s, x, y);
   }

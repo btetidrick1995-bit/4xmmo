@@ -1,39 +1,34 @@
 import * as THREE from 'three';
-import { groundHeight, PIER_HEIGHT, standHeight } from '../ground.ts';
-import type { BuildingEntity } from '../sim/components/building.ts';
+import { groundHeight, standHeight } from '../ground.ts';
 import type { CreatureEntity } from '../sim/components/creature.ts';
 import { heightOf } from '../sim/components/flight.ts';
 import type { Ship } from '../sim/components/hull.ts';
 import { deckPosition, isAboard, isSwimming } from '../sim/components/place.ts';
 import type { Person } from '../sim/components/place.ts';
 import type { With } from '../sim/entities.ts';
-import type { World } from '../sim/game.ts';
-import { HARBOR_TIERS, PIER_ASHORE, PIER_WIDTH } from '../sim/islands.ts';
-import type { Pier } from '../sim/islands.ts';
 import { ITEMS, wieldedItem } from '../sim/items.ts';
-import { def, kindDef } from '../sim/kinds.ts';
-import type { KindId } from '../sim/kinds.ts';
+import { def } from '../sim/kinds.ts';
 import { hash2 } from '../sim/math.ts';
-import { BALL, CONE, CUBE, LUMP, matrix, near, POST, ROOF, within } from './brush.ts';
+import { BALL, CONE, CUBE, LUMP, matrix, near, POST, within } from './brush.ts';
 import type { Brush } from './brush.ts';
 import { colour } from './batches.ts';
 import { deckUnder, shipMatrix } from './ship.ts';
 
-// The painters of everything smaller than a ship: who walks, what lives wild, what grows, what
-// is built, what lies loose and what flies.
+// The painters of everything smaller than a ship: who walks, what lives wild, what grows,
+// what lies loose and what flies.
 
 const SKIN = '#e1b48c';
 const WOOD = '#8a6238';
 const DARK = '#3a2616';
 
 /** Someone, on the ground, in the water or on a deck. `ship` is the one they are aboard. */
-export function paintPerson(b: Brush, world: World, c: Person, ship: Ship | undefined, coat: string): void {
+export function paintPerson(b: Brush, c: Person, ship: Ship | undefined, coat: string): void {
   if (!near(b, c.pos, 500)) return;
   let base: THREE.Matrix4;
   if (ship) {
     const on = deckPosition(c, ship);
     base = shipMatrix(ship, b.t).multiply(matrix(on.x, on.y, deckUnder(ship, on.x), c.heading - ship.heading));
-  } else base = matrix(c.pos.x, c.pos.y, isSwimming(c) ? -1.25 : standHeight(world, c.pos.x, c.pos.y), c.heading);
+  } else base = matrix(c.pos.x, c.pos.y, isSwimming(c) ? -1.25 : standHeight(c.pos.x, c.pos.y), c.heading);
   const put = within(b, base);
   const going = c.place.at === 'deck' ? Math.hypot(c.place.vx, c.place.vy) > 0.3 : c.place.at !== 'helm' && Math.hypot(c.motion.vx, c.motion.vy) > 0.3;
   const step = going ? Math.sin(b.t * 14) * 0.28 : 0;
@@ -64,7 +59,7 @@ export function paintPerson(b: Brush, world: World, c: Person, ship: Ship | unde
   }
 }
 
-export function paintCreature(b: Brush, world: World, e: CreatureEntity): void {
+export function paintCreature(b: Brush, e: CreatureEntity): void {
   if (!near(b, e.pos, 500)) return;
   const c = def(e, 'creature');
   const hurt = e.health.sinceHurt < 0.12;
@@ -84,7 +79,7 @@ export function paintCreature(b: Brush, world: World, e: CreatureEntity): void {
     for (const s of [-1, 1]) put(CUBE, '#aab4ba', -0.05, s * 0.55, 0.05 + beat * 0.25, [0.32, 0.05, 1], 0, 0, -s * beat);
     return;
   }
-  const put = within(b, matrix(e.pos.x, e.pos.y, standHeight(world, e.pos.x, e.pos.y), e.heading, 1 + wind * 0.18));
+  const put = within(b, matrix(e.pos.x, e.pos.y, standHeight(e.pos.x, e.pos.y), e.heading, 1 + wind * 0.18));
   if (e.kind === 'boar') {
     const hide = tint('#6b4a36', '#8a4a34');
     put(BALL, hide, -0.1, 0, r * 0.85, [r * 1.2, r * 0.7, r * 0.62]);
@@ -132,60 +127,8 @@ export function paintRock(b: Brush, e: With<'pos'>): void {
   b.batches.put(LUMP, matrix(e.pos.x, e.pos.y, groundHeight(e.pos.x, e.pos.y) + 0.4, r * 6.3, [1.5, 1 + r * 0.5, 1.3]), colour(r > 0.5 ? '#7c7682' : '#8b8b85'));
 }
 
-/** A walk of planks on piles, from the beach out over the water. */
-function planks(put: ReturnType<typeof within>, length: number, width: number): void {
-  for (let x = 0.5; x < length; x += 1) put(CUBE, Math.floor(x) % 3 ? '#a07a4c' : '#8f6b42', x, 0, PIER_HEIGHT - 0.1, [0.94, 0.2, width]);
-  for (let x = 2; x < length; x += 6) for (const s of [-1, 1]) put(POST, '#5b4329', x, s * (width / 2 - 0.15), -5, [0.22, 5 + PIER_HEIGHT + 0.7, 0.22]);
-}
-
-export function paintPier(b: Brush, p: Pier): void {
-  if (!near(b, { x: p.x0, y: p.y0 }, 1500)) return;
-  planks(within(b, matrix(p.x0, p.y0, 0, Math.atan2(p.y1 - p.y0, p.x1 - p.x0))), Math.hypot(p.x1 - p.x0, p.y1 - p.y0), p.width);
-}
-
-export function paintBuilding(b: Brush, e: BuildingEntity): void {
-  const kind = kindDef(e.kind);
-  if (!near(b, e.pos, 1500)) return;
-  // A pier that stands is painted with the harbours. Only what is planned for it is a ghost here.
-  const plan = !e.building.built ? e.kind : e.building.upgrade;
-  if (plan) paintGhost(b, plan, { ...e.pos, rot: e.heading }, '#8fd0ff');
-  if (!e.building.built || kind.pier) return;
-  const [w, h] = kind.footprint!.size;
-  const put = within(b, matrix(e.pos.x, e.pos.y, groundHeight(e.pos.x, e.pos.y), kind.building!.turns ? e.heading : 0));
-  if (kind.building!.turns) {
-    put(CUBE, '#8f8d86', 0, 0, 0.7, [w, 2.4, h]);
-    for (const s of [-1, 1]) for (let x = -w / 2 + 0.5; x < w / 2; x += 1.33) put(CUBE, '#a5a39b', x, s * (h / 2 - 0.14), 2.1, [0.75, 0.5, 0.28]);
-  } else if (kind.supply) {
-    const tier = e.kind === 'storehouse' ? 1 : e.kind === 'storehouse-2' ? 2 : 3;
-    const high = 2.4 + tier * 0.6;
-    put(CUBE, '#9a6b3c', 0, 0, high / 2 - 0.5, [w, high + 1, h]);
-    put(ROOF, '#6f4a30', 0, 0, high, [w + 0.8, 2.2, h + 1]);
-    put(CUBE, DARK, 0, h / 2, 1.1, [2, 2.2, 0.12]);
-    for (let i = 0; i < tier; i++) put(CUBE, '#d8a93a', -w / 2 + 0.7 + i * 0.7, 0, high / 2, [0.35, high, h + 0.12]);
-  } else {
-    put(CUBE, WOOD, 0, 0, 0.35, [w, 0.7, h]);
-    put(CUBE, '#5b3a21', 0, 0, 0.75, [w + 0.06, 0.16, h + 0.06]);
-    put(CUBE, '#d8a93a', 0, h / 2, 0.62, [0.2, 0.26, 0.08]);
-  }
-}
-
-/** A building that is not there yet, as something to be seen through. */
-export function paintGhost(b: Brush, kind: KindId, at: { x: number; y: number; rot: number }, tint: string): void {
-  const k = kindDef(kind);
-  const [w, h] = k.footprint!.size;
-  const c = colour(tint);
-  if (k.pier) {
-    const { length } = HARBOR_TIERS[k.pier.tier];
-    const mid = (length - PIER_ASHORE) / 2;
-    b.batches.putSoft(CUBE, matrix(at.x + Math.cos(at.rot) * mid, at.y + Math.sin(at.rot) * mid, PIER_HEIGHT, at.rot, [length + PIER_ASHORE, 0.3, PIER_WIDTH]), c, 0.45);
-    return;
-  }
-  const high = k.supply ? 3 : k.building!.turns ? 2 : 0.8;
-  b.batches.putSoft(CUBE, matrix(at.x, at.y, groundHeight(at.x, at.y) + high / 2, k.building!.turns ? at.rot : 0, [w, high, h]), c, 0.45);
-}
-
 /** Loose goods: a crate banded in their colour, a bundle, or a weapon. */
-export function paintDrop(b: Brush, world: World, e: With<'pos' | 'stack'>): void {
+export function paintDrop(b: Brush, e: With<'pos' | 'stack'>): void {
   if (!near(b, e.pos, 900)) return;
   const item = ITEMS[e.stack.item];
   const land = groundHeight(e.pos.x, e.pos.y) > 0.05;
@@ -193,7 +136,7 @@ export function paintDrop(b: Brush, world: World, e: With<'pos' | 'stack'>): voi
   // It comes up out of nothing, and dwindles in its last seconds.
   const fade = Math.max(0.01, Math.min(1, (def(e, 'stack').life - e.stack.age) / 10, e.stack.age / 0.4));
   const size = (item.bulk ? 1.5 + 0.12 * e.stack.qty : 1) * fade;
-  const put = within(b, matrix(e.pos.x, e.pos.y, (land ? standHeight(world, e.pos.x, e.pos.y) : 0) + bob, e.id * 1.7, size, bob * 0.4, bob * 0.5));
+  const put = within(b, matrix(e.pos.x, e.pos.y, (land ? standHeight(e.pos.x, e.pos.y) : 0) + bob, e.id * 1.7, size, bob * 0.4, bob * 0.5));
   const own = `rgb(${item.color})`;
   if (item.bulk) {
     put(CUBE, WOOD, 0, 0, 0.3, [1, 0.8, 1]);
@@ -240,7 +183,7 @@ export function paintGrenade(b: Brush, e: With<'pos' | 'flight'>): void {
 }
 
 /** A pistol ball, an arrow and the like. */
-export function paintBullet(b: Brush, world: World, e: With<'pos' | 'motion' | 'flight' | 'bullet'>): void {
+export function paintBullet(b: Brush, e: With<'pos' | 'motion' | 'flight' | 'bullet'>): void {
   const bow = ITEMS[e.bullet.item].weapon?.style === 'bow';
-  b.batches.put(CUBE, matrix(e.pos.x, e.pos.y, standHeight(world, e.pos.x, e.pos.y) + 1.2, Math.atan2(e.motion.vy, e.motion.vx), bow ? [1, 0.06, 0.06] : [0.4, 0.1, 0.1]), colour(bow ? '#4a321c' : '#14181c'));
+  b.batches.put(CUBE, matrix(e.pos.x, e.pos.y, standHeight(e.pos.x, e.pos.y) + 1.2, Math.atan2(e.motion.vy, e.motion.vx), bow ? [1, 0.06, 0.06] : [0.4, 0.1, 0.1]), colour(bow ? '#4a321c' : '#14181c'));
 }

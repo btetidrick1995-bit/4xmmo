@@ -4,12 +4,9 @@ import { ships } from '../sim/components/hull.ts';
 import { creatures } from '../sim/components/creature.ts';
 import { orderPoint } from '../sim/components/orders.ts';
 import type { Order } from '../sim/components/orders.ts';
-import { isAtHelm } from '../sim/components/place.ts';
-import { SUPPLY_RANGE, supplier } from '../sim/components/supply.ts';
-import { buildings } from '../sim/components/building.ts';
-import { def, kindDef } from '../sim/kinds.ts';
+import { def } from '../sim/kinds.ts';
 import type { State } from '../state.ts';
-import { buildView, selectionRing, throwView } from '../view.ts';
+import { selectionRing, throwView } from '../view.ts';
 
 // Marks that are not things in the world: what is selected, what a
 // ship has been told to do. They are lines on the flat sheet the HUD is drawn on,
@@ -53,14 +50,6 @@ export function drawMarks3D(ctx: CanvasRenderingContext2D, s: State): void {
     return { x: x + Math.cos(a) * r, y: y + Math.sin(a) * r };
   });
 
-  // Free berths, once near enough to steer for one.
-  for (const h of world.harbors) for (const b of h.berths) {
-    if (Math.hypot(b.x - cam.x, b.y - cam.y) > 160 || !isAtHelm(me.person)) continue;
-    const [ax, ay] = [Math.cos(b.heading) * b.maxLength / 2, Math.sin(b.heading) * b.maxLength / 2];
-    const out = 9;
-    trace([{ x: b.x - ax, y: b.y - ay }, { x: b.x - ax + b.nx * out, y: b.y - ay + b.ny * out }, { x: b.x + ax + b.nx * out, y: b.y + ay + b.ny * out }, { x: b.x + ax, y: b.y + ay }], 'rgba(235, 248, 252, 0.5)', 1.5, [6, 5]);
-  }
-
   for (const ship of ships(world)) {
     if (ship.owner !== me.id || !ship.orders?.length) continue;
     const marks = ship.orders.flatMap((order) => {
@@ -78,15 +67,6 @@ export function drawMarks3D(ctx: CanvasRenderingContext2D, s: State): void {
     trace(arc(thrown.x, thrown.y, thrown.range), 'rgba(255, 255, 255, 0.35)', 1.5, [8, 6]);
     trace(arc(thrown.at.x, thrown.at.y, thrown.blast), 'rgba(255, 170, 80, 0.9)', 2, [], 'rgba(255, 150, 60, 0.18)');
   }
-  const build = s.menu ? null : buildView(s);
-  if (build) {
-    if (supplier(world, me.ship.pos)) trace(arc(me.ship.pos.x, me.ship.pos.y, SUPPLY_RANGE), 'rgba(110, 190, 255, 0.55)', 1.5, [8, 6]);
-    for (const e of buildings(world)) {
-      const supply = kindDef(e.kind).supply;
-      if (supply) trace(arc(e.pos.x, e.pos.y, supply.range), 'rgba(216, 169, 58, 0.6)', 1.5, [8, 6]);
-    }
-  }
-
   // Health over a creature once it has been hurt.
   for (const e of creatures(world)) {
     const { max } = def(e, 'health');

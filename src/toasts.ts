@@ -43,7 +43,6 @@ export function textToast(text: string, now: number): Toast {
  * this one should take the place of, so that sailing through a cluster of crates reads as one growing number.
  */
 export function toastFor(e: GameEvent, me: number, showing: readonly Toast[], now: number): { toast: Toast; replaces?: Toast } | null {
-  const plain = (key: string, text: string): { toast: Toast } => ({ toast: { key, text, tone: 'plain', at: now, qty: 0 } });
   if (e.type === 'pickup') {
     const where = e.into === 'hold' ? 'hold' : 'pack';
     const key = `${e.item}:${e.into}`;
@@ -56,11 +55,7 @@ export function toastFor(e: GameEvent, me: number, showing: readonly Toast[], no
     const text = e.into === 'hold' ? `Hold full: no room for ${name}` : ITEMS[e.item].bulk ? `Too big to carry: ${name}` : `Pack full: can't take ${name}`;
     return { toast: { key: 'no-room', text, tone: 'warn', at: now, qty: 0 } };
   }
-  if (e.type === 'built') return { toast: { key: 'built', text: `Built: ${e.name}`, tone: 'good', at: now, qty: 0 } };
-  if (e.type === 'demolished') return plain('built', `Removed: ${e.name}`);
   if (e.type === 'broke') return { toast: { key: `broke:${e.what}`, text: LOST[e.what], tone: 'bad', at: now, qty: 0 } };
-  if (e.type === 'docked') return plain('harbor', `Docked at ${e.harbor}`);
-  if (e.type === 'cast-off') return plain('harbor', `Cast off from ${e.harbor}`);
   if (e.type === 'player-die' && e.player === me) {
     // This one stays up longer than the rest.
     return { toast: { key: 'died', text: 'You were killed. What you carried lies where you fell.', tone: 'bad', at: now + 1500, qty: 0 } };

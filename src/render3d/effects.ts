@@ -145,7 +145,6 @@ export class Effects3D {
         break;
       }
       case 'shot-spent':
-      case 'supplied':
         this.spray(feet, 3, 0, Math.PI, [0.5, 2], [0.5, 1.5], { life: 0.5, r0: 0.15, r1: 0.45, tint: DUST, drag: 3 });
         break;
       case 'creature-hit':
@@ -157,10 +156,6 @@ export class Effects3D {
       case 'creature-die':
       case 'player-die':
         this.spray(feet, 9, 0, Math.PI, [0.5, 3], [0.5, 2.5], { life: 0.9, r0: 0.3, r1: 0.9, tint: '#e6dcc8', drag: 2 });
-        break;
-      case 'built':
-      case 'demolished':
-        this.spray(feet, 12, 0, Math.PI, [2, 6], [0.5, 3], { life: 1.1, r0: 0.6, r1: 1.7, tint: DUST, drag: 2.5 });
         break;
       case 'sunk':
         this.ring(e.x, e.y, 32, 3);

@@ -1,5 +1,4 @@
 import type { Ref } from './sim/inspect.ts';
-import type { ItemId } from './sim/items.ts';
 import type { KindId } from './sim/kinds.ts';
 import type { GunId } from './sim/kinds/guns.ts';
 import type { PartSlot } from './sim/kinds/parts.ts';
@@ -21,16 +20,10 @@ export interface Button {
 export type Press =
   /** A panel's backing: takes the click so it does not reach the world behind. */
   | { do: 'nothing' }
-  /** A piece in the hammer's list: the hammer builds that from now on. */
-  | { do: 'pick-piece'; piece: KindId }
   /** The detail view's close button. */
   | { do: 'deselect' }
   /** One of the detail view's actions on the thing selected. */
   | { do: 'act'; ref: Ref; id: string }
-  /** A row in an open container: moves one across, or the whole stack (`qty`) on a shift-click. `in` puts them into the container. */
-  | { do: 'move'; building: number; dir: 'in' | 'out'; item: ItemId; qty: number }
-  /** "Store everything" or "Take everything": moves every stack that was listed when it was drawn. */
-  | { do: 'move-all'; building: number; dir: 'in' | 'out'; stacks: { item: ItemId; qty: number }[] }
   /** A mount's row on the refit screen: the screen lists the guns that could go on that mount. */
   | { do: 'choose-mount'; mount: number }
   /** A gun on the refit screen: has that gun stood on that mount of that ship, for its price in gold. */

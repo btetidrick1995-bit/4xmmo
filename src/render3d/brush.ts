@@ -12,8 +12,6 @@ export const CUBE = plain(new THREE.BoxGeometry(1, 1, 1));
 export const POST = plain(new THREE.CylinderGeometry(1, 1, 1, 8).translate(0, 0.5, 0));
 export const CONE = plain(new THREE.ConeGeometry(1, 1, 7).translate(0, 0.5, 0));
 export const LUMP = plain(new THREE.DodecahedronGeometry(1));
-/** A roof with its ridge along x, one metre each way, standing on its eaves. */
-export const ROOF = plain(new THREE.CylinderGeometry(0.577, 0.577, 1, 3).rotateZ(Math.PI / 2).rotateX(-Math.PI / 2).translate(0, 0.29, 0).scale(1, 1.15, 1));
 /** A flat ring one metre across its outside from the middle. */
 export const RING = plain(new THREE.RingGeometry(0.86, 1, 28).rotateX(-Math.PI / 2));
 

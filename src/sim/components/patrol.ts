@@ -1,6 +1,5 @@
-import type { Game, World } from '../game.ts';
-import { directionAwayFromNearestLand, firstPointWithin, HOME } from '../islands.ts';
-import { nearLand } from './footprint.ts';
+import type { Game } from '../game.ts';
+import { directionAwayFromNearestLand, firstPointWithin, HOME, nearLand } from '../islands.ts';
 import { addItem, BULK_ITEMS } from '../items.ts';
 import { def, KINDS, kindDef } from '../kinds.ts';
 import type { KindId } from '../kinds.ts';
@@ -92,7 +91,7 @@ function patrolTurn(game: Game, ship: Ship, patrol: Patrol, owned: Ship[], dt: n
   }
 
   // Land ahead? Turn away from it, and keep the new course for a while.
-  const turn = avoidLand(ship, game);
+  const turn = avoidLand(ship);
   if (turn !== 0) {
     patrol.course = ship.heading + turn * 0.8;
     patrol.timer = Math.max(patrol.timer, 6);
@@ -103,14 +102,14 @@ function patrolTurn(game: Game, ship: Ship, patrol: Patrol, owned: Ship[], dt: n
 }
 
 /** Which way to put the wheel over to miss land ahead, or 0 if the way is clear. Land further off than `reach` is not looked for. */
-export function avoidLand(ship: Ship, world: World, reach = Infinity): number {
+export function avoidLand(ship: Ship, reach = Infinity): number {
   const fx = Math.cos(ship.heading);
   const fy = Math.sin(ship.heading);
   for (const d of [0, 60, 130]) {
     if (d > reach) break;
     const x = ship.pos.x + fx * d;
     const y = ship.pos.y + fy * d;
-    if (!nearLand(world, x, y, 35)) continue;
+    if (!nearLand(x, y, 35)) continue;
     // Turn the way that leads away from the land there.
     const away = directionAwayFromNearestLand(x, y);
     const toStarboard = fy * away.x - fx * away.y > 0;

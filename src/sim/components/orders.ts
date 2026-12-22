@@ -41,7 +41,7 @@ export function canOrder(world: World, e: Entity, order: Order): boolean {
   if (e.hull && crewed(world, e as Ship)) return false;
   switch (order.do) {
     case 'move':
-      return canMove(world, e, order);
+      return canMove(e, order);
     case 'attack':
       return canAttack(world, e, order);
     case 'gather':
@@ -85,7 +85,7 @@ export function stepOrders(game: Game): void {
     let done: boolean;
     switch (order.do) {
       case 'move':
-        done = stepMove(game, e, order);
+        done = stepMove(e, order);
         break;
       case 'attack':
         done = stepAttack(game, e, order);

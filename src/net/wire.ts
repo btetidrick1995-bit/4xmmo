@@ -5,8 +5,6 @@ import type { Game, GameEvent, Player, World } from '../sim/game.ts';
 import { createStorage } from '../sim/items.ts';
 import { wrapAngle } from '../sim/math.ts';
 import type { Ship } from '../sim/components/hull.ts';
-import { harborsOf } from '../sim/components/pier.ts';
-import type { Harbor } from '../sim/islands.ts';
 import { def, kindDef } from '../sim/kinds.ts';
 import { GUNS } from '../sim/kinds/guns.ts';
 import type { GunDef } from '../sim/kinds/guns.ts';
@@ -20,7 +18,7 @@ import type { Sails } from '../sim/components/sails.ts';
 // Server -> client:  welcome, then snap (what has changed in the world as you may see it) several
 //                    times a second. changes.ts works out what has, and puts it together again.
 
-export const PROTOCOL_VERSION = 31;
+export const PROTOCOL_VERSION = 32;
 export const TICK_HZ = 60;
 export const SNAPSHOT_HZ = 20;
 export const MAX_PLAYERS = 20;
@@ -116,7 +114,7 @@ export interface Snapshot {
   players: WirePlayer[];
   /** The entities that move or come and go, each with the components this player may be shown (see PUBLIC and OWNER). */
   entities: Entity[];
-  /** What stands where it is: buildings, plans, trees and rocks. It is the same list from one snapshot to the next until one of them changes. */
+  /** What stands where it is: trees and rocks. It is the same list from one snapshot to the next until one of them changes. */
   standing: Entity[];
   events: GameEvent[];
 }
@@ -132,18 +130,17 @@ export type ServerMessage = Welcome | Update | ErrorMessage;
 // A new kind needs nothing added. A new component is put in one of these lists, or in neither.
 
 /** Components everyone may be shown. */
-const PUBLIC: Component[] = ['pos', 'heading', 'motion', 'health', 'flight', 'stack', 'cannonball', 'torpedo', 'bullet', 'creature', 'building', 'hull', 'sails', 'guns', 'breakage', 'mooring', 'place', 'fighter'];
+const PUBLIC: Component[] = ['pos', 'heading', 'motion', 'health', 'flight', 'stack', 'cannonball', 'torpedo', 'bullet', 'creature', 'hull', 'sails', 'guns', 'breakage', 'place', 'fighter'];
 /** Components shown only to the player the entity belongs to. */
 const OWNER: Component[] = ['storage', 'thrower', 'orders'];
 // A component in neither list is the server's own, and is never sent.
-// One thing is decided by kind: what is kept in a kind that anyone may open is shown to everyone.
 
 /** The components that anyone is ever told of, but for where an entity is and how it moves, which is sent as one: see `Movement`. */
 export const FIELDS: Component[] = [...PUBLIC, ...OWNER].filter((k) => k !== 'pos' && k !== 'heading' && k !== 'motion');
 
 /** May this player be told of this component of this entity? */
 export function mayKnow(e: Entity, k: Component, who: Player): boolean {
-  if (OWNER.includes(k)) return e.owner === who.id || (k === 'storage' && kindDef(e.kind).storage?.open === true);
+  if (OWNER.includes(k)) return e.owner === who.id;
   return PUBLIC.includes(k);
 }
 
@@ -194,7 +191,7 @@ export function counting(e: Entity, time: number): Entity {
   return out;
 }
 
-/** Does this stand where it is and never move? Whatever takes up ground does: a building, a tree, a rock. */
+/** Does this stand where it is and never move? Whatever takes up ground does: a tree, a rock. */
 export function stands(e: Entity): boolean {
   return kindDef(e.kind).footprint !== undefined;
 }
@@ -211,9 +208,8 @@ export function rounded(value: unknown): string {
 
 /**
  * Rebuild the world for a client to draw and ask questions of. Who the client is in it is `snap.you`.
- * The harbours follow from what stands; a caller that already has them worked out can hand them in.
  */
-export function decode(snap: Snapshot, harbors: Harbor[] = harborsOf(snap.standing)): World {
+export function decode(snap: Snapshot): World {
   // Nobody is told what is in a ship, or on a person, that is not theirs: it is shown with nothing in it.
   const entities = snap.entities.map((e) => (!e.storage && kindDef(e.kind).storage ? { ...e, storage: createStorage(def(e, 'storage').capacity) } : e));
   const byId = new Map(entities.map((e) => [e.id, e]));
@@ -222,7 +218,6 @@ export function decode(snap: Snapshot, harbors: Harbor[] = harborsOf(snap.standi
     time: snap.time,
     players,
     entities: [...snap.standing, ...entities],
-    harbors,
   };
 }
 
@@ -258,7 +253,7 @@ export function between(a: Snapshot, b: Snapshot, t: number, sinceB: number): Sn
       if (!e.pos) return e;
       const p = entitiesA.get(e.id);
       if (p?.pos) {
-        // A big jump is a respawn or a berth, not a voyage: do not slide across the map.
+        // A big jump is a respawn, not a voyage: do not slide across the map.
         if (Math.hypot(p.pos.x - e.pos.x, p.pos.y - e.pos.y) > JUMP) return e;
         const out = { ...e, pos: { x: mix(p.pos.x, e.pos.x, t), y: mix(p.pos.y, e.pos.y, t) } };
         if (p.heading !== undefined && e.heading !== undefined) out.heading = turn(p.heading, e.heading, t);

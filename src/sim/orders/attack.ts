@@ -5,7 +5,6 @@ import { clamp, wrapAngle } from '../math.ts';
 import { gunReach, orderFire, shotSpeed } from '../components/guns.ts';
 import type { Ship } from '../components/hull.ts';
 import type { Intent } from '../components/intent.ts';
-import { castOff } from '../components/mooring.ts';
 import { avoidLand } from '../components/patrol.ts';
 import { speed } from '../components/motion.ts';
 import { orderSail, SAIL_NOTCHES, topSpeed } from '../components/sails.ts';
@@ -57,7 +56,6 @@ export function stepAttack(game: Game, e: Entity & { intent: Intent }, order: At
   if (!canAttack(game, e, order)) return true;
   const ship = e as Ship;
   const target = attackTarget(game, e, order)!;
-  if (ship.mooring) castOff(ship);
 
   // Aim at where the other ship will be when shot gets there. Shot leaves at the speed of the gun whatever way she is going.
   const reach = gunReach(ship, 'gun');
@@ -83,7 +81,7 @@ export function stepAttack(game: Game, e: Entity & { intent: Intent }, order: At
   }
   orderSail(ship.sails, notch);
   e.intent.anchor = false;
-  const dodge = avoidLand(ship, game, range * reach);
+  const dodge = avoidLand(ship, range * reach);
   if (dodge !== 0) {
     e.intent.turn = dodge;
     return false;

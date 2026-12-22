@@ -6,9 +6,7 @@ import type { GameEvent, World } from './sim/game.ts';
 import { inspect } from './sim/inspect.ts';
 import type { Ref } from './sim/inspect.ts';
 import { clamp, wrapAngle } from './sim/math.ts';
-import { nearContainer } from './sim/components/storage.ts';
 import { def } from './sim/kinds.ts';
-import type { KindId } from './sim/kinds.ts';
 import type { Firing, Hand, HoldKey, State } from './state.ts';
 import { MAX_TOASTS, TOAST_MS, textToast, toastFor } from './toasts.ts';
 import type { Toast } from './toasts.ts';
@@ -35,14 +33,12 @@ export function takeWorld(s: State, world: World, you: number): State {
 }
 
 /**
- * What is open has to still be there: walk away from a container, or lose it, and it closes,
- * and something that no longer exists deselects itself. What is in hand is put
+ * What is open has to still be there: something that no longer exists deselects itself. What is in hand is put
  * away when it can no longer be held, and a ship with no torpedo tube goes back to firing her guns. The refit screen shuts when the player leaves the helm
  * or the ship begins to sink, and if she has been changed for a kind of ship that has no such
  * mount as the one chosen, it goes back to her first.
  */
 export function closeStale(s: State): State {
-  const at = nearContainer(s.world, s.me);
   // At the wheel or in the water there is nothing in hand, and a grenade is only in hand while there is one.
   const ship = refitting(s);
   const mounts = ship ? def(ship, 'guns').mounts : [];
@@ -50,11 +46,9 @@ export function closeStale(s: State): State {
   const hand = !handsFree(s) || (s.hand === 'grenade' && !hasGrenade(s)) ? 'weapon' : s.hand;
   return {
     ...s,
-    container: s.container && at?.id === s.container.id ? at : null,
     selected: s.selected && inspect(s.world, s.selected, s.me) ? s.selected : null,
     hand,
     firing: tubeFitted(s) ? s.firing : 'gun',
-    menu: s.menu && hand === 'hammer',
     refit,
   };
 }
@@ -90,15 +84,6 @@ export function setMuted(s: State, muted: boolean): State {
 }
 
 // --- What is open ---------------------------------------------------------------
-
-/** Open the chest or storehouse the player is standing at, if there is one. */
-export function openContainer(s: State): State {
-  return { ...s, container: nearContainer(s.world, s.me) };
-}
-
-export function closeContainer(s: State): State {
-  return { ...s, container: null };
-}
 
 /** Open the detail view on something, or put it away. */
 export function select(s: State, ref: Ref | null): State {
@@ -166,30 +151,12 @@ export function attack(s: State): State {
 
 /** Take something in hand. Whatever was being done with the last thing stops. */
 export function takeInHand(s: State, hand: Hand): State {
-  return { ...s, hand, attacking: false, menu: false };
+  return { ...s, hand, attacking: false };
 }
 
 /** Choose which of her guns a click fires. */
 export function chooseFiring(s: State, firing: Firing): State {
   return { ...s, firing };
-}
-
-/** Choose what the hammer builds, which puts its list away. */
-export function pickPiece(s: State, piece: KindId): State {
-  return { ...s, piece, menu: false };
-}
-
-/** How far one press turns the piece in hand, in radians. */
-const TURN = Math.PI / 12;
-
-/** Turn the piece the hammer will set out, one step round. */
-export function turnPiece(s: State): State {
-  return { ...s, pieceRot: (s.pieceRot + TURN) % Math.PI };
-}
-
-/** Open the hammer's list of pieces, or put it away. It only opens with the hammer in hand. */
-export function showMenu(s: State, open: boolean): State {
-  return { ...s, menu: open && s.hand === 'hammer' };
 }
 
 /** Forget everything half done, for when the keys and buttons can no longer be trusted to come back up. */
@@ -221,7 +188,7 @@ export function updateCamera(s: State): State {
   const k = 1 - Math.exp(-3 * s.dt);
   const { cam } = s;
   // It looks at the height of whoever it follows, and is kept from sinking into a hill.
-  const high = isAboard(c) ? def(ship, 'hull').height : standHeight(s.world, c.pos.x, c.pos.y) + 1;
+  const high = isAboard(c) ? def(ship, 'hull').height : standHeight(c.pos.x, c.pos.y) + 1;
   const { eye } = eyeOf(cam, s.viewport);
   const buried = eye[2] < groundHeight(eye[0], eye[1]) + 1.5;
   return {

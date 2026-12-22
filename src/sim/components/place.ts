@@ -1,7 +1,7 @@
 import { byId, create, each } from '../entities.ts';
 import type { With } from '../entities.ts';
 import type { Game, World } from '../game.ts';
-import { distanceToNearestShoreline } from '../islands.ts';
+import { distanceToNearestShoreline, onLand } from '../islands.ts';
 import { addItem, createStorage, ITEMS, removeItem, storageStacks } from '../items.ts';
 import { def, KINDS } from '../kinds.ts';
 import { approach } from '../math.ts';
@@ -12,7 +12,7 @@ import { ships } from './hull.ts';
 import { IDLE, idle } from './intent.ts';
 import type { Ship } from './hull.ts';
 import { drive } from './motion.ts';
-import { clearOfObstacles, onLand } from './footprint.ts';
+import { clearOfObstacles } from './footprint.ts';
 import { place as putAt, shift } from './pos.ts';
 import { newThrower } from './thrower.ts';
 
@@ -22,7 +22,7 @@ import { newThrower } from './thrower.ts';
 //   at the helm  - steering a ship
 //   on deck      - walking around aboard; where they stand is kept in the SHIP's frame,
 //                  so they are carried along as she moves and turns
-//   ashore       - walking on an island or a pier
+//   ashore       - walking on an island
 //   swimming     - everywhere else
 //
 // Their `pos` and `motion` are in the world and always kept up to date, whichever it is.
@@ -176,7 +176,7 @@ export function availableAction(c: Person, ship: Ship): Action | null {
 }
 
 /** Do whatever `availableAction` says. Returns what was done, or null if nothing could be. */
-export function interact(c: Person, ship: Ship, world: World): Action | null {
+export function interact(c: Person, ship: Ship): Action | null {
   const action = availableAction(c, ship);
   switch (action) {
     case 'leave-helm': {
@@ -188,7 +188,7 @@ export function interact(c: Person, ship: Ship, world: World): Action | null {
       standAtHelm(c, ship);
       break;
     case 'overboard':
-      goOverboard(c, ship, world);
+      goOverboard(c, ship);
       break;
     case 'board':
       climbAboard(c, ship);
@@ -198,7 +198,7 @@ export function interact(c: Person, ship: Ship, world: World): Action | null {
 }
 
 /** Jump over the nearest rail. From the centreline, pick whichever side is nearer to land. */
-export function goOverboard(c: Person, ship: Ship, world: World): void {
+export function goOverboard(c: Person, ship: Ship): void {
   const rx = -Math.sin(ship.heading);
   const ry = Math.cos(ship.heading);
   const fx = ry;
@@ -214,8 +214,8 @@ export function goOverboard(c: Person, ship: Ship, world: World): void {
 
   let side = deck.y >= 0 ? 1 : -1;
   if (Math.abs(deck.y) < 0.3) {
-    // Something to step onto on one side only (a pier, a beach)? Go that way.
-    const dry = (s: number) => onLand(world, at(s).x, at(s).y);
+    // Something to step onto on one side only (a beach)? Go that way.
+    const dry = (s: number) => onLand(at(s).x, at(s).y);
     if (dry(1) !== dry(-1)) side = dry(1) ? 1 : -1;
     else if (distanceToNearestShoreline(ship.pos.x, ship.pos.y) < 150) {
       // Near a shore, over the side that is nearer to it.
@@ -227,7 +227,7 @@ export function goOverboard(c: Person, ship: Ship, world: World): void {
   putAt(c.pos, p.x, p.y);
   drive(c.motion, ship.motion.vx, ship.motion.vy);
   face(c, Math.atan2(ry * side, rx * side));
-  c.place = { at: onLand(world, p.x, p.y) ? 'ashore' : 'swimming' };
+  c.place = { at: onLand(p.x, p.y) ? 'ashore' : 'swimming' };
 }
 
 /**
@@ -302,7 +302,7 @@ function stepOnDeck(c: Person, at: Extract<Place, { at: 'deck' }>, input: MoveIn
 }
 
 function stepInWorld(c: Person, input: MoveInput, hulls: Ship[], world: World, dt: number): void {
-  const wet = !onLand(world, c.pos.x, c.pos.y);
+  const wet = !onLand(c.pos.x, c.pos.y);
   if (wet !== isSwimming(c)) c.place = { at: wet ? 'swimming' : 'ashore' };
   const speed = wet ? SWIM_SPEED : WALK_SPEED;
   const accel = (wet ? SWIM_ACCEL : WALK_ACCEL) * dt;

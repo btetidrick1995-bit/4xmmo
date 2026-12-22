@@ -1,15 +1,13 @@
 import type { Entity } from '../entities.ts';
-import type { Game, World } from '../game.ts';
-import { nearLand } from '../components/footprint.ts';
+import { nearLand } from '../islands.ts';
 import { clamp, wrapAngle } from '../math.ts';
 import type { Intent } from '../components/intent.ts';
-import { castOff } from '../components/mooring.ts';
 import type { Ship } from '../components/hull.ts';
 import { avoidLand } from '../components/patrol.ts';
 import { orderSail, SAIL_NOTCHES } from '../components/sails.ts';
 
 // The move order: go to a point and stop there. Only a ship can carry it out so far. She
-// casts off if she is tied up, steers straight for the point, turns away from land in her
+// steers straight for the point, turns away from land in her
 // way, shortens sail as she comes near, and takes it all in when she arrives.
 //
 // She does not find her way round an island that lies between: she will turn along its
@@ -29,15 +27,14 @@ const SLOW = 90;
 const CLEAR = 20;
 
 /** May this be ordered at all? Checked when the order is given, and again each tick it is carried out. */
-export function canMove(world: World, e: Entity, order: MoveOrder): boolean {
-  return !!e.sails && !!e.hull && !nearLand(world, order.x, order.y, CLEAR);
+export function canMove(e: Entity, order: MoveOrder): boolean {
+  return !!e.sails && !!e.hull && !nearLand(order.x, order.y, CLEAR);
 }
 
 /** Carry the order out for one tick, by writing the unit's intent. True when there is no more to do. */
-export function stepMove(game: Game, e: Entity & { intent: Intent }, order: MoveOrder): boolean {
-  if (!canMove(game, e, order)) return true;
+export function stepMove(e: Entity & { intent: Intent }, order: MoveOrder): boolean {
+  if (!canMove(e, order)) return true;
   const ship = e as Ship;
-  if (ship.mooring) castOff(ship);
   const dx = order.x - ship.pos.x;
   const dy = order.y - ship.pos.y;
   const dist = Math.hypot(dx, dy);
@@ -47,7 +44,7 @@ export function stepMove(game: Game, e: Entity & { intent: Intent }, order: Move
   }
   orderSail(ship.sails, dist < SLOW ? 1 : SAIL_NOTCHES);
   // Land ahead is only in the way if it is nearer than where she is going.
-  const dodge = avoidLand(ship, game, dist);
+  const dodge = avoidLand(ship, dist);
   e.intent.anchor = false;
   e.intent.turn = dodge !== 0 ? dodge : clamp(wrapAngle(Math.atan2(dy, dx) - ship.heading) * 2, -1, 1);
   return false;

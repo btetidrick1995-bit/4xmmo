@@ -1,5 +1,4 @@
 import type { BodyDef } from './components/body.ts';
-import type { BuildingDef } from './components/building.ts';
 import type { BurstDef } from './components/burst.ts';
 import type { CannonballDef } from './components/cannonball.ts';
 import type { CreatureDef } from './components/creature.ts';
@@ -11,10 +10,7 @@ import type { HullDef } from './components/hull.ts';
 import type { HealthDef } from './components/health.ts';
 import type { LootDef } from './components/loot.ts';
 import type { PatrolDef } from './components/patrol.ts';
-import type { PierDef } from './components/pier.ts';
 import type { SailsDef } from './components/sails.ts';
-import type { StorageDef } from './components/storage.ts';
-import type { SupplyDef } from './components/supply.ts';
 import type { StackDef } from './components/stack.ts';
 import type { BreakageDef } from './components/breakage.ts';
 import type { TorpedoDef } from './components/torpedo.ts';
@@ -23,7 +19,7 @@ import { each } from './entities.ts';
 import type { Component, With } from './entities.ts';
 import type { World } from './game.ts';
 import { ITEMS } from './items.ts';
-import { BUILDINGS } from './kinds/buildings.ts';
+import type { StorageDef } from './items.ts';
 import { CREATURES } from './kinds/creatures.ts';
 import { NATURE } from './kinds/nature.ts';
 import { DROPS } from './kinds/drops.ts';
@@ -39,7 +35,7 @@ import { SHIPS } from './kinds/ships.ts';
 // A new kind is a new row in one of the tables in kinds/; no rule needs to change for it.
 
 /** Which painter draws it, on the client. Nothing else about how a kind looks is kept here. */
-export type Family = 'drop' | 'cannonball' | 'shell' | 'torpedo' | 'shot' | 'grenade' | 'creature' | 'building' | 'ship' | 'person' | 'tree' | 'rock';
+export type Family = 'drop' | 'cannonball' | 'shell' | 'torpedo' | 'shot' | 'grenade' | 'creature' | 'ship' | 'person' | 'tree' | 'rock';
 
 export interface KindDef {
   /** What to call one of them. */
@@ -49,7 +45,6 @@ export interface KindDef {
   // One optional field for each component that has numbers. Each is described in its own file in components/.
   body?: BodyDef;
   breakage?: BreakageDef;
-  building?: BuildingDef;
   burst?: BurstDef;
   cannonball?: CannonballDef;
   creature?: CreatureDef;
@@ -60,16 +55,14 @@ export interface KindDef {
   hull?: HullDef;
   loot?: LootDef;
   patrol?: PatrolDef;
-  pier?: PierDef;
   sails?: SailsDef;
   storage?: StorageDef;
-  supply?: SupplyDef;
   stack?: StackDef;
   torpedo?: TorpedoDef;
 }
 
 /** Every kind there is, by id. */
-export const KINDS = { ...DROPS, ...AMMO, ...PROJECTILES, ...CREATURES, ...BUILDINGS, ...NATURE, ...SHIPS, ...PEOPLE } satisfies Record<string, KindDef>;
+export const KINDS = { ...DROPS, ...AMMO, ...PROJECTILES, ...CREATURES, ...NATURE, ...SHIPS, ...PEOPLE } satisfies Record<string, KindDef>;
 export type KindId = keyof typeof KINDS;
 
 /** The most circles a hull may have: every question asked of a hull goes through each of them. */
@@ -125,18 +118,6 @@ export function checkKinds(): string[] {
       if (!(roll.chance > 0 && roll.chance <= 1)) say(`loot of ${roll.item}: chance must be more than 0 and at most 1`);
       if (!(Number.isInteger(roll.min) && Number.isInteger(roll.max) && roll.min >= 1 && roll.max >= roll.min)) say(`loot of ${roll.item}: min and max must be whole numbers, 1 or more, min no more than max`);
     }
-    if (kind.building) {
-      const { cost, site, upgradeTo } = kind.building;
-      for (const [item, n] of Object.entries(cost)) {
-        if (!(item in ITEMS)) say(`building.cost names an item that does not exist: ${item}`);
-        if (!(Number.isInteger(n) && n! >= 1)) say(`building.cost of ${item} must be a whole number, 1 or more`);
-      }
-      if (site === 'shore' && !kind.pier) say('a building on a shore needs a pier');
-      if (site === 'land' && !kind.footprint) say('a building on land needs a footprint');
-      const to = upgradeTo === undefined ? undefined : (KINDS as Record<string, KindDef>)[upgradeTo];
-      if (upgradeTo !== undefined && !to?.building) say(`building.upgradeTo names a kind that is not a building: ${upgradeTo}`);
-      else if (to && to.building!.site !== site) say(`building.upgradeTo names a kind that stands somewhere else: ${upgradeTo}`);
-    }
     if (kind.hull && !(kind.hull.length > 0 && kind.hull.beam > 0)) say('hull.length and hull.beam must be more than 0');
     if (kind.hull && !(kind.hull.height > 0)) say('hull.height must be more than 0');
     if (kind.hull?.circles) {
@@ -182,7 +163,6 @@ export function checkKinds(): string[] {
       if (!(least >= 0 && most >= least)) say('patrol.cargo must be the least and then the most, neither below 0');
     }
     if (kind.storage && !(kind.storage.capacity > 0)) say('storage.capacity must be more than 0');
-    if (kind.supply && !(kind.supply.range > 0)) say('supply.range must be more than 0');
     if (kind.footprint && !(kind.footprint.radius > 0 && kind.footprint.size.every((n) => n > 0))) say('footprint.size and footprint.radius must be more than 0');
     if (kind.footprint && !kind.footprint.blocks.every((l) => LAYERS.includes(l))) say('footprint.blocks names a layer there is not');
     if (kind.burst && !(kind.burst.radius > 0 && kind.burst.damage > 0)) say('burst.radius and burst.damage must be more than 0');

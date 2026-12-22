@@ -3,7 +3,6 @@ import type { With } from '../entities.ts';
 import { BOUNTY, earn } from '../game.ts';
 import type { Game, Player, World } from '../game.ts';
 import { directionAwayFromNearestLand, distanceToNearestShoreline } from '../islands.ts';
-import { directionAwayFromNearestObstacle, distanceToNearestObstacle } from './footprint.ts';
 import { createStorage, resize } from '../items.ts';
 import { clamp } from '../math.ts';
 import { def, kindDef } from '../kinds.ts';
@@ -11,7 +10,6 @@ import type { KindId } from '../kinds.ts';
 import { loaded } from './guns.ts';
 import { hurt, mend, unhurt } from './health.ts';
 import { idle } from './intent.ts';
-import { castOff, isMoored } from './mooring.ts';
 import { push, slow } from './motion.ts';
 import { clearOrders } from './orders.ts';
 import { shift } from './pos.ts';
@@ -73,7 +71,7 @@ export function hullShape(d: HullDef): HullShape {
 }
 
 export interface Hull {
-  /** Touching land or a pier this tick. */
+  /** Touching land this tick. */
   aground: boolean;
   /** 0 while afloat; seconds since she started going down otherwise. */
   sinking: number;
@@ -126,10 +124,9 @@ export function becomeBlock(ship: Ship, to: KindId, by: Player): string {
  * she carries its standard guns, loaded, its standard sailcloth and rudder, and nothing fitted to
  * her before, and her hold is the
  * size of its hold. If she carries more than that she keeps it, and takes no more until she is
- * under it. She is cast off, since her berth may now be too short for her, and her orders are
- * forgotten. The `upgrade-ship` command calls this, once `becomeBlock` has nothing against it.
+ * under it. Her orders are forgotten. The `upgrade-ship` command calls this, once `becomeBlock` has nothing against it.
  *
- * Her hull may now lie over land, a pier or another ship: the systems that ground ships and
+ * Her hull may now lie over land or another ship: the systems that ground ships and
  * part them push her clear over the ticks that follow. Someone standing on her deck where the
  * new deck does not reach is brought inside its rail by `stepWalking` in the same tick.
  */
@@ -142,7 +139,6 @@ export function rebuild(ship: Ship, to: KindId): void {
   standardParts(ship.sails, d.sails!);
   resize(ship.storage, d.storage!.capacity);
   clearOrders(ship);
-  castOff(ship);
 }
 
 /**
@@ -243,11 +239,6 @@ export function raise(hull: Hull): void {
   hull.aground = false;
 }
 
-/** She is off the bottom: for a ship held in her berth, where the grounding system does not look at her. */
-export function refloat(hull: Hull): void {
-  hull.aground = false;
-}
-
 /** Where each circle of a ship's hull is in the world: [x, y, radius]. */
 function circlesInWorld(s: Ship): [number, number, number][] {
   const fx = Math.cos(s.heading);
@@ -309,24 +300,22 @@ function ground(s: Ship, nx: number, ny: number, depth: number, dt: number): voi
   s.hull.aground = true;
 }
 
-/** Every ship that is free to move is pushed out of whatever land she has run into. */
+/** Every ship is pushed out of whatever land she has run into. */
 export function stepGrounding(world: World, dt: number): void {
-  for (const s of ships(world)) if (!isMoored(s)) collideShip(s, world, dt);
+  for (const s of ships(world)) collideShip(s, dt);
 }
 
 /** How much of each circle of a hull is below the water: she grounds when that much of it meets the shore, not when her rail does. */
 const DRAUGHT = 0.8;
 
 /**
- * Push the ship out of any land or obstacle she has run into, and say whether she is aground.
- * Out at sea, with nothing within the reach of her hull, that is two questions and no more.
+ * Push the ship out of any land she has run into, and say whether she is aground.
+ * Out at sea, with nothing within the reach of her hull, that is one question and no more.
  */
-export function collideShip(s: Ship, world: World, dt: number): void {
+export function collideShip(s: Ship, dt: number): void {
   s.hull.aground = false;
   const { reach } = hullShape(def(s, 'hull'));
-  const nearShore = distanceToNearestShoreline(s.pos.x, s.pos.y) < reach;
-  const nearObstacle = distanceToNearestObstacle(world, s.pos.x, s.pos.y, 'water', reach) < reach;
-  if (!nearShore && !nearObstacle) return;
+  if (distanceToNearestShoreline(s.pos.x, s.pos.y) >= reach) return;
 
   // Each circle is taken where the ship now is, since grounding the one before may have moved her.
   const x0 = s.pos.x;
@@ -334,20 +323,9 @@ export function collideShip(s: Ship, world: World, dt: number): void {
   for (const [cx, cy, r] of circlesInWorld(s)) {
     const px = cx + s.pos.x - x0;
     const py = cy + s.pos.y - y0;
-    if (nearShore) {
-      const depth = r * DRAUGHT - distanceToNearestShoreline(px, py);
-      if (depth > 0) {
-        const out = directionAwayFromNearestLand(px, py);
-        ground(s, out.x, out.y, depth, dt);
-        continue;
-      }
-    }
-    if (nearObstacle) {
-      const depth = r * DRAUGHT - distanceToNearestObstacle(world, px, py, 'water');
-      if (depth > 0) {
-        const out = directionAwayFromNearestObstacle(world, px, py, 'water');
-        ground(s, out.x, out.y, depth, dt);
-      }
-    }
+    const depth = r * DRAUGHT - distanceToNearestShoreline(px, py);
+    if (depth <= 0) continue;
+    const out = directionAwayFromNearestLand(px, py);
+    ground(s, out.x, out.y, depth, dt);
   }
 }

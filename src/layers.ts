@@ -1,10 +1,8 @@
-import { attack, chooseFiring, closeContainer, openContainer, select, showMenu, showRefit, startHold, takeInHand, turnPiece } from './actions.ts';
+import { attack, chooseFiring, select, showRefit, startHold, takeInHand } from './actions.ts';
 import { step } from './outputs.ts';
 import type { Output, Step } from './outputs.ts';
-import { action as keyAction } from './sim/game.ts';
-import { nearContainer } from './sim/components/storage.ts';
 import type { Firing, Hand, State } from './state.ts';
-import { handsFree, hasGrenade, pick, planAt, pointerWorld, tubeFitted } from './view.ts';
+import { handsFree, hasGrenade, pick, pointerWorld, tubeFitted } from './view.ts';
 import { isAboard, isAtHelm } from './sim/components/place.ts';
 
 // What is in front of the player, the one on top first. A key or a click goes to the first that takes it.
@@ -35,36 +33,9 @@ const refitLayer: Layer = {
   click: (s) => step(s),
 };
 
-const containerLayer: Layer = {
-  active: (s) => s.container !== null,
-  key: (s, code) => (code === 'Escape' ? step(closeContainer(s)) : null),
-  // With a container open the mouse works the panel, not what is in hand.
-  click: (s) => step(s),
-};
-
 const detailLayer: Layer = {
   active: (s) => s.selected !== null,
   key: (s, code) => (code === 'Escape' ? step(select(s, null)) : null),
-};
-
-// With the hammer in hand, a click sets out the chosen piece where the mouse is. A right click (see handle.ts)
-// opens the list of pieces. R turns a piece that can face any way. Escape puts the hammer away.
-const hammerLayer: Layer = {
-  active: (s) => s.hand === 'hammer',
-  key(s, code) {
-    // R turns the piece, for one that can face any way.
-    if (code === 'KeyR') return step(turnPiece(s), { play: 'click' });
-    if (code !== 'Escape') return null;
-    // Escape puts the list away if it is open, and the hammer if not.
-    return step(s.menu ? showMenu(s, false) : takeInHand(s, 'weapon'), { play: 'click' });
-  },
-  click(s) {
-    // A click beside the open list only puts it away.
-    if (s.menu) return step(showMenu(s, false));
-    const { x, y } = pointerWorld(s);
-    // The same test the rules will make, so the sound says whether it will take.
-    return step(s, { play: planAt(s.world, s.me, s.piece, x, y, s.pieceRot).ok ? 'place' : 'error' }, { send: { c: 'place', kind: s.piece, x, y, rot: s.pieceRot } });
-  },
 };
 
 // With a grenade in hand, a click throws it to where the mouse is, and the next one is in hand
@@ -114,14 +85,13 @@ const helmLayer: Layer = {
 };
 
 /** The number keys choose what is in hand. */
-const HAND_KEYS: Record<string, Hand> = { Digit1: 'weapon', Digit2: 'hammer', Digit3: 'grenade' };
+const HAND_KEYS: Record<string, Hand> = { Digit1: 'weapon', Digit3: 'grenade' };
 
-// Tap F for the context action. Hold it at the helm to dock or cast off when a
-// harbour allows, and otherwise to jump overboard from anywhere aboard.
+// Tap F for the context action. Hold it to jump overboard from anywhere aboard.
 const worldLayer: Layer = {
   active: () => true,
   key(s, code) {
-    const { world, me } = s;
+    const { me } = s;
     const hand = HAND_KEYS[code];
     if (hand) {
       // Only with hands free, and a grenade only if there is one.
@@ -132,7 +102,7 @@ const worldLayer: Layer = {
     switch (code) {
       case 'KeyW':
       case 'ArrowUp':
-        if (isAtHelm(me.person) && !me.ship.mooring && me.ship.sails.notch < 3) sail.push({ play: 'sail' });
+        if (isAtHelm(me.person) && me.ship.sails.notch < 3) sail.push({ play: 'sail' });
         return step(s, ...sail, { send: { c: 'sail', d: 1 } });
       case 'KeyS':
       case 'ArrowDown':
@@ -142,8 +112,6 @@ const worldLayer: Layer = {
         // Aboard, F waits to see if it is a tap or a hold. In the water there is
         // nothing to hold for, so it acts at once.
         if (isAboard(me.person)) return step(startHold(s, 'KeyF'));
-        if (s.container) return step(closeContainer(s));
-        if (nearContainer(world, me) && !keyAction(world, me)) return step(openContainer(s), { play: 'open' });
         return step(s, { send: { c: 'interact' } });
     }
     return step(s);
@@ -158,4 +126,4 @@ const worldLayer: Layer = {
   },
 };
 
-const LAYERS = [refitLayer, containerLayer, detailLayer, hammerLayer, grenadeLayer, helmLayer, worldLayer];
+const LAYERS = [refitLayer, detailLayer, grenadeLayer, helmLayer, worldLayer];
