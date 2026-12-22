@@ -67,14 +67,19 @@ export interface GunDef {
   speed: number;
   /** How far shot flies before it comes down, in metres. A torpedo runs this far every time, wherever it was aimed. */
   range: number;
+  /** How fast it swings about its mount, in radians a second, for a gun that swings to its aim and fires once it points there. Left out for one that is pointed as it fires, at once: a cannon or a tube. */
+  swing?: number;
   /** Half-angle of the random scatter of each shot, in radians. */
   spread: number;
   /** What it fires: the id of a row in `AMMO`. */
   shot: keyof typeof AMMO;
 }
 
-/** How fast shot leaves any of them, in metres a second. */
+/** How fast shot leaves any cannon, in metres a second. */
 const SPEED = 120;
+
+/** How fast a turret swings, in radians a second: about a second from dead ahead to her beam. */
+const TURRET_SWING = 1.5;
 
 /**
  * Every gun there is. The bigger the gun, the further it throws and the harder its shot hits,
@@ -96,8 +101,8 @@ export const GUNS = {
   'bronze-light-cannon': { name: 'Bronze light cannon', type: 'gun', size: 1, length: 1.5, price: 100, power: 1.25, reload: 3.4, speed: SPEED, range: 185, spread: 0.035, shot: 'light-cannonball' },
   'bronze-cannon': { name: 'Bronze cannon', type: 'gun', size: 2, length: 2, price: 200, power: 1.25, reload: 5, speed: SPEED, range: 250, spread: 0.035, shot: 'cannonball' },
   'bronze-heavy-cannon': { name: 'Bronze heavy cannon', type: 'gun', size: 3, length: 2.5, price: 400, power: 1.25, reload: 7.6, speed: SPEED, range: 285, spread: 0.035, shot: 'heavy-cannonball' },
-  'deck-gun': { name: '4-inch gun', type: 'turret', size: 2, length: 3, price: 300, upgradeTo: 'twin-deck-gun', power: 1, reload: 3, speed: 260, range: 320, spread: 0.02, shot: 'shell' },
-  'twin-deck-gun': { name: 'Twin 4-inch gun', type: 'turret', size: 2, length: 3, barrels: 2, price: 700, power: 1, reload: 3.5, speed: 260, range: 320, spread: 0.02, shot: 'shell' },
+  'deck-gun': { name: '4-inch gun', type: 'turret', size: 2, length: 3, price: 300, upgradeTo: 'twin-deck-gun', power: 1, reload: 3, speed: 260, range: 320, swing: TURRET_SWING, spread: 0.02, shot: 'shell' },
+  'twin-deck-gun': { name: 'Twin 4-inch gun', type: 'turret', size: 2, length: 3, barrels: 2, price: 700, power: 1, reload: 3.5, speed: 260, range: 320, swing: TURRET_SWING, spread: 0.02, shot: 'shell' },
   'torpedo-tube': { name: 'Torpedo tube', type: 'tube', size: 2, length: 3, price: 300, power: 1, reload: 20, speed: 25, range: 400, spread: 0.01, shot: 'torpedo' },
 } satisfies Record<string, GunDef>;
 

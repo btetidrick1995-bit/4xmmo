@@ -211,6 +211,7 @@ export function checkKinds(): string[] {
     if (gun.upgradeTo !== undefined && (!better || better.size !== gun.size || gun.upgradeTo === id)) wrong.push(`gun ${id}: what it is changed for must be another gun of the same size: ${gun.upgradeTo}`);
     if (!(Number.isFinite(gun.price) && gun.price >= 0)) wrong.push(`gun ${id}: its price must be a number, 0 or more: ${gun.price}`);
     if (!(gun.reload > 0 && gun.speed > 0 && gun.range > 0 && gun.power > 0 && gun.spread >= 0)) wrong.push(`gun ${id}: reload, speed, range and power must be more than 0, and spread 0 or more`);
+    if (gun.swing !== undefined && !(gun.swing > 0)) wrong.push(`gun ${id}: how fast it swings must be more than 0: ${gun.swing}`);
     const shot = (KINDS as Record<string, KindDef>)[gun.shot];
     if (!shot?.cannonball && !shot?.torpedo) wrong.push(`gun ${id}: it fires a kind that is neither a cannonball nor a torpedo: ${gun.shot}`);
   }

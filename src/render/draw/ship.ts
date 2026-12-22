@@ -1,5 +1,5 @@
 import { helmPosition } from '../../sim/components/place.ts';
-import { bears, firedWith, muzzle, muzzleOn, gunReady } from '../../sim/components/guns.ts';
+import { bears, firedWith, muzzle, muzzleOn, gunReady, takesOrder } from '../../sim/components/guns.ts';
 import { GUNS } from '../../sim/kinds/guns.ts';
 import type { GunDef, GunId } from '../../sim/kinds/guns.ts';
 import { hullShape, SINK_TIME } from '../../sim/components/hull.ts';
@@ -150,7 +150,7 @@ export function drawShip(f: Frame, ship: Ship, whose: keyof typeof PALETTES): vo
     ctx.stroke();
   }
 
-  // Her guns, over her deck and under her sails: on each mount the gun that stands there now, swung about the mount to point the way it last fired. An empty mount is drawn as a gunport, her own if her drawing has one, facing the way the mount does.
+  // Her guns, over her deck and under her sails: on each mount the gun that stands there now, swung about the mount to point the way it is trained. An empty mount is drawn as a gunport, her own if her drawing has one, facing the way the mount does.
   def(ship, 'guns').mounts.forEach((m, i) => {
     const g = ship.guns.mounts[i];
     ctx.save();
@@ -275,7 +275,7 @@ export function drawAim(f: Frame, ship: Ship, x: number, y: number): void {
   const { mounts } = def(ship, 'guns');
   const firing = mounts.flatMap((m, i) => {
     const g = ship.guns.mounts[i];
-    return firedWith(m.type, 'gun') && g.gun !== null && gunReady(g) && bears(ship, m, x, y) ? [{ m, g, reach: GUNS[g.gun].range }] : [];
+    return firedWith(m.type, 'gun') && g.gun !== null && takesOrder(g) && bears(ship, m, x, y) ? [{ m, g, reach: GUNS[g.gun].range }] : [];
   });
   ctx.save();
   ctx.lineCap = 'round';

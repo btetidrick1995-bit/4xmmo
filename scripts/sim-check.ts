@@ -966,7 +966,8 @@ check('out of range falls short', far.hulk.health.hp === def(far.hulk, 'health')
     const out = d.ship.heading + (side * Math.PI) / 2;
     const p = { x: d.ship.pos.x + Math.cos(out) * 150, y: d.ship.pos.y + Math.sin(out) * 150 };
     orderFire(d.ship, p.x, p.y);
-    for (let n = 0; n < 0.5 / STEP; n++) tick(d.g, { turn: 0 }, STEP);
+    // Long enough for each turret to swing round and fire.
+    for (let n = 0; n < 2 / STEP; n++) tick(d.g, { turn: 0 }, STEP);
     const turrets = d.mounts.flatMap((mount, n) => (mount.type === 'turret' ? [n] : []));
     return { ...d, turrets, trains: turrets.map((n) => d.ship.guns.mounts[n].train), ends: turrets.map((n) => muzzleOn(d.mounts[n], d.ship.guns.mounts[n])) };
   };
@@ -983,7 +984,7 @@ check('out of range falls short', far.hulk.health.hp === def(far.hulk, 'health')
   const twin = lone('destroyer', { mount: 0, gun: 'twin-deck-gun' });
   const abeam = from(twin.ship, twin.mounts[0], 1.2, 150);
   orderFire(twin.ship, abeam.x, abeam.y);
-  tick(twin.g, { turn: 0 }, STEP);
+  for (let n = 0; n < 2 / STEP && !shots(twin.g).length; n++) tick(twin.g, { turn: 0 }, STEP);
   const swung = twin.ship.guns.mounts[0];
   const mouth = muzzle(twin.ship, twin.mounts[0], swung);
   const points = twin.ship.heading + twin.mounts[0].face + swung.train;
@@ -996,10 +997,57 @@ check('out of range falls short', far.hulk.health.hp === def(far.hulk, 'health')
   const seen = decode(sent, []).entities.find((e) => e.id === stbd.ship.id);
   const told = stbd.turrets.map((n) => seen?.guns?.mounts[n].train ?? NaN);
   check('how a gun is trained arrives over the wire, to the thousandth of a radian', told.every((t, n) => Math.abs(t - stbd.trains[n]) <= 0.0005 + 1e-12), `sent ${told.map((t) => t.toFixed(3)).join(' and ')}, of ${stbd.trains.map((t) => t.toFixed(5)).join(' and ')}`);
-  // Guns are not blended between two snapshots: the later one is shown, so a gun swings at once and never the long way round.
+  // A turret is shown on its way round between two snapshots.
   const earlier = JSON.parse(toText(encode(lone('destroyer').g, stbd.g.local, 0, 0, [], false)));
   const halfway = between({ ...earlier, entities: earlier.entities.map((e: Entity) => (e.kind === 'destroyer' ? { ...e, id: stbd.ship.id, pos: sent.entities.find((s: Entity) => s.id === stbd.ship.id).pos } : e)) }, sent, 0.5, 0).entities.find((e) => e.id === stbd.ship.id);
-  check('between two snapshots a gun is shown as the later one has it', told.every((t, n) => halfway?.guns?.mounts[stbd.turrets[n]].train === t), `half-way: ${stbd.turrets.map((n) => halfway?.guns?.mounts[n].train).join(' and ')}`);
+  check('between two snapshots a turret is shown part of the way round', told.every((t, n) => Math.abs((halfway?.guns?.mounts[stbd.turrets[n]].train ?? NaN) - t / 2) < 1e-9), `half-way: ${stbd.turrets.map((n) => halfway?.guns?.mounts[n].train).join(' and ')}`);
+
+  // A turret takes time to swing to its aim, and fires only once it points there.
+  {
+    const rate = GUNS['deck-gun'].swing;
+    const one = () => lone('destroyer', { mount: 0, gun: 'deck-gun' });
+    const run = (d: ReturnType<typeof lone>, seconds: number) => { for (let n = 0; n < Math.round(seconds / STEP); n++) tick(d.g, { turn: 0 }, STEP); };
+    /** Seconds until she has a shot in the air, or Infinity if that takes more than 5. */
+    const wait = (d: ReturnType<typeof lone>) => { let t = 0; while (!shots(d.g).length && t < 5) { tick(d.g, { turn: 0 }, STEP); t += STEP; } return t < 5 ? t : Infinity; };
+
+    const slow = one();
+    const side = from(slow.ship, slow.mounts[0], 1.5, 150);
+    orderFire(slow.ship, side.x, side.y);
+    run(slow, 0.5);
+    const part = slow.ship.guns.mounts[0].train;
+    const early = shots(slow.g).length;
+    const took = 0.5 + wait(slow);
+    check('a turret swings toward its aim at its own rate, and fires when it points there', Math.abs(part - rate * 0.5) < 0.03 && early === 0 && Math.abs(took - 1.5 / rate) < 0.05 && Math.abs(slow.ship.guns.mounts[0].train - 1.5) < 1e-6, `after half a second: trained ${part.toFixed(2)}, ${early} shots; fired after ${took.toFixed(2)} s, trained ${slow.ship.guns.mounts[0].train.toFixed(2)}`);
+
+    // Told to fire at another point while it is still swinging, it turns to that one.
+    const again = one();
+    orderFire(again.ship, side.x, side.y);
+    run(again, 0.5);
+    const other = from(again.ship, again.mounts[0], -0.5, 150);
+    const taken = orderFire(again.ship, other.x, other.y);
+    wait(again);
+    check('a turret still swinging takes a new order, and fires at the new aim', taken && shots(again.g).length === 1 && Math.abs(again.ship.guns.mounts[0].train - -0.5) < 1e-6, `order taken: ${taken}; ${shots(again.g).length} shot, trained ${again.ship.guns.mounts[0].train.toFixed(2)}`);
+
+    // Her tubes have an aim of their own, so launching one does not turn a swinging turret.
+    const both = lone('destroyer');
+    const near = from(both.ship, both.mounts[2], 0.3, 100);
+    const far = from(both.ship, both.mounts[0], 1.5, 150);
+    orderFire(both.ship, far.x, far.y);
+    run(both, 0.3);
+    const launched = orderFire(both.ship, near.x, near.y, 'tube');
+    run(both, 1.2);
+    check('launching a torpedo does not turn a turret that is still swinging', launched && Math.abs(both.ship.guns.mounts[0].train - 1.5) < 1e-6 && Math.abs(both.ship.guns.mounts[2].train - 0.3) < 1e-6, `forward turret trained ${both.ship.guns.mounts[0].train.toFixed(2)}, starboard tube ${both.ship.guns.mounts[2].train.toFixed(2)}`);
+
+    // She turns so that it no longer bears before it gets there: it does not waste the shell.
+    const lost = one();
+    const edge = from(lost.ship, lost.mounts[0], 2.2, 150);
+    orderFire(lost.ship, edge.x, edge.y);
+    run(lost, 0.3);
+    lost.ship.heading -= 0.5;
+    run(lost, 2);
+    const g0 = lost.ship.guns.mounts[0];
+    check('a turret that no longer bears on its aim drops the order and stays loaded', shots(lost.g).length === 0 && g0.fireIn === -1 && g0.reload === 0, `${shots(lost.g).length} shots; fires in ${g0.fireIn}, loads in ${g0.reload}`);
+  }
 
   // A gun newly stood on a mount, a ship made new again, and a ship changed for another kind all start with their guns as their mounts face.
   const c = lone('brig');

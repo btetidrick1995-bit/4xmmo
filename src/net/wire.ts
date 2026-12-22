@@ -9,6 +9,9 @@ import type { Ship } from '../sim/components/hull.ts';
 import { harborsOf } from '../sim/components/pier.ts';
 import type { Harbor } from '../sim/islands.ts';
 import { def, kindDef } from '../sim/kinds.ts';
+import { GUNS } from '../sim/kinds/guns.ts';
+import type { GunDef } from '../sim/kinds/guns.ts';
+import type { Guns } from '../sim/components/guns.ts';
 
 // What travels between the server and a client, and how a client turns it back
 // into a game it can draw. JSON text over a WebSocket.
@@ -16,7 +19,7 @@ import { def, kindDef } from '../sim/kinds.ts';
 // Client -> server:  hello, then input (the held controls) and cmd (one-off actions).
 // Server -> client:  welcome, then snap (the world as you may see it) several times a second.
 
-export const PROTOCOL_VERSION = 25;
+export const PROTOCOL_VERSION = 26;
 export const TICK_HZ = 60;
 export const SNAPSHOT_HZ = 20;
 export const MAX_PLAYERS = 20;
@@ -161,6 +164,18 @@ const JUMP = 30;
 const mix = (a: number, b: number, t: number) => a + (b - a) * t;
 const turn = (a: number, b: number, t: number) => a + wrapAngle(b - a) * t;
 
+/** A ship's guns part-way between two snapshots. A gun that takes time to swing is shown on its way round; any other is shown as the later one has it, since it is pointed at once. */
+function gunsBetween(a: Guns, b: Guns, t: number): Guns {
+  return {
+    ...b,
+    mounts: b.mounts.map((g, i) => {
+      const was = a.mounts[i];
+      if (g.gun === null || was?.gun !== g.gun || (GUNS[g.gun] as GunDef).swing === undefined) return g;
+      return { ...g, train: mix(was.train, g.train, t) };
+    }),
+  };
+}
+
 /**
  * The world part-way between two snapshots, so motion is smooth at any frame
  * rate. Things that exist in only one of them are shown as the later one has them.
@@ -181,6 +196,7 @@ export function between(a: Snapshot, b: Snapshot, t: number, sinceB: number): Sn
         const out = { ...e, pos: { x: mix(p.pos.x, e.pos.x, t), y: mix(p.pos.y, e.pos.y, t) } };
         if (p.heading !== undefined && e.heading !== undefined) out.heading = turn(p.heading, e.heading, t);
         if (p.flight && e.flight) out.flight = { ...e.flight, age: mix(p.flight.age, e.flight.age, t) };
+        if (p.guns && e.guns) out.guns = gunsBetween(p.guns, e.guns, t);
         if (p.sails && e.sails) out.sails = { ...e.sails, rudder: mix(p.sails.rudder, e.sails.rudder, t), set: mix(p.sails.set, e.sails.set, t) };
         return out;
       }
