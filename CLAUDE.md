@@ -29,7 +29,7 @@ npm run test:input     # what keys and clicks lead to, with no browser
 npm run build
 ```
 
-The client always plays on a server. It connects to `ws://<this host>:8080` unless `?server=ws://host:port` names another. `&as=name` keeps a separate account in the same browser. `?3d` draws the world in 3D, with `&hour=19` for the time of day; a right-button drag turns that camera.
+The client always plays on a server. It connects to `ws://<this host>:8080` unless `?server=ws://host:port` names another. `&as=name` keeps a separate account in the same browser. `?hour=19` sets the time of day. A right-button drag turns the camera.
 
 ## Layout
 
@@ -46,22 +46,19 @@ src/sim/        the rules of the world; shared by client and server; no DOM, no 
   orders/       one file per kind of order a unit can be given
 src/net/        wire format and the client's connection
 server/         the game server and its store
-src/render/     drawing
-  scene.ts      the view of the world and the paint order, nothing else
-  frame.ts      Camera, Frame, visible(), Viewport, fitCanvas()
-  scenery.ts    smoke, splashes and wakes: kept between frames, read only by drawing
-  draw/         one file per kind of thing drawn, with its own colours and constants
-  draw/ships/   one file for each ship that has a drawing of her own, and the kit of parts they are made from
+src/render/     what is on the screen over the world
+  frame.ts      Viewport, fitCanvas()
   strip.ts      the strip along the bottom: guns, hull and sails, as HTML; how it looks is in src/hud.css
-  hud.ts        the rest of the HUD
-src/render3d/   drawing in 3D, with three.js: used with ?3d, and to replace scene.ts and draw/
+  hud.ts        the rest of the HUD; refit.ts is the refit screen
+src/render3d/   the world, drawn in 3D with three.js
   world.ts      the view of the world and the list of what is painted, nothing else
   batches.ts    everything of one shape is drawn in one go, however many there are
   ships.ts      how each ship is built; ship.ts puts one down where she is
+  effects.ts    smoke, splashes and flashes; sea.ts has the wakes
   things.ts     painters of people, creatures, trees, buildings, goods and shot
   aim.ts        the water her guns reach, and the ring at the cursor that shows them loading
   marks.ts      lines laid over the world on the HUD's canvas: orders, what is selected
-src/camera.ts   where a place is on the screen and back, for both views
+src/camera.ts   where a place is on the screen and back
 src/ground.ts   how high the ground is, for the eye alone
 src/            the client
 scripts/        sim-check.ts, server-check.ts and input-check.ts
@@ -81,10 +78,10 @@ Supporting conventions:
 - `State` (`state.ts`) is plain data with every field `readonly`. It is made when the first snapshot arrives, so `s.world` is always a world; the client only reads it.
 - `view.ts` holds reads of the state.
 - `events.ts` only turns what the keyboard and mouse did into `Press` values on a queue. It decides nothing.
-- The scenery (`render/scenery.ts`) is the one thing that changes itself between frames. It belongs to the shell and only drawing reads it.
-- `drawScene(ctx, s, scenery)` and `drawHud(ctx, s)` read the state. The HUD returns where its buttons are, which `main.ts` hands back as input to the next frame.
-- Three things are written as one ordered list each, in one place: the paint order (`scene.ts`), the input layers (`layers.ts`), and the frame order (`update.ts`). Keep them as literal lists.
-- A painter called by the scene takes `(f: Frame, thing)` and culls with `visible()`.
+- The view of the world (`World3D`) is the one thing that changes itself between frames: it keeps the smoke, the wakes and the shapes it has made. It belongs to the shell and nothing else reads it.
+- `World3D.draw(ctx, s, events)`, `drawHud(ctx, s)` and `showStrip(strip, s)` read the state. The HUD returns where its buttons are, which `main.ts` hands back as input to the next frame.
+- Three things are written as one ordered list each, in one place: what is painted (`render3d/world.ts`), the input layers (`layers.ts`), and the frame order (`update.ts`). Keep them as literal lists.
+- A painter called by the view takes `(b: Brush, thing)`, puts shapes down with `b.batches.put()`, and leaves out what is far off with `near()`.
 - Nothing enforces purity beyond `readonly`. Do not call `Math.random()`, `performance.now()` or anything on `window` from the core.
 
 ## Rules design
@@ -137,7 +134,7 @@ These words are used with their usual meaning, and each has exactly one meaning 
 ## Checking a change
 
 - Run `npm run typecheck`, `npm run test:sim`, `npm run test:server` and `npm run test:input`.
-- For anything drawn, compare screenshots before and after against a throwaway server: `STORE=memory PORT=8099 npm run server`, the client on another port, and headless Chrome with `--screenshot`. Debug parameters that still work: `zoom`, `select=x,y`, `open`, `build=<piece>` (hammer in hand), `menu`, `grenade`, `cursor=x,y`, `marks` (what the rules take each ship for, drawn over her).
+- For anything drawn, compare screenshots before and after against a throwaway server: `STORE=memory PORT=8099 npm run server`, the client on another port, and headless Chrome with `--screenshot`. Debug parameters that still work: `zoom`, `select=x,y`, `open`, `build=<piece>` (hammer in hand), `menu`, `grenade`, `cursor=x,y`, `hour`.
 - What a key or click leads to is checked by `scripts/input-check.ts`: add a check there with any change to `handle.ts`, `layers.ts` or `actions.ts`. The listeners in `events.ts`, sound, and how it feels have no automated check. Ask me to play those.
 
 ## Code style

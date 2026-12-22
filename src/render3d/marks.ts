@@ -1,9 +1,9 @@
 import { toScreen } from '../camera.ts';
 import { groundHeight } from '../ground.ts';
-import { ORDER_LINE, ORDER_RING } from '../render/draw/overlay.ts';
 import { ships } from '../sim/components/hull.ts';
 import { creatures } from '../sim/components/creature.ts';
 import { orderPoint } from '../sim/components/orders.ts';
+import type { Order } from '../sim/components/orders.ts';
 import { isAtHelm } from '../sim/components/place.ts';
 import { SUPPLY_RANGE, supplier } from '../sim/components/supply.ts';
 import { buildings } from '../sim/components/building.ts';
@@ -16,6 +16,14 @@ import { buildView, selectionRing, throwView } from '../view.ts';
 // laid where the camera sees them, so nothing in the world hides them.
 
 type Spot = { x: number; y: number };
+
+const ORDER_LINE = 'rgba(110, 190, 255, 0.75)';
+/** The ring that marks each kind of order: its colour, and how wide it is in metres. */
+const ORDER_RING: Record<Order['do'], { colour: string; r: number }> = {
+  move: { colour: ORDER_LINE, r: 3 },
+  attack: { colour: 'rgba(255, 110, 90, 0.85)', r: 18 },
+  gather: { colour: 'rgba(250, 215, 110, 0.85)', r: 4 },
+};
 
 /** Draw the marks over the 3D view, before the HUD. */
 export function drawMarks3D(ctx: CanvasRenderingContext2D, s: State): void {

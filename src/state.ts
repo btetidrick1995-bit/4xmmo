@@ -47,8 +47,6 @@ export interface State {
   readonly mouse: Readonly<{ x: number; y: number }>;
   /** A world point the cursor is held at whatever the mouse does (debug). */
   readonly pinned: Readonly<{ x: number; y: number }> | null;
-  /** Whether what the rules take each ship for is drawn over her (debug): her hull, her guns and her wheel. */
-  readonly marks: boolean;
 
   // What the player has open. None of it is in the world: the server never hears of it except through the commands it leads to.
   /** The chest or storehouse whose contents are on screen. */
@@ -79,10 +77,10 @@ export interface State {
 }
 
 /** The client's state at its first sight of the world: looking straight at the character, with nothing open. */
-/** `you` is this client's player id, as the server gave it. `deep` is whether the world is seen in 3D. */
-export function defaults(world: World, you: number, viewport: Viewport, now: number, muted: boolean, deep = false): State {
+/** `you` is this client's player id, as the server gave it. */
+export function defaults(world: World, you: number, viewport: Viewport, now: number, muted: boolean): State {
   const me = playerById(world, you)!;
-  const zoom = deep ? { ship: 7, deck: 20, foot: 26 } : { ship: 2.6, deck: 9, foot: 14 };
+  const zoom = { ship: 7, deck: 20, foot: 26 };
   return {
     viewport,
     now,
@@ -91,11 +89,10 @@ export function defaults(world: World, you: number, viewport: Viewport, now: num
     me,
     toasts: [],
     muted,
-    cam: { x: me.person.pos.x, y: me.person.pos.y, z: 0, zoom: zoom[mode(me)], turn: NORTH, tilt: deep ? 0.5 : null },
+    cam: { x: me.person.pos.x, y: me.person.pos.y, z: 0, zoom: zoom[mode(me)], turn: NORTH, tilt: 0.5 },
     zoom,
     mouse: { x: 0, y: 0 },
     pinned: null,
-    marks: false,
     container: null,
     selected: null,
     refit: null,

@@ -14,7 +14,7 @@ export type Press =
   /** The left button came up. */
   | { on: 'release' }
   | { on: 'wheel'; deltaY: number }
-  /** The mouse was dragged with the right button down, by this many pixels. Only in 3D. */
+  /** The mouse was dragged with the right button down, by this many pixels. */
   | { on: 'turn'; dx: number; dy: number }
   /** The window lost the keyboard: keys and buttons may never be seen to come back up. */
   | { on: 'blur' };
@@ -23,9 +23,9 @@ export type Press =
  * Start listening to the window, adding to `queue` whatever the player does. Two things cannot
  * wait for the frame, because browsers only allow them while the key or button is still going
  * down: waking the sound, and stopping the browser's own answer to a key or click.
- * With `drags`, the right button turns the camera when it is dragged, and is a click only if it is let go where it went down.
+ * The right button turns the camera when it is dragged, and is a click only if it is let go where it went down.
  */
-export function listen(canvas: HTMLCanvasElement, queue: Press[], sound: Sound, drags = false): void {
+export function listen(canvas: HTMLCanvasElement, queue: Press[], sound: Sound): void {
   const mouse = (e: MouseEvent): Press => {
     const rect = canvas.getBoundingClientRect();
     return { on: 'mouse', x: e.clientX - rect.left, y: e.clientY - rect.top };
@@ -45,14 +45,11 @@ export function listen(canvas: HTMLCanvasElement, queue: Press[], sound: Sound, 
     dragged += Math.hypot(e.movementX, e.movementY);
     if (dragged > 4) queue.push({ on: 'turn', dx: e.movementX, dy: e.movementY });
   });
-  canvas.addEventListener('contextmenu', (e) => {
-    e.preventDefault();
-    if (!drags) queue.push(mouse(e), { on: 'click', button: 2, shift: e.shiftKey });
-  });
+  canvas.addEventListener('contextmenu', (e) => e.preventDefault());
   canvas.addEventListener('mousedown', (e) => {
     sound.unlock();
-    if (e.button === 2 && drags) dragged = 0;
-    // The right button is heard as a context menu, above.
+    if (e.button === 2) dragged = 0;
+    // The right button waits to see if it is dragged: see below.
     if (e.button !== 0 && e.button !== 1) return;
     // The middle button would otherwise start the browser scrolling.
     if (e.button === 1) e.preventDefault();

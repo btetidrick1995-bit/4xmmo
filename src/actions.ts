@@ -209,11 +209,6 @@ export function pinPointer(s: State, x: number, y: number): State {
   return { ...s, pinned: { x, y } };
 }
 
-/** Draw over each ship what the rules take her for (debug). */
-export function showMarks(s: State): State {
-  return { ...s, marks: true };
-}
-
 /**
  * Ease the view toward where it should be. It leads the ship slightly so you can see where you're going;
  * off the helm it follows the character instead, at a closer zoom.
@@ -225,16 +220,16 @@ export function updateCamera(s: State): State {
   const lead = isAtHelm(c) ? 0.6 : 0.25;
   const k = 1 - Math.exp(-3 * s.dt);
   const { cam } = s;
-  // In 3D it looks at the height of whoever it follows, and is kept from sinking into a hill.
-  const high = cam.tilt === null ? 0 : isAboard(c) ? def(ship, 'hull').height : standHeight(s.world, c.pos.x, c.pos.y) + 1;
+  // It looks at the height of whoever it follows, and is kept from sinking into a hill.
+  const high = isAboard(c) ? def(ship, 'hull').height : standHeight(s.world, c.pos.x, c.pos.y) + 1;
   const { eye } = eyeOf(cam, s.viewport);
-  const buried = cam.tilt !== null && eye[2] < groundHeight(eye[0], eye[1]) + 1.5;
+  const buried = eye[2] < groundHeight(eye[0], eye[1]) + 1.5;
   return {
     ...s,
     cam: {
       ...cam,
       z: cam.z + (high - cam.z) * k,
-      tilt: buried ? Math.min(TILT_MAX, cam.tilt! + s.dt) : cam.tilt,
+      tilt: buried ? Math.min(TILT_MAX, cam.tilt + s.dt) : cam.tilt,
       x: cam.x + (focus.x + focus.vx * lead - cam.x) * k,
       y: cam.y + (focus.y + focus.vy * lead - cam.y) * k,
       zoom: cam.zoom * Math.pow(s.zoom[mode(s.me)] / cam.zoom, 1 - Math.exp(-4 * s.dt)),
@@ -245,18 +240,17 @@ export function updateCamera(s: State): State {
 /** The scroll wheel: zoom in or out, for what the player is doing now. */
 export function zoomBy(s: State, deltaY: number): State {
   const m = mode(s.me);
-  return { ...s, zoom: { ...s.zoom, [m]: clamp(s.zoom[m] * Math.exp(-deltaY * 0.0015), 1.2, s.cam.tilt === null ? 24 : 60) } };
+  return { ...s, zoom: { ...s.zoom, [m]: clamp(s.zoom[m] * Math.exp(-deltaY * 0.0015), 1.2, 60) } };
 }
 
-/** Swing the 3D camera round what it looks at, by how far the mouse was dragged. The flat view does not turn. */
+/** Swing the camera round what it looks at, by how far the mouse was dragged. */
 export function turnCamera(s: State, dx: number, dy: number): State {
   const { cam } = s;
-  if (cam.tilt === null) return s;
   return { ...s, cam: { ...cam, turn: wrapAngle(cam.turn + dx * 0.006), tilt: clamp(cam.tilt + dy * 0.005, TILT_MIN, TILT_MAX) } };
 }
 
 /** One zoom for everything, at once (debug). */
 export function fixZoom(s: State, z: number): State {
-  const zoom = clamp(z || s.zoom.ship, 0.5, 24);
+  const zoom = clamp(z || s.zoom.ship, 0.5, 60);
   return { ...s, cam: { ...s.cam, zoom }, zoom: { ship: zoom, deck: zoom, foot: zoom } };
 }

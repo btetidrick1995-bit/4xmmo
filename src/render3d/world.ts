@@ -24,7 +24,7 @@ import { beginShips, paintShip } from './ship.ts';
 import { lightAt, Sky } from './sky.ts';
 import { paintBall, paintBuilding, paintBullet, paintCreature, paintDrop, paintGhost, paintGrenade, paintPerson, paintPier, paintRock, paintShell, paintTorpedo, paintTree } from './things.ts';
 
-// The world in 3D: what scene.ts is to the flat view. It reads the state and changes nothing in
+// The view of the world. It reads the state and changes nothing in
 // it. It keeps only what the world does not hold: the land it has made, smoke, spray and wakes.
 
 /** How thick the haze is: what is 1 / HAZE metres off is about two thirds hidden. */

@@ -1,8 +1,8 @@
 import * as THREE from 'three';
 import { SOFT, SOLID } from './parts.ts';
 
-// Everything in the 3D view but the land, the sea and the sky is put down afresh each frame, as
-// the 2D painters did: a painter says "this shape, here, this colour". All the puttings of one
+// Everything in the 3D view but the land, the sea and the sky is put down afresh each
+// frame: a painter says "this shape, here, this colour". All the puttings of one
 // shape are drawn together in one go, however many there are, which is what keeps a hundred
 // ships cheap. A shape not put down for a while is let go.
 

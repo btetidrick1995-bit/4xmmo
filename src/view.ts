@@ -26,21 +26,20 @@ export function mode(me: Player): 'ship' | 'deck' | 'foot' {
 /** The world point under the cursor. */
 export function pointerWorld(s: State): { x: number; y: number } {
   if (s.pinned) return s.pinned;
-  // In 3D a ship stands up out of the water, so pointing at her side or her masts is pointing at her, and not at the sea behind.
+  // A ship stands up out of the water, so pointing at her side or her masts is pointing at her, and not at the sea behind.
   const at = shipInSight(s);
   if (at) return at;
   let p = toWorld(s.cam, s.viewport, s.mouse.x, s.mouse.y);
   // Land stands up too, though not steeply: a few guesses at the height there come close enough.
-  if (s.cam.tilt !== null) for (let i = 0; i < 4; i++) p = toWorld(s.cam, s.viewport, s.mouse.x, s.mouse.y, Math.max(0, groundHeight(p.x, p.y)));
+  for (let i = 0; i < 4; i++) p = toWorld(s.cam, s.viewport, s.mouse.x, s.mouse.y, Math.max(0, groundHeight(p.x, p.y)));
   return p;
 }
 
 /** Above the height of a hull, this much of a ship's length counts as her too: her masts, or what stands on her deck. */
 const STANDS = 0.35;
 
-/** The place where the line of sight through the mouse first meets a ship in 3D, or null if it meets none. The ship the player is aboard is looked past. */
+/** The place where the line of sight through the mouse first meets a ship, or null if it meets none. The ship the player is aboard is looked past. */
 function shipInSight(s: State): { x: number; y: number } | null {
-  if (s.cam.tilt === null) return null;
   const { eye, way } = sightThrough(s.cam, s.viewport, s.mouse.x, s.mouse.y);
   if (way[2] >= 0) return null;
   let first: { x: number; y: number } | null = null;
@@ -184,8 +183,8 @@ export function readInput(s: State): PlayerInput {
   if (isAtHelm(c)) return hasTurret(s.me.ship) ? { turn: x, aimAt: pointerWorld(s) } : { turn: x };
   // Aim from the character toward the cursor, in world terms.
   const at = pointerWorld(s);
-  // Up on the screen is the way the camera looks, which in the flat view is north.
-  const { turn, tilt } = s.cam;
-  const [moveX, moveY] = tilt === null ? [x, y] : [-y * Math.cos(turn) - x * Math.sin(turn), -y * Math.sin(turn) + x * Math.cos(turn)];
+  // Up on the screen is the way the camera looks.
+  const { turn } = s.cam;
+  const [moveX, moveY] = [-y * Math.cos(turn) - x * Math.sin(turn), -y * Math.sin(turn) + x * Math.cos(turn)];
   return { turn: 0, moveX, moveY, attack: s.attacking, aim: s.attacking ? Math.atan2(at.y - c.pos.y, at.x - c.pos.x) : undefined };
 }

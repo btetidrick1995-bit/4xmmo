@@ -3,8 +3,7 @@ import { colour } from './batches.ts';
 import type { Batches } from './batches.ts';
 import { plain } from './parts.ts';
 
-// What a 3D painter is handed: the shapes to put down, where the camera is, and the time. It
-// is to the 3D view what Frame is to the flat one. Places are given as the world has them, x
+// What a 3D painter is handed: the shapes to put down, where the camera is, and the time. Places are given as the world has them, x
 // and y on the map and then how high.
 
 export const BALL = plain(new THREE.IcosahedronGeometry(1, 1));

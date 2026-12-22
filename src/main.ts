@@ -6,8 +6,6 @@ import type { Press } from './events.ts';
 import type { Output } from './outputs.ts';
 import { fitCanvas } from './render/frame.ts';
 import { drawHud } from './render/hud.ts';
-import { drawScene } from './render/scene.ts';
-import { createScenery, updateScenery } from './render/scenery.ts';
 import type { World3D } from './render3d/world.ts';
 import { showStrip } from './render/strip.ts';
 import { drawWaiting } from './render/waiting.ts';
@@ -31,16 +29,13 @@ const ctx = canvas.getContext('2d')!;
 const strip = document.getElementById('strip')!;
 const connection = connect(params);
 const sound = new Sound();
-const scenery = createScenery();
 /** What the player has done since the last frame. */
 const queue: Press[] = [];
 debugStart(params);
-/** With ?3d the world is drawn in 3D, and the canvas holds only the HUD and the marks over it. &hour=19 sets the time of day. */
-const is3D = params.has('3d');
-/** The 3D view, once its code has been fetched. The flat game never fetches it. */
-let deep: World3D | null = null;
-if (is3D) void import('./render3d/world.ts').then((m) => { deep = new m.World3D(canvas, Number(params.get('hour') ?? 10)); });
-listen(canvas, queue, sound, is3D);
+/** The view of the world, once its code has been fetched: it is most of the download, so there is something to look at meanwhile. It draws under the canvas, which holds only the HUD and the marks. ?hour=19 sets the time of day. */
+let view: World3D | null = null;
+void import('./render3d/world.ts').then((m) => { view = new m.World3D(canvas, Number(params.get('hour') ?? 10)); });
+listen(canvas, queue, sound);
 
 /** The client's state. There is none until the server sends its first picture of the world. */
 let state: State | null = null;
@@ -66,15 +61,15 @@ function frame(now: number): void {
 
   // In: everything from outside, read once. Until the server has sent a picture of the world, or once it has gone, wait.
   const viewport = fitCanvas(canvas);
-  const world = connection.status === 'playing' && (deep || !is3D) ? connection.view(now) : null;
-  if (!world) {
+  const world = connection.status === 'playing' && view ? connection.view(now) : null;
+  if (!world || !view) {
     queue.length = 0;
     return drawWaiting(ctx, viewport.width, viewport.height, viewport.dpr, connection.status === 'closed' ? connection.reason : null);
   }
   const input: FrameInput = { now, world, you: connection.you, events: connection.events.splice(0), keyPresses: queue.splice(0), viewport, buttons };
 
   // Pure: the next state, and what should be done about it.
-  state ??= debugJoin(defaults(world, connection.you, viewport, now, sound.muted, is3D), params);
+  state ??= debugJoin(defaults(world, connection.you, viewport, now, sound.muted), params);
   const { state: next, outputs } = update(state, input);
   state = next;
 
@@ -82,11 +77,7 @@ function frame(now: number): void {
   for (const output of outputs) run(output);
   connection.input(readInput(state), now);
   playSounds(state.me, input.events);
-  if (deep) deep.draw(ctx, state, input.events);
-  else {
-    updateScenery(scenery, world, input.events, state.dt);
-    drawScene(ctx, state, scenery);
-  }
+  view.draw(ctx, state, input.events);
   buttons = drawHud(ctx, state);
   showStrip(strip, state);
 }
