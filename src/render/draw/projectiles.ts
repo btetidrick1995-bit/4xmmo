@@ -63,6 +63,61 @@ export function drawBalls(f: Frame, balls: Iterable<With<'pos' | 'motion' | 'fli
   }
 }
 
+const SHELL = '#3a3f45';
+const SHELL_EDGE = '#14181c';
+/** The copper band round a shell near its base. */
+const SHELL_BAND = '#c07a3e';
+/** The glow a shell trails, as "r, g, b": bright where it leaves the shell and gone at its tail. */
+const TRACER = '255, 196, 110';
+/** How long a shell is drawn, and how wide, in metres: larger than life, so that it can be seen from high up. */
+const SHELL_LENGTH = 2.6;
+const SHELL_WIDTH = 0.9;
+/** How long the glow behind a shell is when it has flown far enough to leave all of it, in metres. */
+const TRACER_LENGTH = 10;
+
+/** Shells in flight: a flat base, straight sides and a pointed nose, turned the way it flies, with a short glow behind it. */
+export function drawShells(f: Frame, shells: Iterable<With<'pos' | 'motion' | 'flight'>>): void {
+  const { ctx } = f;
+  for (const e of shells) {
+    if (!visible(f, e.pos.x, e.pos.y, TRACER_LENGTH + SHELL_LENGTH)) continue;
+    // The glow never reaches back past the gun it came from.
+    const tail = Math.min(TRACER_LENGTH, e.flight.age * Math.hypot(e.motion.vx, e.motion.vy));
+    // It flies in a flat arc: a little bigger at the top of it.
+    const k = 1 + 0.25 * Math.sin((Math.PI * e.flight.age) / e.flight.life);
+    const back = -SHELL_LENGTH / 2;
+    const half = SHELL_WIDTH / 2;
+    ctx.save();
+    ctx.translate(e.pos.x, e.pos.y);
+    ctx.rotate(Math.atan2(e.motion.vy, e.motion.vx));
+    const glow = ctx.createLinearGradient(back - tail, 0, back, 0);
+    glow.addColorStop(0, `rgba(${TRACER}, 0)`);
+    glow.addColorStop(1, `rgba(${TRACER}, 0.8)`);
+    ctx.fillStyle = glow;
+    ctx.beginPath();
+    ctx.moveTo(back - tail, 0);
+    ctx.lineTo(back, -half * 0.8);
+    ctx.lineTo(back, half * 0.8);
+    ctx.closePath();
+    ctx.fill();
+    ctx.scale(k, k);
+    ctx.fillStyle = SHELL;
+    ctx.strokeStyle = SHELL_EDGE;
+    ctx.lineWidth = 0.12;
+    ctx.beginPath();
+    ctx.moveTo(back, -half);
+    ctx.lineTo(0, -half);
+    ctx.quadraticCurveTo(SHELL_LENGTH * 0.35, -half * 0.9, SHELL_LENGTH / 2, 0);
+    ctx.quadraticCurveTo(SHELL_LENGTH * 0.35, half * 0.9, 0, half);
+    ctx.lineTo(back, half);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = SHELL_BAND;
+    ctx.fillRect(back + 0.3, -half, 0.25, SHELL_WIDTH);
+    ctx.restore();
+  }
+}
+
 const TORPEDO = '#1c2228';
 const TORPEDO_WAKE = 'rgba(235, 246, 250, 0.5)';
 /** How long a torpedo is drawn, and how wide, in metres. */

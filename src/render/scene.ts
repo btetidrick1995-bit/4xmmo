@@ -10,7 +10,7 @@ import { drawBerths, drawHarborPlan, drawPier, drawBuilding } from './draw/const
 import { drawDrop } from './draw/drop.ts';
 import { drawCreature } from './draw/creature.ts';
 import { drawBuildCursor, drawNames, drawOrders, drawSelection, drawSupplyRanges, drawThrow } from './draw/overlay.ts';
-import { drawBalls, drawGrenades, drawShots, drawTorpedoes } from './draw/projectiles.ts';
+import { drawBalls, drawGrenades, drawShells, drawShots, drawTorpedoes } from './draw/projectiles.ts';
 import { drawAim, drawFiringArcs, drawMarks, drawShip } from './draw/ship.ts';
 import { drawCrown, drawRock, drawTrunk } from './draw/nature.ts';
 import { drawLand, drawShallows, drawWaves, WATER } from './draw/terrain.ts';
@@ -74,6 +74,7 @@ export function drawScene(ctx: CanvasRenderingContext2D, s: State, scenery: Scen
   for (const e of eachOf(world, 'tree', 'pos')) drawCrown(f, e);
   drawNames(f, world, me);
   drawBalls(f, eachOf(world, 'cannonball', 'pos', 'motion', 'flight'));
+  drawShells(f, eachOf(world, 'shell', 'pos', 'motion', 'flight'));
   drawGrenades(f, eachOf(world, 'grenade', 'pos', 'flight'));
   drawShots(f, eachOf(world, 'shot', 'pos', 'motion', 'flight', 'bullet'));
   effects.draw(ctx);

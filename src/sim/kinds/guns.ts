@@ -27,10 +27,10 @@ export const AMMO = {
     family: 'cannonball',
     cannonball: { damage: 12 },
   },
-  /** What a deck gun fires. It flies and is drawn as a cannonball is. */
+  /** What a deck gun fires. It flies as a cannonball does, and has a painter of its own. */
   shell: {
     name: 'Shell',
-    family: 'cannonball',
+    family: 'shell',
     cannonball: { damage: 18 },
   },
   /** What a torpedo tube launches. It runs through the water, where the others fly. */
