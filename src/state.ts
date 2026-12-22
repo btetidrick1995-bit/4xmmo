@@ -1,4 +1,6 @@
-import type { Camera, Viewport } from './render/frame.ts';
+import { NORTH } from './camera.ts';
+import type { Camera } from './camera.ts';
+import type { Viewport } from './render/frame.ts';
 import { playerById } from './sim/game.ts';
 import type { Player, World } from './sim/game.ts';
 import type { Ref } from './sim/inspect.ts';
@@ -72,10 +74,10 @@ export interface State {
 }
 
 /** The client's state at its first sight of the world: looking straight at the character, with nothing open. */
-/** `you` is this client's player id, as the server gave it. */
-export function defaults(world: World, you: number, viewport: Viewport, now: number, muted: boolean): State {
+/** `you` is this client's player id, as the server gave it. `deep` is whether the world is seen in 3D. */
+export function defaults(world: World, you: number, viewport: Viewport, now: number, muted: boolean, deep = false): State {
   const me = playerById(world, you)!;
-  const zoom = { ship: 2.6, deck: 9, foot: 14 };
+  const zoom = deep ? { ship: 7, deck: 20, foot: 26 } : { ship: 2.6, deck: 9, foot: 14 };
   return {
     viewport,
     now,
@@ -84,7 +86,7 @@ export function defaults(world: World, you: number, viewport: Viewport, now: num
     me,
     toasts: [],
     muted,
-    cam: { x: me.person.pos.x, y: me.person.pos.y, zoom: zoom[mode(me)] },
+    cam: { x: me.person.pos.x, y: me.person.pos.y, zoom: zoom[mode(me)], turn: NORTH, tilt: deep ? 0.5 : null },
     zoom,
     mouse: { x: 0, y: 0 },
     pinned: null,

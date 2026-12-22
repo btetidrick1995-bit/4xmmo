@@ -28,7 +28,9 @@ import { ships } from '../sim/components/hull.ts';
 import type { Ship } from '../sim/components/hull.ts';
 import { speed } from '../sim/components/motion.ts';
 import { SAIL_NOTCHES } from '../sim/components/sails.ts';
-import type { Camera } from './frame.ts';
+import { toScreen } from '../camera.ts';
+import type { Camera } from '../camera.ts';
+import type { Viewport } from './frame.ts';
 import { isAboard, isAtHelm, isSwimming } from '../sim/components/place.ts';
 import { drawRefit } from './refit.ts';
 
@@ -69,11 +71,10 @@ export function drawHud(ctx: CanvasRenderingContext2D, state: State): Button[] {
   const c = me.person;
   for (const s of ships(world)) {
     if (s === ship || s.hull.sinking > 0) continue;
-    if (s.owner === undefined) drawEnemyMarker(ctx, w, h, cam, c.pos, s);
+    if (s.owner === undefined) drawEnemyMarker(ctx, state.viewport, cam, c.pos, s);
     else if (s.owner === me.id) {
       // The rest of your fleet: point to each that is out of sight.
-      const sx = (s.pos.x - cam.x) * cam.zoom + w / 2;
-      const sy = (s.pos.y - cam.y) * cam.zoom + h / 2;
+      const { x: sx, y: sy } = toScreen(cam, state.viewport, s.pos.x, s.pos.y);
       if (!onScreen(sx, sy, w, h)) edgePointer(ctx, w, h, sx, sy, SHIP_BLUE, `Your ${kindDef(s.kind).name.toLowerCase()} ${Math.hypot(s.pos.x - c.pos.x, s.pos.y - c.pos.y).toFixed(0)} m`);
     }
   }
@@ -84,8 +85,7 @@ export function drawHud(ctx: CanvasRenderingContext2D, state: State): Button[] {
   } else {
     // On foot the ship is easy to lose sight of: point back to it.
     const range = Math.hypot(ship.pos.x - c.pos.x, ship.pos.y - c.pos.y);
-    const sx = (ship.pos.x - cam.x) * cam.zoom + w / 2;
-    const sy = (ship.pos.y - cam.y) * cam.zoom + h / 2;
+    const { x: sx, y: sy } = toScreen(cam, state.viewport, ship.pos.x, ship.pos.y);
     if (!onScreen(sx, sy, w, h)) edgePointer(ctx, w, h, sx, sy, SHIP_BLUE, `Your ${kindDef(ship.kind).name.toLowerCase()} ${range.toFixed(0)} m`);
     drawFootPanel(ctx, 16, h - 16 - FOOT_PANEL_H, c, range);
     // Red at the screen edges for a moment after taking a hit.
@@ -122,7 +122,7 @@ export function drawHud(ctx: CanvasRenderingContext2D, state: State): Button[] {
   if (container) drawTransfer(ctx, w, h, world, me, container, buttons);
 
   drawJobs(ctx, w / 2, 30, world);
-  if (hammer) drawHammer(ctx, w, h, cam, hammer, menu, buttons);
+  if (hammer) drawHammer(ctx, state.viewport, cam, hammer, menu, buttons);
 
   drawCargo(ctx, w - 16 - 190, 204, ship.storage, c.storage);
   drawToasts(ctx, w / 2, h - 116, toasts, now);
@@ -279,21 +279,22 @@ function edgePointer(
 /** Health bar over an enemy on screen, or an edge arrow with range if it's off screen. */
 function drawEnemyMarker(
   ctx: CanvasRenderingContext2D,
-  w: number,
-  h: number,
+  view: Viewport,
   cam: Camera,
   from: { x: number; y: number },
   s: Ship,
 ): void {
-  const sx = (s.pos.x - cam.x) * cam.zoom + w / 2;
-  const sy = (s.pos.y - cam.y) * cam.zoom + h / 2;
+  const { width: w, height: h } = view;
+  const { length, height } = def(s, 'hull');
+  const { x: sx, y: sy, scale } = toScreen(cam, view, s.pos.x, s.pos.y);
   if (!onScreen(sx, sy, w, h)) {
     edgePointer(ctx, w, h, sx, sy, BAD, `${Math.hypot(s.pos.x - from.x, s.pos.y - from.y).toFixed(0)} m`);
     return;
   }
   const maxHp = def(s, 'health').max;
   const bw = 30 + maxHp * 0.24;
-  const by = sy - def(s, 'hull').length * 0.57 * cam.zoom - 12;
+  // Clear of her whichever way she lies, or in 3D clear of her masts.
+  const by = cam.tilt === null ? sy - length * 0.57 * scale - 12 : toScreen(cam, view, s.pos.x, s.pos.y, height + length * 0.7).y - 12;
   ctx.fillStyle = TEXT;
   ctx.font = `600 11px ${FONT}`;
   ctx.textAlign = 'center';
@@ -540,10 +541,9 @@ function drawJobs(ctx: CanvasRenderingContext2D, cx: number, cy: number, world: 
 }
 
 /** A note by the cursor saying why a click would do nothing, or what it would do. */
-function drawCursorNote(ctx: CanvasRenderingContext2D, w: number, h: number, cam: Camera, build: BuildView): void {
+function drawCursorNote(ctx: CanvasRenderingContext2D, view: Viewport, cam: Camera, build: BuildView): void {
   if (!build.note) return;
-  const sx = (build.x - cam.x) * cam.zoom + w / 2;
-  const sy = (build.y - cam.y) * cam.zoom + h / 2;
+  const { x: sx, y: sy } = toScreen(cam, view, build.x, build.y);
   ctx.font = `600 12px ${FONT}`;
   ctx.textBaseline = 'middle';
   const nw = ctx.measureText(build.note).width;
@@ -560,8 +560,9 @@ function drawCursorNote(ctx: CanvasRenderingContext2D, w: number, h: number, cam
  * The hammer in hand: a note by the cursor when the piece cannot go there, and, when its list
  * is open, the pieces it can build with what each costs. A click on one chooses it.
  */
-function drawHammer(ctx: CanvasRenderingContext2D, w: number, h: number, cam: Camera, plan: BuildView, menu: boolean, buttons: Button[]): void {
-  if (!menu) return drawCursorNote(ctx, w, h, cam, plan);
+function drawHammer(ctx: CanvasRenderingContext2D, view: Viewport, cam: Camera, plan: BuildView, menu: boolean, buttons: Button[]): void {
+  if (!menu) return drawCursorNote(ctx, view, cam, plan);
+  const { width: w, height: h } = view;
   const W = 280;
   const ROW = 46;
   const PAD = 10;

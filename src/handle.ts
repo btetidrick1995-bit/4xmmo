@@ -1,4 +1,4 @@
-import { cancelGestures, chooseMount, completeHolds, endHold, keyDown, keyUp, moveMouse, openContainer, pickPiece, release, say, select, setMuted, showMenu, zoomBy } from './actions.ts';
+import { cancelGestures, chooseMount, completeHolds, endHold, keyDown, keyUp, moveMouse, openContainer, pickPiece, release, say, select, setMuted, showMenu, turnCamera, zoomBy } from './actions.ts';
 import { buttonAt } from './buttons.ts';
 import type { Button } from './buttons.ts';
 import type { Press } from './events.ts';
@@ -44,6 +44,8 @@ export function handle(s: State, press: Press, buttons: readonly Button[]): Step
       return step(release(s));
     case 'wheel':
       return step(zoomBy(s, press.deltaY));
+    case 'turn':
+      return step(turnCamera(s, press.dx, press.dy));
     case 'blur':
       return step(cancelGestures(s));
   }

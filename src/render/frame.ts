@@ -1,10 +1,3 @@
-export interface Camera {
-  x: number;
-  y: number;
-  /** Pixels per metre. */
-  zoom: number;
-}
-
 /**
  * What the scene hands every painter: the canvas (already in world space, so
  * painters draw in metres), the game time, and the part of the world on screen.

@@ -1,9 +1,10 @@
+import { TILT_MAX, TILT_MIN } from './camera.ts';
 import type { Viewport } from './render/frame.ts';
 import { playerById } from './sim/game.ts';
 import type { GameEvent, World } from './sim/game.ts';
 import { inspect } from './sim/inspect.ts';
 import type { Ref } from './sim/inspect.ts';
-import { clamp } from './sim/math.ts';
+import { clamp, wrapAngle } from './sim/math.ts';
 import { nearContainer } from './sim/components/storage.ts';
 import { def } from './sim/kinds.ts';
 import type { KindId } from './sim/kinds.ts';
@@ -217,6 +218,7 @@ export function updateCamera(s: State): State {
   return {
     ...s,
     cam: {
+      ...cam,
       x: cam.x + (focus.x + focus.vx * lead - cam.x) * k,
       y: cam.y + (focus.y + focus.vy * lead - cam.y) * k,
       zoom: cam.zoom * Math.pow(s.zoom[mode(s.me)] / cam.zoom, 1 - Math.exp(-4 * s.dt)),
@@ -227,7 +229,14 @@ export function updateCamera(s: State): State {
 /** The scroll wheel: zoom in or out, for what the player is doing now. */
 export function zoomBy(s: State, deltaY: number): State {
   const m = mode(s.me);
-  return { ...s, zoom: { ...s.zoom, [m]: clamp(s.zoom[m] * Math.exp(-deltaY * 0.0015), 1.2, 24) } };
+  return { ...s, zoom: { ...s.zoom, [m]: clamp(s.zoom[m] * Math.exp(-deltaY * 0.0015), 1.2, s.cam.tilt === null ? 24 : 60) } };
+}
+
+/** Swing the 3D camera round what it looks at, by how far the mouse was dragged. The flat view does not turn. */
+export function turnCamera(s: State, dx: number, dy: number): State {
+  const { cam } = s;
+  if (cam.tilt === null) return s;
+  return { ...s, cam: { ...cam, turn: wrapAngle(cam.turn + dx * 0.006), tilt: clamp(cam.tilt + dy * 0.005, TILT_MIN, TILT_MAX) } };
 }
 
 /** One zoom for everything, at once (debug). */

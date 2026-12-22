@@ -3,6 +3,7 @@
 // the outputs that come back. Run with `npm run test:input`.
 import { chooseMount, closeStale, pinPointer, showMarks } from '../src/actions.ts';
 import type { Button } from '../src/buttons.ts';
+import { toScreen, toWorld } from '../src/camera.ts';
 import type { Press } from '../src/events.ts';
 import { handle } from '../src/handle.ts';
 import type { Output, Step } from '../src/outputs.ts';
@@ -250,6 +251,47 @@ const frame = (s: State, now: number, keyPresses: Press[] = [], events: GameEven
 }
 
 // --- A whole frame -------------------------------------------------------------------------
+// The 3D view: the same state, looked at from an eye that is somewhere.
+{
+  const deep = (g: ReturnType<typeof soloGame>): State => frozen(defaults(g, g.local.id, VIEW, 1000, false, true));
+  const g = soloGame(1, SEA);
+  g.maxEnemies = 0; g.ships = [g.player];
+  const s = deep(g);
+  // From the screen to the world and back is where it started, whichever way the camera looks.
+  let worst = 0;
+  for (const turn of [-1.57, 0.4, 2.5]) for (const tilt of [0.2, 0.7, 1.4]) for (const [x, y] of [[640, 400], [200, 700], [1100, 500]]) {
+    const cam = { ...s.cam, turn, tilt };
+    const on = toWorld(cam, VIEW, x, y);
+    const back = toScreen(cam, VIEW, on.x, on.y);
+    worst = Math.max(worst, Math.hypot(back.x - x, back.y - y));
+  }
+  const middle = toWorld(s.cam, VIEW, 640, 400);
+  const north = toScreen(s.cam, VIEW, s.cam.x, s.cam.y - 40);
+  const behind = toScreen(s.cam, VIEW, s.cam.x, s.cam.y + 5000);
+  check('in 3D the screen and the world agree on where things are', worst < 0.01 && Math.hypot(middle.x - s.cam.x, middle.y - s.cam.y) < 1e-6 && Math.abs(north.x - 640) < 1e-6 && north.y < 400 && north.scale < s.cam.zoom && behind.y > VIEW.height, `there and back within ${worst.toFixed(4)} px; a place to the north is higher up and smaller; one behind the camera is off the bottom`);
+
+  // A ship stands up out of the water: pointing at her masts is pointing at her.
+  const other = addShip(g, g.local, 'brig');
+  other.mooring = undefined;
+  other.pos.x = g.player.pos.x + 10; other.pos.y = g.player.pos.y - 90;
+  const t = deep(g);
+  const masts = toScreen(t.cam, VIEW, other.pos.x, other.pos.y, 10);
+  const at = pointerWorld({ ...t, mouse: masts } as State);
+  const beyond = toWorld(t.cam, VIEW, masts.x, masts.y);
+  const own = toScreen(t.cam, VIEW, g.player.pos.x, g.player.pos.y, 6);
+  const past = pointerWorld({ ...t, mouse: own } as State);
+  check('in 3D pointing at a ship\'s masts is pointing at her, and the ship you are aboard is looked past', Math.hypot(at.x - other.pos.x, at.y - other.pos.y) < 14 && Math.hypot(beyond.x - other.pos.x, beyond.y - other.pos.y) > 14 && Math.hypot(past.x - g.player.pos.x, past.y - g.player.pos.y) > 5, `${Math.hypot(at.x - other.pos.x, at.y - other.pos.y).toFixed(0)} m from her middle, where the sea under the mouse is ${Math.hypot(beyond.x - other.pos.x, beyond.y - other.pos.y).toFixed(0)} m past it`);
+
+  // Dragging turns the camera, and W then walks the way it looks. The flat view does neither.
+  const drag: Press = { on: 'turn', dx: 100, dy: -1000 };
+  const turned = play(s, [drag]).state;
+  const flat = play(atHelm(), [drag]).state;
+  const walker = play({ ...deep(soloGame()), cam: { ...s.cam, turn: 0 } } as State, [key('KeyW')]).state;
+  const walk = readInput(walker);
+  const walkFlat = readInput(play(ashore(), [key('KeyW')]).state);
+  check('in 3D a drag turns and tilts the camera, never under the sea, and W walks the way it looks', turned.cam.turn !== s.cam.turn && turned.cam.tilt! > 0 && flat.cam.turn === s.cam.turn && flat.cam.tilt === null && Math.abs(walk.moveX! - 1) < 1e-9 && Math.abs(walk.moveY!) < 1e-9 && walkFlat.moveX === 0 && walkFlat.moveY === -1, `turned ${(turned.cam.turn - s.cam.turn).toFixed(2)}, tilt ${turned.cam.tilt}; looking east, W walks (${walk.moveX!.toFixed(1)}, ${walk.moveY!.toFixed(1)})`);
+}
+
 {
   // F aboard: a tap is the usual action, a hold is the other one, and never both.
   const s = atHelm();

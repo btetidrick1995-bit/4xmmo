@@ -1,8 +1,10 @@
 import type { BuildView } from './build.ts';
+import { sightThrough, toWorld } from './camera.ts';
 import { crewed } from './sim/game.ts';
 import type { Player, PlayerInput, World } from './sim/game.ts';
 import { hasFitted, hasTurret } from './sim/components/guns.ts';
-import { ships } from './sim/components/hull.ts';
+import { pointInHull, ships } from './sim/components/hull.ts';
+import { def } from './sim/kinds.ts';
 import type { Ship } from './sim/components/hull.ts';
 import { BLAST_RADIUS, canThrow, landing, THROW_RANGE } from './sim/components/thrower.ts';
 import { inspect, pickAt } from './sim/inspect.ts';
@@ -23,8 +25,36 @@ export function mode(me: Player): 'ship' | 'deck' | 'foot' {
 /** The world point under the cursor. */
 export function pointerWorld(s: State): { x: number; y: number } {
   if (s.pinned) return s.pinned;
-  // The canvas fills the view, and the camera looks at its middle.
-  return { x: s.cam.x + (s.mouse.x - s.viewport.width / 2) / s.cam.zoom, y: s.cam.y + (s.mouse.y - s.viewport.height / 2) / s.cam.zoom };
+  // In 3D a ship stands up out of the water, so pointing at her side or her masts is pointing at her, and not at the sea behind.
+  return shipInSight(s) ?? toWorld(s.cam, s.viewport, s.mouse.x, s.mouse.y);
+}
+
+/** Above the height of a hull, this much of a ship's length counts as her too: her masts, or what stands on her deck. */
+const STANDS = 0.35;
+
+/** The place where the line of sight through the mouse first meets a ship in 3D, or null if it meets none. The ship the player is aboard is looked past. */
+function shipInSight(s: State): { x: number; y: number } | null {
+  if (s.cam.tilt === null) return null;
+  const { eye, way } = sightThrough(s.cam, s.viewport, s.mouse.x, s.mouse.y);
+  if (way[2] >= 0) return null;
+  let first: { x: number; y: number } | null = null;
+  let nearest = Infinity;
+  for (const ship of ships(s.world)) {
+    if ((ship === s.me.ship && isAboard(s.me.person)) || ship.hull.sinking > 0) continue;
+    const { height, length } = def(ship, 'hull');
+    const top = height + length * STANDS;
+    // From the height of her masts down to the water, a few steps along the line.
+    for (let i = 0; i <= 8; i++) {
+      const t = (top * (1 - i / 8) - eye[2]) / way[2];
+      if (t < 0 || t >= nearest) continue;
+      const [x, y] = [eye[0] + way[0] * t, eye[1] + way[1] * t];
+      if (!pointInHull(ship, x, y, 0)) continue;
+      nearest = t;
+      first = { x, y };
+      break;
+    }
+  }
+  return first;
 }
 
 /** Whatever is under a world point. Small things get a few pixels of grace so they stay clickable zoomed out. */
@@ -148,5 +178,8 @@ export function readInput(s: State): PlayerInput {
   if (isAtHelm(c)) return hasTurret(s.me.ship) ? { turn: x, aimAt: pointerWorld(s) } : { turn: x };
   // Aim from the character toward the cursor, in world terms.
   const at = pointerWorld(s);
-  return { turn: 0, moveX: x, moveY: y, attack: s.attacking, aim: s.attacking ? Math.atan2(at.y - c.pos.y, at.x - c.pos.x) : undefined };
+  // Up on the screen is the way the camera looks, which in the flat view is north.
+  const { turn, tilt } = s.cam;
+  const [moveX, moveY] = tilt === null ? [x, y] : [-y * Math.cos(turn) - x * Math.sin(turn), -y * Math.sin(turn) + x * Math.cos(turn)];
+  return { turn: 0, moveX, moveY, attack: s.attacking, aim: s.attacking ? Math.atan2(at.y - c.pos.y, at.x - c.pos.x) : undefined };
 }
