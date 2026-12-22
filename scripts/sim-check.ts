@@ -1038,6 +1038,19 @@ check('out of range falls short', far.hulk.health.hp === def(far.hulk, 'health')
     run(both, 1.2);
     check('launching a torpedo does not turn a turret that is still swinging', launched && Math.abs(both.ship.guns.mounts[0].train - 1.5) < 1e-6 && Math.abs(both.ship.guns.mounts[2].train - 0.3) < 1e-6, `forward turret trained ${both.ship.guns.mounts[0].train.toFixed(2)}, starboard tube ${both.ship.guns.mounts[2].train.toFixed(2)}`);
 
+    // At the helm, her turrets follow the point the player gives, without firing; one that cannot be reached is followed as far as the arc goes.
+    const led = lone('destroyer');
+    const spot = from(led.ship, led.mounts[0], 1, 150);
+    const lead = (aimAt: { x: number; y: number }, seconds: number) => { for (let n = 0; n < seconds / STEP; n++) tick(led.g, { turn: 0, aimAt }, STEP); return led.ship.guns.mounts.map((g) => g.train); };
+    const after = lead(spot, 0.2)[0];
+    const on = lead(spot, 2);
+    const silent = shots(led.g).length === 0;
+    const left = (() => { run(led, 1); return led.ship.guns.mounts[0].train; })();
+    const astern = lead(from(led.ship, led.mounts[0], 3, 150), 3)[0];
+    const junk = lead({ x: NaN, y: 0 }, 0.5)[0];
+    check('her turrets follow the point the player gives at their own rate, and her tubes do not', Math.abs(after - rate * 0.2) < 0.03 && Math.abs(on[0] - 1) < 1e-6 && on[3] !== 0 && on[1] === 0 && on[2] === 0 && silent && left === on[0], `forward turret after 0.2 s ${after.toFixed(2)}, then ${on[0].toFixed(2)}; after turret ${on[3].toFixed(2)}; tubes ${on[1]} and ${on[2]}; nothing fired: ${silent}; given no point it stays: ${left.toFixed(2)}`);
+    check('a turret follows no further than its arc, and a point that is not a number is no point', astern === led.mounts[0].arc && junk === astern, `a point astern: ${astern}; then one that is not a number: ${junk}`);
+
     // She turns so that it no longer bears before it gets there: it does not waste the shell.
     const lost = one();
     const edge = from(lost.ship, lost.mounts[0], 2.2, 150);

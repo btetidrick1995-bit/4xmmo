@@ -69,6 +69,8 @@ export function stepAttack(game: Game, e: Entity & { intent: Intent }, order: At
 
   // In the ship's own frame: how far out to starboard the aim point lies, which side she turns to face it.
   const abeam = -dx * Math.sin(ship.heading) + dy * Math.cos(ship.heading);
+  // Her turrets are kept on the other ship as she closes, so that they are ready when she is in range.
+  e.intent.aimAt = { x: ship.pos.x + dx, y: ship.pos.y + dy };
   // Within range, whatever guns can bear on it fire.
   if (range < FIRE) orderFire(ship, ship.pos.x + dx, ship.pos.y + dy, 'gun');
 

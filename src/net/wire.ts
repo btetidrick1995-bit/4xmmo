@@ -19,7 +19,7 @@ import type { Guns } from '../sim/components/guns.ts';
 // Client -> server:  hello, then input (the held controls) and cmd (one-off actions).
 // Server -> client:  welcome, then snap (the world as you may see it) several times a second.
 
-export const PROTOCOL_VERSION = 26;
+export const PROTOCOL_VERSION = 27;
 export const TICK_HZ = 60;
 export const SNAPSHOT_HZ = 20;
 export const MAX_PLAYERS = 20;
@@ -40,6 +40,7 @@ export interface InputMessage {
   moveY: number;
   attack: boolean;
   aim: number | null;
+  aimAt: { x: number; y: number } | null;
 }
 
 export interface CommandMessage {

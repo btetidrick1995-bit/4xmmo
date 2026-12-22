@@ -42,7 +42,7 @@ interface Client {
   seq: number;
   /** The world as this client last saw it. */
   game(): World & Viewpoint;
-  input(i: { turn?: number; moveX?: number; moveY?: number; attack?: boolean; aim?: number | null }): void;
+  input(i: { turn?: number; moveX?: number; moveY?: number; attack?: boolean; aim?: number | null; aimAt?: unknown }): void;
   cmd(c: Command | Record<string, unknown>): void;
 }
 
@@ -55,7 +55,7 @@ async function connect(who: string, hello: Record<string, unknown> | null = {}, 
       const world = decode(snap, c.standing);
       return seenBy(world, playerById(world, snap.you)!);
     },
-    input: (i) => ws.send(JSON.stringify({ t: 'input', seq: ++c.seq, turn: 0, moveX: 0, moveY: 0, attack: false, aim: null, ...i })),
+    input: (i) => ws.send(JSON.stringify({ t: 'input', seq: ++c.seq, turn: 0, moveX: 0, moveY: 0, attack: false, aim: null, aimAt: null, ...i })),
     cmd: (cmd) => ws.send(JSON.stringify({ t: 'cmd', cmd })),
   };
   ws.onmessage = (ev) => {
@@ -204,6 +204,20 @@ const b = await connect('Bart');
   await sleep(600);
   const shots = b.snaps.slice(before).flatMap((s) => s.events).filter((e) => e.type === 'fire').length;
   check('a broadside is seen and heard by the other player', shots >= 4, `${shots} guns reported to Bart`);
+}
+
+// --- The point turrets follow ------------------------------------------------------------
+{
+  const held = () => server.game.players.find((p) => p.name === 'Anne')!.input.aimAt;
+  a.input({ aimAt: { x: 12.5, y: -40 } });
+  await sleep(100);
+  const good = held();
+  a.input({ aimAt: 'nonsense' });
+  await sleep(100);
+  const bad = a.snaps.length;
+  a.input({});
+  await sleep(200);
+  check('the point her turrets are to follow reaches the server, and nonsense in its place does no harm', good?.x === 12.5 && good.y === -40 && held() === undefined && a.snaps.length > bad, `held: ${JSON.stringify(good)}; then none: ${held() === undefined}; snapshots still arriving: ${a.snaps.length > bad}`);
 }
 
 // --- What a client may and may not do ---------------------------------------------------

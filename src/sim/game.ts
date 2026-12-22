@@ -141,6 +141,8 @@ export interface PlayerInput {
   moveY?: number;
   /** Swing at whatever is in front of you (on foot only). */
   attack?: boolean;
+  /** The point in the world her turrets are to follow, while at the helm of a ship that has any. */
+  aimAt?: { x: number; y: number };
   /** World angle to swing toward. Without it, a swing faces the nearest creature in range. */
   aim?: number;
 }

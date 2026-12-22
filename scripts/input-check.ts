@@ -208,6 +208,10 @@ const frame = (s: State, now: number, keyPresses: Press[] = [], events: GameEven
   const aimed = pointerWorld({ ...s, mouse: { x: 300, y: 200 } } as State);
   const shot = fired[0] as { c: string; x: number; y: number } | undefined;
   check('at the helm a left click fires at the point under the mouse', fired.length === 1 && shot?.c === 'fire' && Math.abs(shot.x - aimed.x) < 0.01 && Math.abs(shot.y - aimed.y) < 0.01, `sent ${JSON.stringify(shot)}; the mouse is over ${aimed.x.toFixed(1)}, ${aimed.y.toFixed(1)}`);
+  const steel = play(client(soloGame(1, SEA, 'destroyer')), [{ on: 'mouse', x: 300, y: 200 }]).state;
+  const [follow, under] = [readInput(steel).aimAt, pointerWorld(steel)];
+  const unled = readInput(play(s, [{ on: 'mouse', x: 300, y: 200 }]).state).aimAt;
+  check('at the helm of a ship with turrets they are sent the point under the mouse to follow, and a ship with none sends no point', follow?.x === under.x && follow.y === under.y && unled === undefined, `a destroyer: ${JSON.stringify(follow)}; a brig: ${JSON.stringify(unled)}`);
   const shifted = sent(play(s, [{ on: 'mouse', x: 300, y: 200 }, click(0, true)]));
   const keys = sent(play(s, [key('KeyQ'), key('KeyE'), key('Space')]));
   check('with Shift the click does not fire, and Q, E and Space no longer do', shifted.every((c) => c.c !== 'fire') && keys.length === 0, `shift-click sent ${JSON.stringify(shifted)}; the keys sent ${keys.length}`);

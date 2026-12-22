@@ -208,7 +208,7 @@ export async function startServer(port: number, store: Store, onCrash: () => voi
         if (typeof msg.seq !== 'number' || msg.seq <= session.ack) return;
         session.ack = msg.seq;
         // The rules limit these to what a hand can do; here they only need to be the right shape.
-        session.player.input = { turn: Number(msg.turn) || 0, moveX: Number(msg.moveX) || 0, moveY: Number(msg.moveY) || 0, attack: msg.attack === true, aim: typeof msg.aim === 'number' ? msg.aim : undefined };
+        session.player.input = { turn: Number(msg.turn) || 0, moveX: Number(msg.moveX) || 0, moveY: Number(msg.moveY) || 0, attack: msg.attack === true, aim: typeof msg.aim === 'number' ? msg.aim : undefined, aimAt: msg.aimAt ? { x: Number(msg.aimAt.x), y: Number(msg.aimAt.y) } : undefined };
       } else if (msg.t === 'cmd') {
         queueCommand(game, session.player, msg.cmd);
       }

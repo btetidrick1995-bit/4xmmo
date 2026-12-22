@@ -12,8 +12,8 @@ import type { Ship } from './hull.ts';
 // Guns: a ship's guns. Each stands on a mount, a place on her that it turns about, faces a way
 // and can swing a little either side of it, and loads on its own. Its muzzle is its own length
 // out from the mount, the way the gun points now: it stays swung the way it last fired. A cannon
-// or a tube is pointed as it fires, at once. A turret takes time to swing round, and an order to
-// fire waits until it points at the aim. A mount may be empty: there is room for a gun there and none stands on
+// or a tube is pointed as it fires, at once. A turret takes time to swing round: it follows
+// the point its ship's intent gives, and an order to fire waits until it points at the aim. A mount may be empty: there is room for a gun there and none stands on
 // it, and it is passed over by everything that loads, fires or measures her guns. What a gun is (how long it takes to load, how far it
 // throws, what it fires) is its row in `kinds/guns.ts`. A ship is ordered to fire at a point:
 // every gun that can bear on it and is loaded goes off, one after another from the bow.
@@ -51,7 +51,7 @@ export interface Gun {
   reload: number;
   /** Seconds until it fires, if it has been ordered to; -1 if it has not. */
   fireIn: number;
-  /** How far it is swung from the way its mount faces, in radians: negative toward her port hand of that, positive toward her starboard, and never more than the mount's arc. A cannon or a tube is swung as it fires; a turret swings at its own rate once it is ordered to fire. Either stays where it fired. 0 for a gun that has not fired since it was put there. */
+  /** How far it is swung from the way its mount faces, in radians: negative toward her port hand of that, positive toward her starboard, and never more than the mount's arc. A cannon or a tube is swung as it fires; a turret swings at its own rate, after the point it follows or to the aim it is ordered to fire at. Either stays where it was last pointed. 0 for a gun that has not fired since it was put there. */
   train: number;
 }
 
@@ -255,6 +255,11 @@ function swings(g: Gun): boolean {
   return g.gun !== null && (GUNS[g.gun] as GunDef).swing !== undefined;
 }
 
+/** Has she any gun that takes time to swing, and so is worth pointing before it fires? */
+export function hasTurret(ship: Ship): boolean {
+  return ship.guns.mounts.some(swings);
+}
+
 /** Would the gun on this mount take an order to fire now? One that is ready would, and so would one still swinging to an aim, which turns to the new one instead. */
 export function takesOrder(g: Gun): boolean {
   return gunReady(g) || (g.fireIn >= 0 && swings(g));
@@ -295,10 +300,16 @@ function swingTo(ship: Ship, m: Mount, at: { x: number; y: number }): number {
   return clamp(wrapAngle(Math.atan2(at.y - about.y, at.x - about.x) - (ship.heading + m.face)), -m.arc, m.arc);
 }
 
+/** Swing a gun toward being trained at `want`, by no more than `most`. */
+function train(g: Gun, want: number, most: number): void {
+  g.train += clamp(want - g.train, -most, most);
+}
+
 /**
  * Every ship's guns: one that is loading loads, and one that has been ordered to fire fires when
  * its time comes. A turret swings toward the aim meanwhile, and does not fire until it points
  * there; if the ship turns so that it no longer bears, its order is dropped and it stays loaded.
+ * With no order, loaded or not, it follows the point its ship's intent gives, as far round as its arc lets it.
  * An empty mount is passed over.
  */
 export function stepGuns(game: Game, dt: number): void {
@@ -308,8 +319,11 @@ export function stepGuns(game: Game, dt: number): void {
       const g = s.guns.mounts[i];
       if (g.gun === null) continue;
       if (g.reload > 0) g.reload = Math.max(0, g.reload - dt);
-      if (g.fireIn < 0) continue;
       const gun: GunDef = GUNS[g.gun];
+      if (g.fireIn < 0) {
+        if (gun.swing !== undefined && s.intent?.aimAt && s.hull.sinking === 0) train(g, swingTo(s, mounts[i], s.intent.aimAt), gun.swing * dt);
+        continue;
+      }
       const aim = mounts[i].type === 'tube' ? s.guns.tubeAim : s.guns.aim;
       // Held at 0 when its time has come, since a turret may have further to swing.
       g.fireIn = Math.max(0, g.fireIn - dt);
@@ -319,7 +333,7 @@ export function stepGuns(game: Game, dt: number): void {
           continue;
         }
         const want = swingTo(s, mounts[i], aim);
-        g.train += clamp(want - g.train, -gun.swing * dt, gun.swing * dt);
+        train(g, want, gun.swing * dt);
         if (Math.abs(want - g.train) > ON_AIM) continue;
       }
       if (g.fireIn > 0) continue;

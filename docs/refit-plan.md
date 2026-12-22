@@ -283,4 +283,4 @@ muzzle(): a = m.face + g.train
 gun pass: ctx.rotate(m.face + g.train)
 ```
 
-- Later, as its own step: guns follow the cursor before firing. The aim point travels with the player's held controls, `stepGuns` eases each `train` toward it at a rate from the gun's row, and the AI writes the same field.
+- Done since, for turrets: they follow the cursor before firing. The point travels with the player's held controls as `aimAt`, `stepGuns` eases each `train` toward it at `swing` from the gun's row, and the attack order writes the same field of the intent. A cannon still snaps as it fires.

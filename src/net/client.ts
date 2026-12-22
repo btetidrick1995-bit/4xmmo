@@ -11,6 +11,8 @@ import type { InputMessage, ServerMessage, Snapshot } from './wire.ts';
 // drawn smoothly between them. It never decides anything about the world.
 
 const INTERVAL = 1000 / SNAPSHOT_HZ;
+/** To the nearest tenth of a metre, which is near enough to point a turret by. */
+const tenth = (v: number) => Math.round(v * 10) / 10;
 
 export class Connection {
   /** 'connecting' until the first picture arrives; 'closed' carries the reason. */
@@ -76,10 +78,10 @@ export class Connection {
   /** Tell the server the controls: at once when they change, and a few times a second regardless. */
   input(input: PlayerInput, now: number): void {
     if (this.ws.readyState !== WebSocket.OPEN) return;
-    const body = { turn: input.turn, moveX: input.moveX ?? 0, moveY: input.moveY ?? 0, attack: input.attack ?? false, aim: input.aim ?? null };
+    const body = { turn: input.turn, moveX: input.moveX ?? 0, moveY: input.moveY ?? 0, attack: input.attack ?? false, aim: input.aim ?? null, aimAt: input.aimAt ? { x: tenth(input.aimAt.x), y: tenth(input.aimAt.y) } : null };
     const text = JSON.stringify(body);
-    // While aiming, the angle changes every frame: 30 a second is plenty.
-    const wait = text === this.sent ? 250 : body.attack ? 33 : 0;
+    // While aiming, on foot or with turrets, the aim changes every frame: 30 a second is plenty.
+    const wait = text === this.sent ? 250 : body.attack || body.aimAt ? 33 : 0;
     if (now - this.sentAt < wait) return;
     this.sent = text;
     this.sentAt = now;

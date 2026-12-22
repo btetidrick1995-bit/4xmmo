@@ -16,6 +16,8 @@ export interface Intent {
   anchor: boolean;
   /** Take into her hold whatever loose goods she passes over. For a ship. */
   gather: boolean;
+  /** The point in the world her turrets are to be kept pointing at. Without one they stay as they are. For a ship. */
+  aimAt?: { x: number; y: number };
   /** Which way to walk or swim, in the world's axes (x east, y south). No longer than 1. */
   moveX: number;
   moveY: number;
@@ -75,6 +77,10 @@ export function stepPilots(game: Game): void {
     }
     // With her owner aboard she takes in what she passes over, whoever has the wheel.
     s.intent.gather = true;
-    if (isAtHelm(owner.person)) s.intent.turn = clampUnit(owner.input.turn);
+    if (isAtHelm(owner.person)) {
+      s.intent.turn = clampUnit(owner.input.turn);
+      const { aimAt } = owner.input;
+      if (aimAt && Number.isFinite(aimAt.x) && Number.isFinite(aimAt.y)) s.intent.aimAt = { x: aimAt.x, y: aimAt.y };
+    }
   }
 }

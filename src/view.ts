@@ -1,7 +1,7 @@
 import type { BuildView } from './build.ts';
 import { crewed } from './sim/game.ts';
 import type { Player, PlayerInput, World } from './sim/game.ts';
-import { hasFitted } from './sim/components/guns.ts';
+import { hasFitted, hasTurret } from './sim/components/guns.ts';
 import { ships } from './sim/components/hull.ts';
 import type { Ship } from './sim/components/hull.ts';
 import { BLAST_RADIUS, canThrow, landing, THROW_RANGE } from './sim/components/thrower.ts';
@@ -144,7 +144,8 @@ export function readInput(s: State): PlayerInput {
   const x = axis(s.keys, ['KeyA', 'ArrowLeft'], ['KeyD', 'ArrowRight']);
   const y = axis(s.keys, ['KeyW', 'ArrowUp'], ['KeyS', 'ArrowDown']);
   const c = s.me.person;
-  if (isAtHelm(c)) return { turn: x };
+  // At the helm her turrets, if she has any, follow the cursor.
+  if (isAtHelm(c)) return hasTurret(s.me.ship) ? { turn: x, aimAt: pointerWorld(s) } : { turn: x };
   // Aim from the character toward the cursor, in world terms.
   const at = pointerWorld(s);
   return { turn: 0, moveX: x, moveY: y, attack: s.attacking, aim: s.attacking ? Math.atan2(at.y - c.pos.y, at.x - c.pos.x) : undefined };
