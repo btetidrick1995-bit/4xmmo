@@ -22,8 +22,7 @@ export const SHIPS = {
     sails: { speed: 1.25, accel: 1.4, turn: 1.5, masts: [{ x: 1.5, yard: 6 }] },
     health: { max: 50 },
     guns: { mounts: broadside('light-cannon', [3, -3], 6) },
-    storage: { capacity: 1000 },
-    patrol: { behaviour: 'flee', weight: 4, cargo: [4, 9] },
+    patrol: { behaviour: 'flee', weight: 4 },
   },
   /** A small ship with room to grow: three mounts a side, and a gun on only the foremost of each when she is new. Nobody sails one but a player, and she has no price, since nothing is changed for her. */
   cutter: {
@@ -33,7 +32,6 @@ export const SHIPS = {
     sails: { speed: 1.25, accel: 1.4, turn: 1.5, masts: [{ x: 1.5, yard: 6 }] },
     health: { max: 50 },
     guns: { mounts: broadside('light-cannon', [4, 0, -4], 6, [0]) },
-    storage: { capacity: 1000 },
   },
   /** The all-rounder. Also what a player starts with. */
   brig: {
@@ -51,8 +49,7 @@ export const SHIPS = {
     },
     health: { max: 100 },
     guns: { mounts: broadside('cannon', [5.5, 1, -3.5, -8], 8) },
-    storage: { capacity: 2500 },
-    patrol: { behaviour: 'wander', weight: 4, cargo: [12, 24] },
+    patrol: { behaviour: 'wander', weight: 4 },
   },
   /** Huge, slow and very hard to sink. Holds its course. */
   galleon: {
@@ -71,8 +68,7 @@ export const SHIPS = {
     },
     health: { max: 240 },
     guns: { mounts: broadside('heavy-cannon', [14, 9.5, 5, 0.5, -4, -8.5, -13], 12) },
-    storage: { capacity: 8000 },
-    patrol: { behaviour: 'steady', weight: 2, cargo: [40, 70] },
+    patrol: { behaviour: 'steady', weight: 2 },
   },
   /** A corsair of no period: a gun bastion swelling from her side at every gun, an iron ram and two horns astern. Her guns swing wide. Nobody sails one but a player, for now. */
   reaver: {
@@ -112,7 +108,6 @@ export const SHIPS = {
         { x, y: muzzle - GUNS.cannon.length, face: Math.PI / 2, arc: 0.9, type: 'gun' as const, takes: 2 as const, standard: 'cannon' as const },
       ]),
     },
-    storage: { capacity: 2000 },
   },
   /**
    * A steel ship of the 1900s, and the first with no masts: long, narrow and fast, and slow to turn.
@@ -168,6 +163,5 @@ export const SHIPS = {
         { x: -17, y: 0, face: Math.PI, arc: 2.3, type: 'turret', takes: 2, standard: 'deck-gun' },
       ],
     },
-    storage: { capacity: 2500 },
   },
 } satisfies Record<string, KindDef>;

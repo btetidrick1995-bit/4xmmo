@@ -11,8 +11,6 @@ import { stepBullets } from './components/bullet.ts';
 import { stepBursts } from './components/burst.ts';
 import { stepCannonballs } from './components/cannonball.ts';
 import { stepTorpedoes } from './components/torpedo.ts';
-import { stepDrift } from './components/drift.ts';
-import { stepStacks } from './components/stack.ts';
 import { remove, sweep } from './entities.ts';
 import type { Entity } from './entities.ts';
 import { def } from './kinds.ts';
@@ -58,9 +56,7 @@ type Happening =
   | { type: 'creature-hit'; x: number; y: number }
   | { type: 'creature-die'; x: number; y: number }
   | { type: 'player-hit'; x: number; y: number }
-  | { type: 'player-die'; x: number; y: number; player: number }
-  | { type: 'pickup'; item: ItemId; qty: number; into: 'hold' | 'pack' }
-  | { type: 'no-room'; item: ItemId; into: 'hold' | 'pack' };
+  | { type: 'player-die'; x: number; y: number; player: number };
 
 /** `to` names the one player an event concerns; without it, everyone in sight hears of it. */
 export type GameEvent = Happening & { to?: number };
@@ -387,8 +383,6 @@ export function stepGame(game: Game, dt: number): void {
   stepTorpedoes(game, dt);
   stepThrowers(game, dt);
   stepBursts(game, dt);
-  stepDrift(game, dt);
-  stepStacks(game, dt);
   removeSunk(game);
   respawnEnemies(game, dt);
   sweep(game);

@@ -38,7 +38,7 @@ src/sim/        the rules of the world; shared by client and server; no DOM, no 
   game.ts       the world, the players, and the tick as one ordered list
   entities.ts   Entity, create(), remove(), each()
   kinds.ts      KindDef, KINDS and the start-up check
-  kinds/        one file per family of kind: ships, people, creatures, nature, projectiles, drops, weapons, guns
+  kinds/        one file per family of kind: ships, people, creatures, nature, projectiles, weapons, guns
   islands.ts    the land: generated islands, pieces made by hand, and the shoreline questions
   shapes.ts     the shapes land and footprints are made of
   chunks.ts     putting trees and rocks into the world, a square of it at a time
@@ -55,7 +55,7 @@ src/render3d/   the world, drawn in 3D with three.js
   batches.ts    everything of one shape is drawn in one go, however many there are
   ships.ts      how each ship is built; ship.ts puts one down where she is
   effects.ts    smoke, splashes and flashes; sea.ts has the wakes
-  things.ts     painters of people, creatures, trees, goods and shot
+  things.ts     painters of people, creatures, trees and shot
   aim.ts        the water her guns reach, and the ring at the cursor that shows them loading
   marks.ts      lines laid over the world on the HUD's canvas: orders, what is selected
 src/camera.ts   where a place is on the screen and back
@@ -88,7 +88,7 @@ Supporting conventions:
 
 An entity component system, written by hand. `docs/ecs-plan.md` has the reasoning and the sources.
 
-1. **An entity** is a plain object in `world.entities` with an id, a kind, and whichever components that sort of thing has. Ships, people, creatures, projectiles and loose goods are all entities.
+1. **An entity** is a plain object in `world.entities` with an id, a kind, and whichever components that sort of thing has. Ships, people, creatures, trees and projectiles are all entities.
 2. **A kind** is a row of data in `src/sim/kinds/`: which components that sort of thing has, and their numbers. A new kind is a new row. It should need no change to a system.
 3. **A component** is one file in `src/sim/components/`. It holds the numbers a kind gives it (`HullDef`), the state an entity holds for it (`Hull`), the system that steps it (`stepSinking`), and the questions asked of it (`pointInHull`).
 4. **A component's state is assigned only in its own file.** Other code calls a function there: `hurt(health, 8)`, `place(pos, x, y)`, `orderSail(sails, 2)`. The one exception is `intent`: whatever decides for an entity (`stepPilots`, `stepPatrols`, an order) writes its fields directly.
@@ -118,7 +118,7 @@ These words are used with their usual meaning, and each has exactly one meaning 
 | Term | Meaning | In code |
 |---|---|---|
 | **Entity** | One thing in the world: this brig, that crab. An id, a kind, and its components. | `Entity`, `game.entities`, `src/sim/entities.ts` |
-| **Component** | One aspect of an entity: a hull, health, storage, guns. A kind holds the component's definition; an entity holds its state. Both go by the same name. | `src/sim/components/health.ts` exports `HealthDef` and `Health` |
+| **Component** | One aspect of an entity: a hull, health, sails, guns. A kind holds the component's definition; an entity holds its state. Both go by the same name. | `src/sim/components/health.ts` exports `HealthDef` and `Health` |
 | **System** | A function that runs one rule over every entity with certain components, once a tick. | functions named `step…`, listed in `stepGame` |
 | **Kind** | A sort of entity: a brig, a crab, a tree. Data, written once, never changed while the game runs. | `KindDef`, `KindId`, `KINDS`, `src/sim/kinds/` |
 | **Tick** | One advance of the world by the server. | `stepGame` |
@@ -126,7 +126,7 @@ These words are used with their usual meaning, and each has exactly one meaning 
 | **Spot** | Something on a ship that can be broken: a mast, a gun, a funnel, her rudder. A kind has a list of them; a ship holds what has been done to each. | `spotsOf`, `entity.breakage`, `src/sim/components/breakage.ts` |
 | **Order** | What a player has told a unit to do. Queued on the unit. | `Order`, `src/sim/orders/` |
 | **Command** | What a client sends the server. Some commands give orders. | `Command`, `applyCommand` |
-| **Storage** | Goods held by an entity: a hold, a pack. | `entity.storage`, `Storage` |
+| **Storage** | What a person carries: their pack. | `entity.storage`, `Storage` |
 | **Store** | Where the server saves what must outlive a restart. | `server/store.ts` |
 | **World** | What a client may be shown: the entities, the players. | `World` |
 | **Game** | The world, and what only the server needs to run it. | `Game extends World` |

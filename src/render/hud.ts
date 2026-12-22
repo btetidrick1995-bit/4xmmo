@@ -68,7 +68,7 @@ export function drawHud(ctx: CanvasRenderingContext2D, state: State): Button[] {
 }
 
 // --- Toasts ----------------------------------------------------------------------
-// Short messages that float up from the bottom of the screen, e.g. "+3 Timber".
+// Short messages that float up from the bottom of the screen, e.g. "A gun is knocked out".
 
 const TOAST_TONES: Record<Toast['tone'], string> = { plain: TEXT, good: '#8fe38a', warn: WARN, bad: BAD };
 

@@ -15,7 +15,6 @@ import type { Patrol } from './components/patrol.ts';
 import type { Place } from './components/place.ts';
 import type { Pos } from './components/pos.ts';
 import type { Sails } from './components/sails.ts';
-import type { Stack } from './components/stack.ts';
 import type { Thrower } from './components/thrower.ts';
 import type { Torpedo } from './components/torpedo.ts';
 import type { World } from './game.ts';
@@ -58,7 +57,6 @@ export interface Entity {
   place?: Place;
   pos?: Pos;
   sails?: Sails;
-  stack?: Stack;
   storage?: Storage;
   thrower?: Thrower;
   torpedo?: Torpedo;
@@ -92,7 +90,7 @@ export function sweep(world: World): void {
  * it away, so the entities that have one can be kept in a list. A component that comes and goes,
  * as `patrol` and `orders` do, must not be named here.
  */
-const LASTING = ['bullet', 'cannonball', 'creature', 'fighter', 'flight', 'guns', 'hull', 'place', 'sails', 'stack', 'thrower', 'torpedo'] as const satisfies Component[];
+const LASTING = ['bullet', 'cannonball', 'creature', 'fighter', 'flight', 'guns', 'hull', 'place', 'sails', 'thrower', 'torpedo'] as const satisfies Component[];
 type Lasting = (typeof LASTING)[number];
 const lasts = (k: Component): k is Lasting => (LASTING as readonly Component[]).includes(k);
 

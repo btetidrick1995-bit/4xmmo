@@ -53,7 +53,7 @@ function snapshotPlayer(game: Game, p: Player): SavedPlayer {
   const ships = fleet(game, p);
   return {
     kills: p.kills,
-    ships: ships.map((s) => ({ cls: kindDef(s.kind).name, x: s.pos.x, y: s.pos.y, heading: s.heading, hp: s.health.hp, hold: { ...s.storage.items }, guns: s.guns.mounts.map((gun) => gun.gun), parts: { ...s.sails.fitted } })),
+    ships: ships.map((s) => ({ cls: kindDef(s.kind).name, x: s.pos.x, y: s.pos.y, heading: s.heading, hp: s.health.hp, guns: s.guns.mounts.map((gun) => gun.gun), parts: { ...s.sails.fitted } })),
     current: Math.max(0, ships.indexOf(p.ship)),
     person: { x: c.pos.x, y: c.pos.y, heading: c.heading, hp: c.health.hp, pack: { ...c.storage.items }, place: c.place.at === 'helm' ? { at: 'helm' } : c.place.at === 'deck' ? { at: 'deck', x: c.place.x, y: c.place.y } : { at: 'ashore' } },
   };
@@ -72,7 +72,6 @@ const shipNamed = (name: string | undefined) => SHIP_KINDS.find((kind) => kindDe
 /** Put a ship back where she was left. She arrives stopped, sails furled. */
 function restoreShip(s: Ship, saved: SavedShip): void {
   restoreHealth(s.health, def(s, 'health'), saved.hp);
-  restoreItems(s.storage, saved.hold);
   restoreGuns(s.guns, def(s, 'guns'), saved.guns);
   restoreParts(s.sails, saved.parts);
   place(s.pos, saved.x, saved.y);

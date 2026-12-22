@@ -18,7 +18,6 @@ import { deckUnder, shipMatrix } from './ship.ts';
 // what lies loose and what flies.
 
 const SKIN = '#e1b48c';
-const WOOD = '#8a6238';
 const DARK = '#3a2616';
 
 /** Someone, on the ground, in the water or on a deck. `ship` is the one they are aboard. */
@@ -125,27 +124,6 @@ export function paintRock(b: Brush, e: With<'pos'>): void {
   if (!near(b, e.pos, 900)) return;
   const r = hash2(e.pos.x, e.pos.y, 5);
   b.batches.put(LUMP, matrix(e.pos.x, e.pos.y, groundHeight(e.pos.x, e.pos.y) + 0.4, r * 6.3, [1.5, 1 + r * 0.5, 1.3]), colour(r > 0.5 ? '#7c7682' : '#8b8b85'));
-}
-
-/** Loose goods: a crate banded in their colour, a bundle, or a weapon. */
-export function paintDrop(b: Brush, e: With<'pos' | 'stack'>): void {
-  if (!near(b, e.pos, 900)) return;
-  const item = ITEMS[e.stack.item];
-  const land = groundHeight(e.pos.x, e.pos.y) > 0.05;
-  const bob = land ? 0 : Math.sin(b.t * 2 + e.id) * 0.12;
-  // It comes up out of nothing, and dwindles in its last seconds.
-  const fade = Math.max(0.01, Math.min(1, (def(e, 'stack').life - e.stack.age) / 10, e.stack.age / 0.4));
-  const size = (item.bulk ? 1.5 + 0.12 * e.stack.qty : 1) * fade;
-  const put = within(b, matrix(e.pos.x, e.pos.y, (land ? standHeight(e.pos.x, e.pos.y) : 0) + bob, e.id * 1.7, size, bob * 0.4, bob * 0.5));
-  const own = `rgb(${item.color})`;
-  if (item.bulk) {
-    put(CUBE, WOOD, 0, 0, 0.3, [1, 0.8, 1]);
-    put(CUBE, own, 0, 0, 0.3, [1.04, 0.84, 0.34]);
-  } else if (item.weapon) {
-    if (!land) put(CUBE, WOOD, 0, 0, 0, [1.4, 0.16, 0.6]);
-    put(CUBE, own, 0.2, 0, 0.2, [1, 0.08, 0.14]);
-    put(CUBE, DARK, -0.4, 0, 0.2, [0.3, 0.1, 0.12]);
-  } else put(LUMP, own, 0, 0, 0.25, 0.35);
 }
 
 type Flying = With<'pos' | 'motion' | 'flight'>;

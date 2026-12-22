@@ -6,7 +6,7 @@ import { ships } from '../sim/components/hull.ts';
 import type { Ship } from '../sim/components/hull.ts';
 import { speed } from '../sim/components/motion.ts';
 import { isAboard } from '../sim/components/place.ts';
-import { byId, each } from '../sim/entities.ts';
+import { byId } from '../sim/entities.ts';
 import type { GameEvent } from '../sim/game.ts';
 import { def, eachOf } from '../sim/kinds.ts';
 import type { State } from '../state.ts';
@@ -20,7 +20,7 @@ import { NIGHT } from './parts.ts';
 import { Sea, Wake } from './sea.ts';
 import { beginShips, paintShip } from './ship.ts';
 import { lightAt, Sky } from './sky.ts';
-import { paintBall, paintBullet, paintCreature, paintDrop, paintGrenade, paintPerson, paintRock, paintShell, paintTorpedo, paintTree } from './things.ts';
+import { paintBall, paintBullet, paintCreature, paintGrenade, paintPerson, paintRock, paintShell, paintTorpedo, paintTree } from './things.ts';
 
 // The view of the world. It reads the state and changes nothing in
 // it. It keeps only what the world does not hold: the land it has made, smoke, spray and wakes.
@@ -95,7 +95,6 @@ export class World3D {
     for (const e of creatures(world)) paintCreature(b, e);
     for (const e of eachOf(world, 'tree', 'pos')) paintTree(b, e);
     for (const e of eachOf(world, 'rock', 'pos')) paintRock(b, e);
-    for (const e of each(world, 'pos', 'stack')) paintDrop(b, e);
     for (const e of eachOf(world, 'cannonball', 'pos', 'motion', 'flight')) paintBall(b, e);
     for (const e of eachOf(world, 'shell', 'pos', 'motion', 'flight')) paintShell(b, e);
     for (const e of eachOf(world, 'torpedo', 'pos', 'motion', 'flight')) paintTorpedo(b, e);

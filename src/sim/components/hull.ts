@@ -3,7 +3,6 @@ import type { With } from '../entities.ts';
 import { BOUNTY, earn } from '../game.ts';
 import type { Game, Player, World } from '../game.ts';
 import { directionAwayFromNearestLand, distanceToNearestShoreline } from '../islands.ts';
-import { createStorage, resize } from '../items.ts';
 import { clamp } from '../math.ts';
 import { def, kindDef } from '../kinds.ts';
 import type { KindId } from '../kinds.ts';
@@ -14,7 +13,6 @@ import { push, slow } from './motion.ts';
 import { clearOrders } from './orders.ts';
 import { shift } from './pos.ts';
 import { furled, lower, orderSail, standardParts } from './sails.ts';
-import { spill } from './stack.ts';
 
 import { unbroken } from './breakage.ts';
 
@@ -78,14 +76,14 @@ export interface Hull {
 }
 
 /** A ship: an entity with a hull, and everything every ship has along with one. */
-export type Ship = With<'pos' | 'heading' | 'motion' | 'health' | 'storage' | 'hull' | 'sails' | 'guns' | 'breakage'>;
+export type Ship = With<'pos' | 'heading' | 'motion' | 'health' | 'hull' | 'sails' | 'guns' | 'breakage'>;
 
 /** Seconds a ship takes to go down. After that she is gone. */
 export const SINK_TIME = 5;
 
 /** Every ship in the world, whoever's she is, oldest first. */
 export function ships(world: World): Ship[] {
-  return [...each(world, 'pos', 'heading', 'motion', 'health', 'storage', 'hull', 'sails', 'guns', 'breakage')];
+  return [...each(world, 'pos', 'heading', 'motion', 'health', 'hull', 'sails', 'guns', 'breakage')];
 }
 
 /** Put a new ship of a kind into the world: heading north, stopped, whole and empty. `owner` is the player she belongs to, if anyone. */
@@ -97,7 +95,6 @@ export function createShip(game: World & { nextId: number }, kind: KindId, x: nu
     heading: -Math.PI / 2,
     motion: { vx: 0, vy: 0 },
     health: unhurt(d.health!),
-    storage: createStorage(d.storage!.capacity),
     hull: { aground: false, sinking: 0 },
     sails: furled(d.sails!),
     guns: loaded(d.guns!),
@@ -119,12 +116,10 @@ export function becomeBlock(ship: Ship, to: KindId, by: Player): string {
 
 /**
  * Change a ship for one of another kind, where she lies. She is the same entity: she keeps her
- * id, her owner, her place, her heading, her way, the sail she has set and her cargo, and
+ * id, her owner, her place, her heading, her way and the sail she has set, and
  * whoever is aboard stays aboard. Everything her kind decides is the new kind's: she is unhurt,
  * she carries its standard guns, loaded, its standard sailcloth and rudder, and nothing fitted to
- * her before, and her hold is the
- * size of its hold. If she carries more than that she keeps it, and takes no more until she is
- * under it. Her orders are forgotten. The `upgrade-ship` command calls this, once `becomeBlock` has nothing against it.
+ * her before. Her orders are forgotten. The `upgrade-ship` command calls this, once `becomeBlock` has nothing against it.
  *
  * Her hull may now lie over land or another ship: the systems that ground ships and
  * part them push her clear over the ticks that follow. Someone standing on her deck where the
@@ -137,7 +132,6 @@ export function rebuild(ship: Ship, to: KindId): void {
   ship.guns = loaded(d.guns!);
   ship.breakage = unbroken(to);
   standardParts(ship.sails, d.sails!);
-  resize(ship.storage, d.storage!.capacity);
   clearOrders(ship);
 }
 
@@ -208,14 +202,12 @@ export function hullMetBetween(s: Ship, x0: number, y0: number, x1: number, y1: 
 }
 
 /**
- * A ship takes damage. If that is the end of her she starts to sink and her cargo spills
- * into the sea, and `by`, the player whose doing it was, if anyone's, is credited with her and paid the bounty.
+ * A ship takes damage. If that is the end of her she starts to sink, and `by`, the player whose doing it was, if anyone's, is credited with her and paid the bounty.
  */
 export function damageShip(game: Game, s: Ship, damage: number, by: Player | null): void {
   if (!hurt(s.health, damage)) return;
   s.hull.sinking = 1e-6;
   game.events.push({ type: 'sunk', x: s.pos.x, y: s.pos.y });
-  spill(game, s.storage, s.pos.x, s.pos.y, def(s, 'hull').length * 0.35);
   if (by) {
     by.kills++;
     earn(by, BOUNTY);

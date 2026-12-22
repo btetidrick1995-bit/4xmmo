@@ -18,7 +18,7 @@ import type { Sails } from '../sim/components/sails.ts';
 // Server -> client:  welcome, then snap (what has changed in the world as you may see it) several
 //                    times a second. changes.ts works out what has, and puts it together again.
 
-export const PROTOCOL_VERSION = 32;
+export const PROTOCOL_VERSION = 33;
 export const TICK_HZ = 60;
 export const SNAPSHOT_HZ = 20;
 export const MAX_PLAYERS = 20;
@@ -130,7 +130,7 @@ export type ServerMessage = Welcome | Update | ErrorMessage;
 // A new kind needs nothing added. A new component is put in one of these lists, or in neither.
 
 /** Components everyone may be shown. */
-const PUBLIC: Component[] = ['pos', 'heading', 'motion', 'health', 'flight', 'stack', 'cannonball', 'torpedo', 'bullet', 'creature', 'hull', 'sails', 'guns', 'breakage', 'place', 'fighter'];
+const PUBLIC: Component[] = ['pos', 'heading', 'motion', 'health', 'flight', 'cannonball', 'torpedo', 'bullet', 'creature', 'hull', 'sails', 'guns', 'breakage', 'place', 'fighter'];
 /** Components shown only to the player the entity belongs to. */
 const OWNER: Component[] = ['storage', 'thrower', 'orders'];
 // A component in neither list is the server's own, and is never sent.
@@ -160,7 +160,6 @@ function clocks<K extends Component>(e: Entity, k: K, up: (v: number) => number,
   const redone = (): Partial<Pick<Entity, Component>> => {
     if (k === 'health' && e.health) return { health: { ...e.health, sinceHurt: up(e.health.sinceHurt) } };
     if (k === 'flight' && e.flight) return { flight: { ...e.flight, age: up(e.flight.age) } };
-    if (k === 'stack' && e.stack) return { stack: { ...e.stack, age: up(e.stack.age) } };
     if (k === 'fighter' && e.fighter) return { fighter: { ...e.fighter, sinceSwing: up(e.fighter.sinceSwing), swingCooldown: down(e.fighter.swingCooldown) } };
     if (k === 'thrower' && e.thrower) return { thrower: { ...e.thrower, cooldown: down(e.thrower.cooldown) } };
     if (k === 'guns' && e.guns) return { guns: { ...e.guns, mounts: e.guns.mounts.map((g) => ({ ...g, reload: down(g.reload), fireIn: down(g.fireIn) })) } };
@@ -174,7 +173,7 @@ function clocks<K extends Component>(e: Entity, k: K, up: (v: number) => number,
 }
 
 /** The components of an entity that count seconds. */
-const COUNTING: Component[] = ['health', 'flight', 'stack', 'fighter', 'thrower', 'guns', 'hull', 'creature'];
+const COUNTING: Component[] = ['health', 'flight', 'fighter', 'thrower', 'guns', 'hull', 'creature'];
 
 /** A component as it is sent, with moments in place of counts. */
 export function resting<K extends Component>(e: Entity, k: K, time: number): Entity[K] {
@@ -210,7 +209,7 @@ export function rounded(value: unknown): string {
  * Rebuild the world for a client to draw and ask questions of. Who the client is in it is `snap.you`.
  */
 export function decode(snap: Snapshot): World {
-  // Nobody is told what is in a ship, or on a person, that is not theirs: it is shown with nothing in it.
+  // Nobody is told what is on a person that is not them: they are shown with nothing on them.
   const entities = snap.entities.map((e) => (!e.storage && kindDef(e.kind).storage ? { ...e, storage: createStorage(def(e, 'storage').capacity) } : e));
   const byId = new Map(entities.map((e) => [e.id, e]));
   const players: Player[] = snap.players.map((p) => ({ id: p.id, name: p.name, kills: p.kills, gold: p.gold, person: byId.get(p.person) as Person, ship: byId.get(p.ship) as Ship, input: { turn: 0 }, admin: p.admin }));

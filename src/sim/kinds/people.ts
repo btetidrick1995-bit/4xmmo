@@ -4,7 +4,7 @@ import type { KindDef } from '../kinds.ts';
 // Who walks about: for now, only the players themselves.
 
 export const PEOPLE = {
-  /** A player's own body. What they carry on them is tiny next to a ship's hold. */
+  /** A player's own body. */
   person: {
     name: 'Person',
     family: 'person',

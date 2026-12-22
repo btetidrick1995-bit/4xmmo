@@ -46,7 +46,7 @@ export type Command =
   /** Give a unit of yours an order: after those it has, or in place of them. */
   | { c: 'order'; unit: number; order: Order; queue?: boolean };
 
-const REF_KINDS = ['creature', 'drop', 'ship', 'nature'];
+const REF_KINDS = ['creature', 'ship', 'nature'];
 const num = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
 
 /**

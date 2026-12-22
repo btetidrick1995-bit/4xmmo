@@ -16,7 +16,6 @@ export type SoundId =
   | 'cannon' | 'splash' | 'hit' | 'thud' | 'sunk'
   | 'swing' | 'punch' | 'gunshot' | 'bow' | 'tick' | 'creatureDie' | 'hurt' | 'death'
   | 'toss' | 'explosion' | 'torpedoBlast'
-  | 'pickup' | 'noRoom'
   | 'demolished' | 'sail'
   | 'click' | 'error' | 'open';
 
@@ -117,8 +116,6 @@ const DEFS: Record<SoundId, Def> = {
   creatureDie: { reach: 30, bus: 'effects', length: 0.3, make: (v) => { tone(v, 'triangle', 520, 130, 0.28, 0.35); tone(v, 'square', 260, 65, 0.28, 0.08); } },
   hurt: { reach: 30, bus: 'effects', length: 0.25, make: (v) => { tone(v, 'sawtooth', 200, 90, 0.2, 0.25); noise(v, 'lowpass', 500, 300, 0.7, 0.1, 0.3); } },
   death: { reach: 40, bus: 'effects', length: 0.9, make: (v) => [392, 311, 196].forEach((f, i) => tone(v, 'triangle', f, f, 0.32, 0.35, i * 0.2, 0.01)) },
-  pickup: { reach: 0, bus: 'effects', length: 0.25, make: (v) => { tone(v, 'triangle', 660, 660, 0.08, 0.28); tone(v, 'triangle', 990, 990, 0.14, 0.28, 0.07); } },
-  noRoom: { reach: 0, bus: 'effects', length: 0.3, make: (v) => { tone(v, 'triangle', 220, 220, 0.09, 0.3); tone(v, 'triangle', 196, 196, 0.12, 0.3, 0.12); } },
   // A ship's bell, small.
   demolished: { reach: 150, bus: 'effects', length: 0.5, make: (v) => { noise(v, 'lowpass', 800, 150, 0.7, 0.4, 0.5); tone(v, 'triangle', 392, 392, 0.14, 0.22); tone(v, 'triangle', 294, 294, 0.2, 0.22, 0.12); } },
   sail: { reach: 0, bus: 'effects', length: 0.35, make: (v) => noise(v, 'bandpass', 400, 900, 0.8, 0.3, 0.9, 0, 0.08) },
@@ -134,7 +131,6 @@ const EVENT_SOUND: Record<Exclude<GameEvent['type'], 'impact'>, SoundId> = {
   fire: 'cannon', splash: 'splash', sunk: 'sunk',
   swing: 'swing', 'creature-hit': 'punch', 'creature-die': 'creatureDie', 'player-hit': 'hurt', 'player-die': 'death',
   broke: 'demolished',
-  pickup: 'pickup', 'no-room': 'noRoom',
 };
 
 /** The sound of shot coming down on each sort of thing. */

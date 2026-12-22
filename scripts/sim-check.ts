@@ -2,7 +2,7 @@
 import { PERSON_RADIUS } from '../src/sim/components/place.ts';
 import { availableAction, goOverboard, helmPosition, isAboard, isAtHelm, isSwimming, putAshore, standAtHelm, standOnDeck, WALK_SPEED } from '../src/sim/components/place.ts';
 import { action, addPlayer, addShip, BOUNTY, earn, spend, fleet, interact, playerById, removePlayer, startAtSea, stepGame } from '../src/sim/game.ts';
-import { addItem, createStorage, removeItem, storageUsed } from '../src/sim/items.ts';
+import { addItem, createStorage, restoreItems, storageUsed } from '../src/sim/items.ts';
 import { creatures, spawnCreature } from '../src/sim/components/creature.ts';
 import type { CreatureEntity } from '../src/sim/components/creature.ts';
 import { remove } from '../src/sim/entities.ts';
@@ -17,7 +17,6 @@ import { act, inspect, pickAt } from '../src/sim/inspect.ts';
 import { applyCommand, queueCommand } from '../src/sim/commands.ts';
 import { BLAST_RADIUS, STARTING_GRENADES, THROW_RANGE, THROW_TIME, throwGrenade } from '../src/sim/components/thrower.ts';
 import { loneShip, seenBy, shipAt, soloGame } from './solo.ts';
-import { dropItems } from '../src/sim/components/stack.ts';
 import { byId, create, each, remove as removeEntity } from '../src/sim/entities.ts';
 import type { Component, Entity } from '../src/sim/entities.ts';
 import { checkKinds, def, eachOf, kindDef, KINDS, MAX_HULL_CIRCLES } from '../src/sim/kinds.ts';
@@ -98,11 +97,6 @@ function shotsIn(world: { entities: Entity[] }) {
 /** The grenades in the air in a world or a snapshot, laid out flat for the checks to read. */
 function grenadesIn(world: { entities: Entity[] }) {
   return world.entities.filter((e) => e.kind === 'grenade' && !e.removed).map((e) => ({ id: e.id, ...e.pos!, ...e.motion!, ...e.flight! }));
-}
-
-/** The loose goods in a world, laid out flat for the checks to read. */
-function drops(world: World) {
-  return [...each(world, 'pos', 'motion', 'stack')].map((e) => ({ id: e.id, ...e.pos, ...e.motion, ...e.stack }));
 }
 
 /** One step of the world with the player's controls held as given. */
@@ -369,7 +363,7 @@ check('out of range falls short', far.hulk.health.hp === def(far.hulk, 'health')
 {
   const g = soloGame(1, SPAWN);
   const scan = (...has: Component[]) => g.entities.filter((e) => !e.removed && has.every((k) => e[k] !== undefined)).map((e) => e.id).join();
-  const asks: Component[][] = [['hull'], ['pos', 'hull', 'guns'], ['cannonball', 'pos'], ['place'], ['creature', 'health'], ['pos', 'patrol'], ['stack']];
+  const asks: Component[][] = [['hull'], ['pos', 'hull', 'guns'], ['cannonball', 'pos'], ['place'], ['creature', 'health'], ['pos', 'patrol']];
   const wrong: string[] = [];
   const compare = (when: string) => {
     for (const ask of asks) if ([...each(g, ...ask)].map((e) => e.id).join() !== scan(...ask)) wrong.push(`${ask.join('+')} ${when}`);
@@ -516,16 +510,15 @@ check('out of range falls short', far.hulk.health.hp === def(far.hulk, 'health')
   ]) applyCommand(home, me, bad);
   const notHers = fitBlock(stranger, 0, 'light-cannon', me);
   const refused = gunsOf(moored) === asBuilt && gunsOf(stranger) === asBuilt && me.gold === 1000 && notHers === 'Not your ship';
-  const hold = JSON.stringify(moored.storage.items);
   applyCommand(home, me, { c: 'fit', ship: moored.id, mount: 3, gun: 'light-cannon' });
   const fitted = gunsOf(moored);
   check('the fit command changes one gun of a ship of yours, and nothing else it is asked', refused && fitted === 'cannon cannon cannon light-cannon cannon cannon cannon cannon' && moored.guns.mounts[3].reload === 4, `${fitted}; another's: ${notHers}; ${me.gold} gold left of 1000`);
-  // A light cannon is 50 gold, and nothing comes out of her hold for it. With 49 gold there is no having another.
+  // A light cannon is 50 gold. With 49 gold there is no having another.
   const goldLeft = me.gold;
   spend(me, me.gold - 49);
   const broke = fitBlock(moored, 4, 'light-cannon', me);
   applyCommand(home, me, { c: 'fit', ship: moored.id, mount: 4, gun: 'light-cannon' });
-  check('a gun is paid for in the gold of the player, not out of her hold, and is not fitted if they have not enough', goldLeft === 950 && JSON.stringify(moored.storage.items) === hold && broke === 'Not enough gold' && gunsOf(moored) === fitted && me.gold === 49, `gold 1000 → ${goldLeft} for a light cannon, the hold as it was; with 49 gold: ${broke}`);
+  check('a gun is paid for in the gold of the player, and is not fitted if they have not enough', goldLeft === 950 && broke === 'Not enough gold' && gunsOf(moored) === fitted && me.gold === 49, `gold 1000 → ${goldLeft} for a light cannon, the hold as it was; with 49 gold: ${broke}`);
   // A ship of the player's that is under way, not at anchor: her guns are changed there as well as anywhere. The light cannon takes the place of
   // a cannon, which cost twice as much, and nothing is paid back for the gun taken off.
   const sea = soloGame(1, SPAWN);
@@ -563,7 +556,7 @@ check('out of range falls short', far.hulk.health.hp === def(far.hulk, 'health')
     check('a broadside of bronze cannon hits a quarter harder than one of iron', off === 40 && gunReach(g.player) === 250, `${off} off a hull, where iron takes 32; reach ${gunReach(g.player)} m`);
   }
   {
-    // Changing a ship for one of another kind. A brig under way, hurt, with her guns just fired and more in her hold than a Reaver holds, becomes a Reaver for 1000 gold.
+    // Changing a ship for one of another kind. A brig under way, hurt, with her guns just fired, becomes a Reaver for 1000 gold.
     const g = soloGame(1, SPAWN);
     const ship = g.player;
     const me = g.local;
@@ -572,10 +565,9 @@ check('out of range falls short', far.hulk.health.hp === def(far.hulk, 'health')
     orderFire(ship, ship.pos.x + 80 * Math.cos(ship.heading + Math.PI / 2), ship.pos.y + 80 * Math.sin(ship.heading + Math.PI / 2));
     for (let i = 0; i < 1 / STEP; i++) tick(g, { turn: 0 }, STEP);
     ship.health.hp = 40;
-    addItem(ship.storage, 'timber', 48);
     ship.orders = [{ do: 'move', x: SPAWN.x + 200, y: SPAWN.y }];
     earn(me, 1200);
-    const before = { id: ship.id, owner: ship.owner, x: ship.pos.x, y: ship.pos.y, heading: ship.heading, vx: ship.motion.vx, vy: ship.motion.vy, notch: ship.sails.notch, set: ship.sails.set, items: JSON.stringify(ship.storage.items), reloading: ship.guns.mounts.filter((gun) => gun.reload > 0).length };
+    const before = { id: ship.id, owner: ship.owner, x: ship.pos.x, y: ship.pos.y, heading: ship.heading, vx: ship.motion.vx, vy: ship.motion.vy, notch: ship.sails.notch, set: ship.sails.set, reloading: ship.guns.mounts.filter((gun) => gun.reload > 0).length };
     const allowed = becomeBlock(ship, 'reaver', me);
     applyCommand(g, me, { c: 'upgrade-ship', ship: ship.id, to: 'reaver' });
     const same = g.player === ship && ship.id === before.id && ship.owner === before.owner && ship.owner === me.id && ship.pos.x === before.x && ship.pos.y === before.y && ship.heading === before.heading && ship.motion.vx === before.vx && ship.motion.vy === before.vy && ship.sails.notch === before.notch && ship.sails.set === before.set;
@@ -583,12 +575,6 @@ check('out of range falls short', far.hulk.health.hp === def(far.hulk, 'health')
     const standard = def(ship, 'guns').mounts;
     const armed = ship.guns.mounts.length === standard.length && ship.guns.mounts.every((gun, i) => gun.gun === (standard[i].standard ?? null) && gun.reload === 0 && gun.fireIn === -1);
     check('she is unhurt, carries the new kind\'s standard guns, loaded, and her orders are forgotten', ship.health.hp === KINDS.reaver.health.max && before.reloading > 0 && armed && standard.length === 10 && ship.orders?.length === 0, `hull 40 → ${ship.health.hp}; ${ship.guns.mounts.length} guns, ${ship.guns.mounts.filter((gun) => gun.reload > 0).length} loading where ${before.reloading} were; ${ship.orders?.length} orders`);
-    // 48 crates of timber are 2400, and a Reaver holds 2000: she keeps them all, takes no more, and takes more again once she is under.
-    const over = storageUsed(ship.storage);
-    const refusedMore = addItem(ship.storage, 'timber', 1);
-    removeItem(ship.storage, 'timber', 9);
-    const tookAgain = addItem(ship.storage, 'timber', 5);
-    check('her cargo is kept, her hold is the new kind\'s, and one that is over full takes no more until it is under', JSON.stringify({ timber: 48 }) === before.items && over === 2400 && ship.storage.capacity === KINDS.reaver.storage.capacity && refusedMore === 0 && tookAgain === 1 && storageUsed(ship.storage) === 2000, `${over} in a hold of ${ship.storage.capacity}: took ${refusedMore} more; with 9 crates out, took ${tookAgain} of 5`);
     check('the price of the new kind is paid in gold', me.gold === 200 && KINDS.reaver.hull.price === 1000, `1200 gold → ${me.gold}`);
     // She still sails and fights as any ship of her new kind: under full sail, and firing to starboard.
     for (let i = 0; i < 6 / STEP; i++) tick(g, { turn: 0.3 }, STEP);
@@ -1638,73 +1624,14 @@ check('out of range falls short', far.hulk.health.hp === def(far.hulk, 'health')
   }
 }
 
-// --- Items, cargo and loot -------------------------------------------------------------
+// --- What a person carries ---------------------------------------------------------------
 {
-  const st = createStorage(112);
-  const a1 = addItem(st, 'timber', 5);
-  const a2 = addItem(st, 'cutlass', 5);
-  check('storage only takes what fits', a1 === 2 && a2 === 2 && storageUsed(st) === 112, `took ${a1} of 5 timber (50 each), then ${a2} of 5 cutlasses (6 each), ${storageUsed(st)}/112 used`);
-
-  // Sink a loaded ship: its whole cargo ends up floating.
-  const { g, hulk } = gunnery(60, 1);
-  hulk.storage.items = {};
-  addItem(hulk.storage, 'timber', 10);
-  addItem(hulk.storage, 'rum', 3);
-  addItem(hulk.storage, 'cutlass', 1);
-  let t = 0;
-  while (hulk.health.hp > 0 && t < 120) { orderFire(g.player, hulk.pos.x, hulk.pos.y); tick(g, { turn: 0 }, STEP); t += STEP; }
-  const floating = (id: string) => drops(g).filter((d) => d.item === id).reduce((n, d) => n + d.qty, 0);
-  check('a sunk ship spills its cargo', floating('timber') === 10 && floating('rum') === 3 && floating('cutlass') === 1 && storageUsed(hulk.storage) === 0, `${drops(g).length} floating bundles: timber ${floating('timber')}, rum ${floating('rum')}, cutlass ${floating('cutlass')}`);
-  const nearWreck = drops(g).every((d) => Math.hypot(d.x - hulk.pos.x, d.y - hulk.pos.y) < 40);
-  for (let i = 0; i < 20 / STEP; i++) tick(g, { turn: 0 }, STEP);
-  const stillThere = floating('timber') === 10 && drops(g).every((d) => Math.hypot(d.vx, d.vy) < 0.1);
-  check('loot stays near the wreck and waits', nearWreck && stillThere, 'all within 40 m, at rest after 20 s');
-}
-{
-  const fresh = () => {
-    const g = soloGame(1, SPAWN);
-    g.maxEnemies = 0; g.ships = [g.player]; g.player.sails.notch = 0;
-    return g;
-  };
-  const run = (g: ReturnType<typeof fresh>, sec: number) => { for (let i = 0; i < sec / STEP; i++) tick(g, { turn: 0 }, STEP); };
-
-  // Sail over loot: it goes into the hold.
-  let g = fresh();
-  dropItems(g, g.player.pos.x, g.player.pos.y, 'timber', 3, 0);
-  dropItems(g, g.player.pos.x + 200, g.player.pos.y, 'iron', 3, 0);
-  run(g, 2);
-  check('a crewed ship collects what it sails over', g.player.storage.items.timber === 3 && drops(g).length === 1 && drops(g)[0].item === 'iron', `hold timber ${g.player.storage.items.timber}, ${drops(g).length} bundle left out of reach`);
-
-  // Nearly full hold: take what fits, leave the rest, say so once.
-  g = fresh();
-  addItem(g.player.storage, 'iron', 49);
-  dropItems(g, g.player.pos.x, g.player.pos.y, 'timber', 3, 0);
-  run(g, 3);
-  const refusals = g.events.filter((e) => e.type === 'no-room').length;
-  check('a full hold leaves the rest floating', g.player.storage.items.timber === 1 && drops(g).length === 1 && drops(g)[0].qty === 2 && refusals === 1, `took ${g.player.storage.items.timber} of 3, ${drops(g)[0]?.qty} left, told the player ${refusals} time(s)`);
-
-  // Nobody aboard: the ship collects nothing.
-  g = fresh();
-  goOverboard(g.person, g.player);
-  dropItems(g, g.player.pos.x, g.player.pos.y, 'timber', 3, 0);
-  run(g, 3);
-  check('an empty ship collects nothing', storageUsed(g.player.storage) === 0 && drops(g).length === 1, `hold ${storageUsed(g.player.storage)} used`);
-
-  // Swimming: a cutlass fits in the pack, a crate does not, and a second cutlass does not either.
-  const c = g.person;
-  dropItems(g, c.pos.x, c.pos.y, 'cutlass', 2, 0);
-  dropItems(g, c.pos.x, c.pos.y, 'timber', 1, 0);
-  run(g, 3);
-  const left = (id: string) => drops(g).filter((d) => d.item === id && Math.hypot(d.x - c.pos.x, d.y - c.pos.y) < 2).reduce((n, d) => n + d.qty, 0);
-  check('a swimmer can carry one cutlass and no cargo', isSwimming(c) && c.storage.items.cutlass === 1 && !c.storage.items.timber && left('cutlass') === 1 && left('timber') === 1 && storageUsed(g.player.storage) === 0, `pack: ${c.storage.items.cutlass} cutlass; left floating: ${left('cutlass')} cutlass, ${left('timber')} timber`);
-}
-
-// Every enemy sails with cargo that fits its hold; bigger ships carry more.
-{
-  const g = soloGame(1, SPAWN);
-  const loads = g.ships.filter((s) => s.owner === undefined).map((s) => ({ name: kindDef(s.kind).name, used: storageUsed(s.storage), cap: s.storage.capacity }));
-  const by = (n: string) => loads.find((l) => l.name === n)!;
-  check('enemies carry cargo in proportion to their size', loads.every((l) => l.used > 0 && l.used <= l.cap) && by('Sloop').used < by('Brig').used && by('Brig').used < by('Galleon').used, loads.map((l) => `${l.name} ${l.used}/${l.cap}`).join(', '));
+  const pack = createStorage(15);
+  const took = addItem(pack, 'cutlass', 5);
+  check('a pack only takes what fits', took === 2 && storageUsed(pack) === 12, `took ${took} of 5 cutlasses (6 each), ${storageUsed(pack)}/15 used`);
+  // A save may name things there are no longer.
+  restoreItems(pack, { timber: 3, crabmeat: 1, cutlass: 1 } as Parameters<typeof restoreItems>[1]);
+  check('what a save names that there is no longer such a thing as is left out', JSON.stringify(pack.items) === '{"cutlass":1}' && storageUsed(pack) === 6, `holds ${JSON.stringify(pack.items)}`);
 }
 
 // --- Land creatures and melee -----------------------------------------------------------
@@ -1773,12 +1700,11 @@ check('out of range falls short', far.hulk.health.hp === def(far.hulk, 'health')
     run(w.g, 8);
     check('a seagull leaves a swimmer alone', wet && wc.health.hp >= hpWet && w.m.state !== 'chase' && w.m.state !== 'windup', `swimming: ${wet}; hp ${hpWet.toFixed(0)} then ${wc.health.hp.toFixed(0)}; gull ${w.m.state}`);
 
-    // Easy to kill once reached, and it leaves feathers.
+    // Easy to kill once reached.
     const k = duel(GULL, 1);
     addItem(k.g.person.storage, 'cutlass', 1);
     run(k.g, 0.1, { turn: 0, attack: true });
-    const feathers = drops(k.g).filter((x) => x.item === 'feather').reduce((n, x) => n + x.qty, 0);
-    check('one cutlass blow kills a seagull, which drops feathers', !alive(k.m) && feathers >= 1 && feathers <= 3, `gull ${alive(k.m) ? 'alive' : 'dead'}, ${feathers} feathers`);
+    check('one cutlass blow kills a seagull', !alive(k.m), `gull ${alive(k.m) ? 'alive' : 'dead'}`);
   }
 
   // Fists versus a crab: several blows. A cutlass: one.
@@ -1976,30 +1902,6 @@ check('out of range falls short', far.hulk.health.hp === def(far.hulk, 'health')
     check('no ranged weapon can be carried with a second weapon', !fits('musket', 'cutlass') && !fits('blunderbuss', 'cutlass') && !fits('bow', 'cutlass') && !fits('pistol', 'cutlass') && !fits('bow', 'pistol'), 'musket 9, blunderbuss 8, bow 6, pistol 6, cutlass 6, in a pack of 10');
   }
 
-  // The crab dropped something, and walking onto it picks it up.
-  {
-    const g = blade.g;
-    const c = g.person;
-    const dropped = drops(g).reduce((n, d) => n + d.qty, 0);
-    const meat = drops(g).filter((d) => d.item === 'crabmeat').reduce((n, d) => n + d.qty, 0);
-    let t = 0;
-    while (drops(g).length && t < 10) {
-      const d = drops(g)[0];
-      tick(g, { turn: 0, moveX: d.x - c.pos.x, moveY: d.y - c.pos.y }, STEP);
-      t += STEP;
-    }
-    check('a dead creature drops loot the player can pick up on foot', meat >= 1 && drops(g).length === 0 && (c.storage.items.crabmeat ?? 0) === meat && c.storage.items.cutlass === 1, `dropped ${dropped} item(s); pack now holds ${storageUsed(c.storage)}/${c.storage.capacity}`);
-
-    // Swim it out to the ship and aboard: the loot goes into the hold, the sword stays on you.
-    t = 0;
-    while (availableAction(c, g.player) !== 'board' && t < 120) {
-      tick(g, { turn: 0, moveX: g.player.pos.x - c.pos.x, moveY: g.player.pos.y - c.pos.y }, STEP);
-      t += STEP;
-    }
-    interact(g, g.local);
-    check('boarding stows loot in the hold but keeps the weapon', isAtHelm(c) && (g.player.storage.items.crabmeat ?? 0) === meat && !c.storage.items.crabmeat && c.storage.items.cutlass === 1, `hold ${storageUsed(g.player.storage)}, pack ${storageUsed(c.storage)}`);
-  }
-
   // Swinging at nothing, or with your back turned, hits nothing; aim assist turns you to a near target.
   {
     const d = duel(CRAB, 6);
@@ -2024,14 +1926,13 @@ check('out of range falls short', far.hulk.health.hp === def(far.hulk, 'health')
     check('an aimed swing goes where it is aimed and turns the character', hitsOf(away.g) === 0 && Math.abs(away.g.person.heading - Math.PI / 2) < 1e-9 && hitsOf(at.g) === 1 && Math.abs(back.g.person.heading + Math.PI / 2) < 1e-9, `aimed away: ${hitsOf(away.g)} hits; aimed at it: ${hitsOf(at.g)} hit; facing held while backing off`);
   }
 
-  // Stand still next to a boar: it winds up, hits, and eventually kills. Death drops the pack and sends you home.
+  // Stand still next to a boar: it winds up, hits, and eventually kills. Death empties the pack and sends you home.
   {
     const d = duel(BOAR);
     const c = d.g.person;
-    addItem(c.storage, 'tusk', 2);
+    addItem(c.storage, 'cutlass', 1);
     earn(d.g.local, 250);
     c.pos.x += 20; d.m.x += 20; d.m.homeX += 20; // fight away from the spawn point so the respawn is visible
-    const where = { x: c.pos.x, y: c.pos.y };
     let firstHit = -1, t = 0;
     while (!d.g.events.some((e) => e.type === 'player-die') && t < 60) {
       tick(d.g, { turn: 0 }, STEP);
@@ -2039,11 +1940,9 @@ check('out of range falls short', far.hulk.health.hp === def(far.hulk, 'health')
       if (firstHit < 0 && c.health.hp < def(c, 'health').max) firstHit = t;
     }
     const hits = d.g.events.filter((e) => e.type === 'player-hit').length;
-    const dropped = drops(d.g).filter((x) => x.item === 'tusk').reduce((n, x) => n + x.qty, 0);
-    const dropNear = drops(d.g).every((x) => Math.hypot(x.x - where.x, x.y - where.y) < 12);
     check('dying on foot loses all your gold', d.g.local.gold === 0, `${d.g.local.gold} gold left of 250`);
     check('a creature telegraphs, then hurts', firstHit > BOAR.windup - 0.05 && firstHit < 2, `first blow landed after ${firstHit.toFixed(2)} s`);
-    check('dying drops what you carry and returns you home at full health', hits === Math.ceil(100 / BOAR.damage) && dropped === 2 && dropNear && storageUsed(c.storage) === 0 && c.health.hp === def(c, 'health').max && Math.hypot(c.pos.x - HOME.spawn.x, c.pos.y - HOME.spawn.y) < 0.01, `killed by ${hits} blows in ${t.toFixed(0)} s; ${dropped} tusks left where they fell`);
+    check('dying loses what you carry and returns you home at full health', hits === Math.ceil(100 / BOAR.damage) && storageUsed(c.storage) === 0 && c.health.hp === def(c, 'health').max && Math.hypot(c.pos.x - HOME.spawn.x, c.pos.y - HOME.spawn.y) < 0.01, `killed by ${hits} blows in ${t.toFixed(0)} s; ${storageUsed(c.storage)} left in the pack`);
   }
 
   // Step back during the wind-up and the blow misses.
@@ -2091,19 +1990,15 @@ check('out of range falls short', far.hulk.health.hp === def(far.hulk, 'health')
   const c = g.person;
   const m = creaturesOf(g)[0];
   const enemy = g.ships.find((s) => s.owner === undefined)!;
-  dropItems(g, c.pos.x + 3, c.pos.y - 3, 'tusk', 1, 0);
-  const d = drops(g)[drops(g).length - 1];
   // One call finds whatever is at a point, whatever kind it is.
-  const picks = [pickAt(g, m.x, m.y), pickAt(g, d.x, d.y), pickAt(g, enemy.pos.x, enemy.pos.y), pickAt(g, g.player.pos.x, g.player.pos.y), pickAt(g, c.pos.x - 20, c.pos.y - 20)];
+  const picks = [pickAt(g, m.x, m.y), pickAt(g, enemy.pos.x, enemy.pos.y), pickAt(g, g.player.pos.x, g.player.pos.y), pickAt(g, c.pos.x - 20, c.pos.y - 20)];
   const kinds = picks.map((r) => r?.kind ?? 'nothing').join(', ');
-  check('a click finds creatures, loot and ships alike', kinds === 'creature, drop, ship, ship, nothing' && picks[0]?.id === m.id && picks[3]?.id === g.player.id, kinds);
+  check('a click finds creatures and ships alike', kinds === 'creature, ship, ship, nothing' && picks[0]?.id === m.id && picks[2]?.id === g.player.id, kinds);
 
   // Every kind describes itself in the same shape, with its distance.
-  const all = picks.slice(0, 4).map((r) => inspect(g, r!, g.local)!);
+  const all = picks.slice(0, 3).map((r) => inspect(g, r!, g.local)!);
   const titled = all.every((v) => v.info.title.length > 0 && v.info.r > 0 && v.info.lines.some((l) => l.t === 'text' && l.left === 'Distance'));
-  const enemyInfo = inspect(g, { kind: 'ship', id: enemy.id }, g.local)!;
-  const hidden = enemyInfo.info.lines.some((l) => l.t === 'text' && l.left.startsWith('Cargo unknown'));
-  check('everything describes itself the same way, and strangers keep their secrets', titled && hidden && all[0].info.title === m.kind.name, all.map((v) => v.info.title).join(' | '));
+  check('everything describes itself the same way', titled && all[0].info.title === m.kind.name, all.map((v) => v.info.title).join(' | '));
 
   // Actions are offered as data and carried out by id: here on another ship of hers, under orders.
   const escort = addShip(g, g.local, 'sloop');
@@ -2158,13 +2053,11 @@ check('out of range falls short', far.hulk.health.hp === def(far.hulk, 'health')
   const me = g.local;
   const c = g.person;
   const brig = g.player;
-  addItem(brig.storage, 'timber', 5);
   const sloop = addShip(g, me, 'sloop');
   const atHome = Math.hypot(sloop.pos.x - HOME.anchorage.x, sloop.pos.y - HOME.anchorage.y) < 200;
-  check('another ship arrives at home: hers, empty, and not the one she sails', fleet(g, me).length === 2 && sloop.owner === me.id && storageUsed(sloop.storage) === 0 && atHome && me.ship === brig, `${fleet(g, me).map((s) => kindDef(s.kind).name).join(' and ')}; the sloop is ${atHome ? 'in a home berth' : 'not berthed'}`);
+  check('another ship arrives at home: hers, and not the one she sails', fleet(g, me).length === 2 && sloop.owner === me.id && atHome && me.ship === brig, `${fleet(g, me).map((s) => kindDef(s.kind).name).join(' and ')}; the sloop is ${atHome ? 'at anchor at home' : 'somewhere else'}`);
 
   sloop.pos.x = brig.pos.x + 80; sloop.pos.y = brig.pos.y; sloop.heading = 0;
-  addItem(sloop.storage, 'rum', 2);
   const beside = (s: typeof brig) => { c.pos.x = s.pos.x - Math.sin(s.heading) * (def(s, 'hull').beam / 2 + 1); c.pos.y = s.pos.y + Math.cos(s.heading) * (def(s, 'hull').beam / 2 + 1); };
   const run = (seconds: number, turn = 0) => { for (let i = 0; i < seconds / STEP; i++) tick(g, { turn }, STEP); };
 
@@ -2191,12 +2084,12 @@ check('out of range falls short', far.hulk.health.hp === def(far.hulk, 'health')
   run(10, 1);
   check('she can board any ship of hers, and the one she boards is the one she sails', stranger === null && offered === 'board' && took && speed(sloop.motion) > 3 && sloop.heading !== h0 && speed(brig.motion) < 0.2 && Math.hypot(brig.pos.x - brigAt.x, brig.pos.y - brigAt.y) < 1, `beside a stranger: ${stranger}; beside her sloop: ${offered}; sloop at ${speed(sloop.motion).toFixed(1)} m/s, brig at ${speed(brig.motion).toFixed(2)} m/s`);
 
-  // She is told what is in every hold of hers, and each ship says whose it is.
+  // Each ship says whose it is.
   const sent = seenOf(g, me);
   const seenWorld = decode(sent);
   const seen = seenBy(seenWorld, playerById(seenWorld, me.id)!);
   const far = inspect(g, { kind: 'ship', id: brig.id }, g.local)!;
-  check('both ships are hers on the wire and in the detail view, cargo and all', seen.local.ship.id === sloop.id && seen.ships.filter((s) => s.owner === me.id).length === 2 && seen.ships.find((s) => s.id === brig.id)!.storage.items.timber === 5 && seen.player.storage.items.rum === 2 && far.info.title.startsWith('Your ship') && far.info.lines.some((l) => l.t === 'text' && l.left === 'Timber') && far.info.lines.some((l) => l.t === 'text' && l.right === 'Nobody aboard'), `${far.info.title}; brig's timber as seen over the wire: ${seen.ships.find((s) => s.id === brig.id)!.storage.items.timber}`);
+  check('both ships are hers on the wire and in the detail view', seen.local.ship.id === sloop.id && seen.ships.filter((s) => s.owner === me.id).length === 2 && far.info.title.startsWith('Your ship') && far.info.lines.some((l) => l.t === 'text' && l.right === 'Nobody aboard'), far.info.title);
 
   // Losing the ship she is not aboard leaves her where she is. Losing the one under her puts her on the beach.
   earn(me, 250);
@@ -2319,10 +2212,9 @@ check('every kind is well formed', checkKinds().length === 0, checkKinds().join(
   let far = 0;
   for (let i = 0; i < 40 / STEP; i++) {
     const secs = i * STEP;
-    // Something of everything: sailing, broadsides, things dropped, someone leaving a ship, a ship lost.
+    // Something of everything: sailing, broadsides, someone leaving a ship, a ship lost.
     g.player.sails.notch = 2;
     if (i % 90 === 0) orderFire(other.ship, foe.pos.x, foe.pos.y);
-    if (i % 200 === 0) dropItems(g, g.player.pos.x + 30, g.player.pos.y, 'timber', 3, 4);
     if (Math.abs(secs - 10) < STEP / 2) damageShip(g, foe, 500, other);
     if (Math.abs(secs - 20) < STEP / 2) throwGrenade(g, g.local, g.person.pos.x + 10, g.person.pos.y);
     if (Math.abs(secs - 25) < STEP / 2) removePlayer(g, other);
@@ -2403,32 +2295,15 @@ check('every kind is well formed', checkKinds().length === 0, checkKinds().join(
   check('a hundred ships under way are sent in little, and far off or lying still in next to nothing', sailing < 12 && distant < sailing / 5 && still < 2, `${sailing.toFixed(1)} KB a snapshot under way, ${distant.toFixed(1)} KB from far off, ${still.toFixed(1)} KB lying still`);
 }
 
-{
-  const g = soloGame(1, SPAWN);
-  dropItems(g, g.player.pos.x + 50, g.player.pos.y, 'timber', 3, 4);
-  const s1 = seenOf(g, g.local);
-  for (let i = 0; i < 3; i++) tick(g, { turn: 0 }, STEP);
-  const s2 = seenOf(g, g.local);
-  const drop = (snap: { entities: Entity[] }) => snap.entities.filter((e) => e.kind === 'drop');
-  const [e1, e2] = [drop(s1)[0], drop(s2)[0]];
-  const mid = drop(between(s1, s2, 0.5, -0.025))[0];
-  const seen = drop(decode(s2));
-  const moved = Math.hypot(e2.pos!.x - e1.pos!.x, e2.pos!.y - e1.pos!.y);
-  const halfway = Math.abs(mid.pos!.x - (e1.pos!.x + e2.pos!.x) / 2) < 1e-9 && Math.abs(mid.pos!.y - (e1.pos!.y + e2.pos!.y) / 2) < 1e-9;
-  check('loose goods reach the client as an entity, and are drawn half-way between two snapshots', seen.length === 1 && seen[0].kind === 'drop' && seen[0].stack?.qty === 3 && moved > 0 && halfway, `client sees ${seen.length} ${seen[0]?.kind} of ${seen[0]?.stack?.qty} ${seen[0]?.stack?.item}; it drifted ${moved.toFixed(3)} m between the two`);
-}
-
-// A ship crosses the wire as an entity. What she carries is told only to whoever she belongs to, and how she patrols to nobody.
+// A ship crosses the wire as an entity. How she patrols is told to nobody.
 {
   const g = soloGame(1, SPAWN);
   const snap = seenOf(g, g.local);
   const sent = snap.entities.filter((e) => e.hull);
   const mine = sent.filter((e) => e.owner === g.local.id);
   const others = sent.filter((e) => e.owner === undefined);
-  const laden = g.ships.filter((s) => s.owner === undefined && storageUsed(s.storage) > 0).length;
   const seen = seenBy(decode(snap), g.local);
-  const shown = seen.ships.filter((s) => s.owner === undefined);
-  check('a ship is sent as an entity, and only her owner is told what she carries', sent.length === g.ships.length && mine.length === 1 && !!mine[0].storage && others.length === ENEMY_KINDS.length && laden === others.length && others.every((e) => !e.storage && !e.patrol && !!e.sails && !!e.guns) && shown.every((s) => storageUsed(s.storage) === 0 && s.storage.capacity > 0), `${sent.length} ships sent; ${others.filter((e) => e.storage).length} of ${others.length} enemy holds told; ${others.filter((e) => e.patrol).length} patrols told`);
+  check('a ship is sent as an entity, and nobody is told how she patrols', sent.length === g.ships.length && mine.length === 1 && others.length === ENEMY_KINDS.length && others.every((e) => !e.patrol && !!e.sails && !!e.guns) && seen.ships.length === sent.length, `${sent.length} ships sent; ${others.filter((e) => e.patrol).length} patrols told`);
 }
 
 // A person crosses the wire as an entity too. Everyone sees what is in their hand; only they are told what else they carry.
@@ -2536,44 +2411,6 @@ check('every kind is well formed', checkKinds().length === 0, checkKinds().join(
   check('only another ship can be attacked: not herself, not one of her owner\'s, and nothing that is not a ship', refused === 0, `orders taken: ${refused}`);
   check('a ship ordered to attack sinks one ship after another, and then lies to', still.hull.sinking > 0 && between === 1 && sailing.hull.sinking > 0 && me.kills === 2 && escort.orders!.length === 0 && speed(escort.motion) < 0.5 && escort.hull.sinking === 0, `the one lying still sunk: ${still.hull.sinking > 0} after ${first.toFixed(0)} s; then ${between} order left; the one under sail sunk: ${sailing.hull.sinking > 0} after ${second.toFixed(0)} s; kills ${me.kills}; then lying at ${speed(escort.motion).toFixed(2)} m/s with ${escort.orders!.length} orders`);
   check('her detail view says what she is attacking', told?.t === 'text' && /Attacking a sloop/.test(told.right ?? '') && /then 1 more/.test(told.right ?? ''), `Orders: ${told?.t === 'text' ? told.right : ''}`);
-}
-
-// A ship of the player's with nobody aboard can be sent to gather loose goods. She takes those she was pointed at, then what else floats close by.
-{
-  const g = soloGame();
-  g.maxEnemies = 0; g.ships = [g.player];
-  const me = g.local;
-  const escort = addShip(g, me, 'brig');
-  const out = HOME.spawn.facing;
-  const head = { x: HOME.anchorage.x, y: HOME.anchorage.y };
-  const off = (along: number, across: number) => ({ x: head.x + Math.cos(out) * along - Math.sin(out) * across, y: head.y + Math.sin(out) * along + Math.cos(out) * across });
-  const gather = (from: number, queue = false) => applyCommand(g, me, { c: 'order', unit: escort.id, order: { do: 'gather', from }, queue });
-  const stacks = () => [...each(g, 'pos', 'stack')];
-  const before = stacks().length;
-  dropItems(g, off(260, 0).x, off(260, 0).y, 'timber', 18, 14);
-  const wreck = stacks().slice(before);
-  dropItems(g, off(260, 420).x, off(260, 420).y, 'iron', 6, 0);
-  const far = stacks().at(-1)!;
-  dropItems(g, HOME.middle.x, HOME.middle.y, 'rum', 1, 0);
-  const inland = stacks().at(-1)!;
-
-  // What may not be gathered.
-  gather(g.player.id);
-  gather(inland.id);
-  const kept = { ...escort.storage.items };
-  addItem(escort.storage, 'timber', 9999);
-  gather(wreck[0].id);
-  const refused = escort.orders!.length;
-  escort.storage.items = kept;
-
-  gather(wreck[0].id);
-  const told = inspect(g, { kind: 'ship', id: escort.id }, me)!.info.lines.find((l) => l.t === 'text' && l.left === 'Orders');
-  g.events.length = 0;
-  let t = 0;
-  while (t < 240 && escort.orders!.length > 0) { tick(g, { turn: 0 }, STEP); t += STEP; }
-  const heard = g.events.filter((e) => e.type === 'pickup' && e.to === me.id).length;
-  check('only loose goods afloat can be gathered, and only by a ship with room', refused === 0, `orders taken for a ship, for goods inland and with a full hold: ${refused}`);
-  check('a ship ordered to gather takes what she was pointed at and what floats near it, and leaves what is far off', wreck.length === 3 && (escort.storage.items.timber ?? 0) === 18 && !far.removed && far.stack.qty === 6 && escort.orders!.length === 0 && /Gathering timber/.test(told?.t === 'text' ? told.right ?? '' : ''), `${wreck.length} bundles; ${escort.storage.items.timber ?? 0} of 18 timber aboard after ${t.toFixed(0)} s; iron 420 m off still there: ${!far.removed}; her owner told ${heard} times; Orders: ${told?.t === 'text' ? told.right : ''}`);
 }
 
 // --- Commands wait for the next step -------------------------------------------------

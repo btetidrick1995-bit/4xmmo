@@ -290,13 +290,13 @@ function drawParts(ctx: CanvasRenderingContext2D, x0: number, y0: number, width:
   });
 }
 
-/** What to say of a kind of ship under its name: how long she is, how many guns she carries when new and on how many mounts, how much she can take and how much she holds. */
+/** What to say of a kind of ship under its name: how long she is, how many guns she carries when new and on how many mounts, and how much she can take. */
 function shipNumbers(kind: KindId): string {
   const d = kindDef(kind);
   const mounts = d.guns!.mounts;
   const carried = mounts.filter((m) => m.standard !== undefined).length;
   const guns = carried === mounts.length ? `${carried} guns` : `${carried} guns on ${mounts.length} mounts`;
-  return `${d.hull!.length} m long · ${guns} · hull ${d.health!.max} · hold ${d.storage!.capacity.toLocaleString('en-US')}`;
+  return `${d.hull!.length} m long · ${guns} · hull ${d.health!.max}`;
 }
 
 /**
@@ -305,7 +305,7 @@ function shipNumbers(kind: KindId): string {
  * the reason the rules give.
  */
 function drawKinds(ctx: CanvasRenderingContext2D, x: number, y0: number, width: number, ship: Ship, me: Player, kinds: KindId[], buttons: Button[]): void {
-  heading(ctx, x, y0, 'Change her for another ship · made whole, cargo kept, guns not carried over');
+  heading(ctx, x, y0, 'Change her for another ship · made whole, guns not carried over');
   kinds.forEach((to, r) => {
     const d = kindDef(to);
     const y = y0 + HEAD + r * CHOICE;

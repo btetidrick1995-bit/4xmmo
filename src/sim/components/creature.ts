@@ -5,13 +5,12 @@ import { hurtPlayer } from '../components/fighter.ts';
 import type { Game, World } from '../game.ts';
 import { distanceToNearestShoreline, firstPointWithin, HOME } from '../islands.ts';
 import { clearOfObstacles } from './footprint.ts';
-import { def, has, kindDef } from '../kinds.ts';
+import { def, kindDef } from '../kinds.ts';
 import type { KindId } from '../kinds.ts';
 import type { WeaponDef } from '../kinds/weapons.ts';
 import { makeRng, TAU } from '../math.ts';
 import { face } from './heading.ts';
 import { hurt, mend, unhurt } from './health.ts';
-import { leaveLoot } from './loot.ts';
 import { place, shift } from './pos.ts';
 import { isAboard, isSwimming } from './place.ts';
 
@@ -233,10 +232,9 @@ export function callOff(game: Game): void {
   for (const e of creatures(game)) if (e.creature.state !== 'idle') e.creature.state = 'return';
 }
 
-/** A creature has died: it leaves what it leaves, and its spawn point starts counting. */
+/** A creature has died: its spawn point starts counting. */
 function die(game: Game, e: CreatureEntity): void {
   game.events.push({ type: 'creature-die', x: e.pos.x, y: e.pos.y });
-  if (has(e, 'loot')) leaveLoot(game, e, e.pos.x, e.pos.y);
   game.creatureSpawns[e.creature.spawn].respawn = RESPAWN_TIME;
   remove(e);
 }

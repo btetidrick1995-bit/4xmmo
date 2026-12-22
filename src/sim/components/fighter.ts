@@ -2,7 +2,7 @@ import { each } from '../entities.ts';
 import { loseGold, playerById } from '../game.ts';
 import type { Game } from '../game.ts';
 import { HOME } from '../islands.ts';
-import { ITEMS, wieldedItem } from '../items.ts';
+import { ITEMS, restoreItems, wieldedItem } from '../items.ts';
 import type { ItemId } from '../items.ts';
 import { def } from '../kinds.ts';
 import { WEAPONS } from '../kinds/weapons.ts';
@@ -17,7 +17,6 @@ import { IDLE } from './intent.ts';
 import { push } from './motion.ts';
 import { isAboard, isSwimming, putAshore } from './place.ts';
 import type { Person } from './place.ts';
-import { spill } from './stack.ts';
 
 // Fighter: a person fighting on foot, and being hurt.
 //
@@ -50,11 +49,10 @@ const REGEN_RATE = 4;
 /** Where a shot leaves from: this far in front of the middle of whoever looses it. */
 const MUZZLE = 1.2;
 
-/** A person has died: what they carried lies where they fell, their gold is gone, and they are back on the home beach, whole. */
+/** A person has died: what they carried and their gold are gone, and they are back on the home beach, whole. */
 function killPlayer(game: Game, c: Person): void {
   game.events.push({ type: 'player-die', x: c.pos.x, y: c.pos.y, player: c.owner ?? -1 });
-  // Everything they carried is left where they fell.
-  spill(game, c.storage, c.pos.x, c.pos.y, 1.2);
+  restoreItems(c.storage, {});
   const who = c.owner === undefined ? undefined : playerById(game, c.owner);
   if (who) loseGold(who);
   putAshore(c, HOME.spawn.x, HOME.spawn.y, HOME.spawn.facing);

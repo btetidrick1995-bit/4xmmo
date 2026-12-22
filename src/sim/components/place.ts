@@ -2,7 +2,7 @@ import { byId, create, each } from '../entities.ts';
 import type { With } from '../entities.ts';
 import type { Game, World } from '../game.ts';
 import { distanceToNearestShoreline, onLand } from '../islands.ts';
-import { addItem, createStorage, ITEMS, removeItem, storageStacks } from '../items.ts';
+import { createStorage } from '../items.ts';
 import { def, KINDS } from '../kinds.ts';
 import { approach } from '../math.ts';
 import { newFighter } from './fighter.ts';
@@ -230,17 +230,6 @@ export function goOverboard(c: Person, ship: Ship): void {
   c.place = { at: onLand(p.x, p.y) ? 'ashore' : 'swimming' };
 }
 
-/**
- * Coming aboard, empty your pockets into the hold: everything but weapons and grenades
- * (which can be thrown from the deck), as far as it fits. This is how loot gathered on foot becomes cargo.
- */
-function stowLoot(c: Person, ship: Ship): void {
-  for (const { id, qty } of storageStacks(c.storage)) {
-    if (ITEMS[id].weapon || id === 'grenade') continue;
-    removeItem(c.storage, id, addItem(ship.storage, id, qty));
-  }
-}
-
 /** Is someone already steering? Always false until ships can carry other crew. */
 function helmTaken(_ship: Ship): boolean {
   return false;
@@ -251,7 +240,6 @@ function helmTaken(_ship: Ship): boolean {
  * come over the rail at the nearest point and stand on deck there.
  */
 function climbAboard(c: Person, ship: Ship): void {
-  stowLoot(c, ship);
   if (!helmTaken(ship)) {
     standAtHelm(c, ship);
     return;

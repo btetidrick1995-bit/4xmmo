@@ -57,10 +57,8 @@ export function closeStale(s: State): State {
 export function news(s: State, events: GameEvent[]): State {
   let toasts = s.toasts;
   for (const e of events) {
-    const found = toastFor(e, s.me.id, toasts, s.now);
-    if (!found) continue;
-    const { toast, replaces } = found;
-    toasts = replaces ? toasts.map((t) => (t === replaces ? toast : t)) : shown(toasts, toast);
+    const toast = toastFor(e, s.me.id, s.now);
+    if (toast) toasts = shown(toasts, toast);
   }
   // They leave in the order they went up.
   let gone = 0;

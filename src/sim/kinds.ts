@@ -2,27 +2,22 @@ import type { BodyDef } from './components/body.ts';
 import type { BurstDef } from './components/burst.ts';
 import type { CannonballDef } from './components/cannonball.ts';
 import type { CreatureDef } from './components/creature.ts';
-import type { DriftDef } from './components/drift.ts';
 import { LAYERS } from './components/footprint.ts';
 import type { FootprintDef } from './components/footprint.ts';
 import type { GunsDef, MountType } from './components/guns.ts';
 import type { HullDef } from './components/hull.ts';
 import type { HealthDef } from './components/health.ts';
-import type { LootDef } from './components/loot.ts';
 import type { PatrolDef } from './components/patrol.ts';
 import type { SailsDef } from './components/sails.ts';
-import type { StackDef } from './components/stack.ts';
 import type { BreakageDef } from './components/breakage.ts';
 import type { TorpedoDef } from './components/torpedo.ts';
 import type { Entity } from './entities.ts';
 import { each } from './entities.ts';
 import type { Component, With } from './entities.ts';
 import type { World } from './game.ts';
-import { ITEMS } from './items.ts';
 import type { StorageDef } from './items.ts';
 import { CREATURES } from './kinds/creatures.ts';
 import { NATURE } from './kinds/nature.ts';
-import { DROPS } from './kinds/drops.ts';
 import { PEOPLE } from './kinds/people.ts';
 import { PROJECTILES } from './kinds/projectiles.ts';
 import { AMMO, GUNS } from './kinds/guns.ts';
@@ -35,7 +30,7 @@ import { SHIPS } from './kinds/ships.ts';
 // A new kind is a new row in one of the tables in kinds/; no rule needs to change for it.
 
 /** Which painter draws it, on the client. Nothing else about how a kind looks is kept here. */
-export type Family = 'drop' | 'cannonball' | 'shell' | 'torpedo' | 'shot' | 'grenade' | 'creature' | 'ship' | 'person' | 'tree' | 'rock';
+export type Family = 'cannonball' | 'shell' | 'torpedo' | 'shot' | 'grenade' | 'creature' | 'ship' | 'person' | 'tree' | 'rock';
 
 export interface KindDef {
   /** What to call one of them. */
@@ -48,21 +43,18 @@ export interface KindDef {
   burst?: BurstDef;
   cannonball?: CannonballDef;
   creature?: CreatureDef;
-  drift?: DriftDef;
   footprint?: FootprintDef;
   guns?: GunsDef;
   health?: HealthDef;
   hull?: HullDef;
-  loot?: LootDef;
   patrol?: PatrolDef;
   sails?: SailsDef;
   storage?: StorageDef;
-  stack?: StackDef;
   torpedo?: TorpedoDef;
 }
 
 /** Every kind there is, by id. */
-export const KINDS = { ...DROPS, ...AMMO, ...PROJECTILES, ...CREATURES, ...NATURE, ...SHIPS, ...PEOPLE } satisfies Record<string, KindDef>;
+export const KINDS = { ...AMMO, ...PROJECTILES, ...CREATURES, ...NATURE, ...SHIPS, ...PEOPLE } satisfies Record<string, KindDef>;
 export type KindId = keyof typeof KINDS;
 
 /** The most circles a hull may have: every question asked of a hull goes through each of them. */
@@ -113,11 +105,6 @@ export function checkKinds(): string[] {
       const { speed, damage, reach, windup, cooldown, aggro, leash } = kind.creature;
       if (![speed, damage, reach, windup, cooldown, aggro, leash].every((n) => n > 0)) say('every number of a creature must be more than 0');
     }
-    for (const roll of kind.loot?.rolls ?? []) {
-      if (!(roll.item in ITEMS)) say(`loot names an item that does not exist: ${roll.item}`);
-      if (!(roll.chance > 0 && roll.chance <= 1)) say(`loot of ${roll.item}: chance must be more than 0 and at most 1`);
-      if (!(Number.isInteger(roll.min) && Number.isInteger(roll.max) && roll.min >= 1 && roll.max >= roll.min)) say(`loot of ${roll.item}: min and max must be whole numbers, 1 or more, min no more than max`);
-    }
     if (kind.hull && !(kind.hull.length > 0 && kind.hull.beam > 0)) say('hull.length and hull.beam must be more than 0');
     if (kind.hull && !(kind.hull.height > 0)) say('hull.height must be more than 0');
     if (kind.hull?.circles) {
@@ -157,10 +144,8 @@ export function checkKinds(): string[] {
       }
     }
     if (kind.patrol) {
-      if (!kind.sails || !kind.health || !kind.storage) say('a ship that patrols needs sails, health and storage');
-      const [least, most] = kind.patrol.cargo;
+      if (!kind.sails || !kind.health) say('a ship that patrols needs sails and health');
       if (!(kind.patrol.weight > 0)) say('patrol.weight must be more than 0');
-      if (!(least >= 0 && most >= least)) say('patrol.cargo must be the least and then the most, neither below 0');
     }
     if (kind.storage && !(kind.storage.capacity > 0)) say('storage.capacity must be more than 0');
     if (kind.footprint && !(kind.footprint.radius > 0 && kind.footprint.size.every((n) => n > 0))) say('footprint.size and footprint.radius must be more than 0');
@@ -170,13 +155,6 @@ export function checkKinds(): string[] {
     if (kind.torpedo && !(kind.torpedo.damage > 0 && kind.torpedo.hole > 0)) say('torpedo.damage and torpedo.hole must be more than 0');
     if (kind.breakage && !kind.hull) say('only a ship has breakage');
     if (!(kind.breakage?.also ?? []).every((s) => s.health > 0 && s.r > 0 && s.top > 0)) say('everything in breakage.also needs a radius, a top and a health of more than 0');
-    if (kind.drift && !(kind.drift.drag >= 0)) say('drift.drag must be 0 or more');
-    if (kind.stack) {
-      const { life, settle, bundle } = kind.stack;
-      if (!(life > 0)) say('stack.life must be more than 0');
-      if (!(settle >= 0 && settle < life)) say('stack.settle must be between 0 and stack.life');
-      if (!(Number.isInteger(bundle) && bundle >= 1)) say('stack.bundle must be a whole number, 1 or more');
-    }
   }
   for (const [id, gun] of Object.entries(GUNS) as [string, GunDef][]) {
     if (!gun.name) wrong.push(`gun ${id}: it needs a name`);

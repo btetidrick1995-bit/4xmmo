@@ -1,6 +1,5 @@
 import type { Game } from '../game.ts';
 import { directionAwayFromNearestLand, firstPointWithin, HOME, nearLand } from '../islands.ts';
-import { addItem, BULK_ITEMS } from '../items.ts';
 import { def, KINDS, kindDef } from '../kinds.ts';
 import type { KindId } from '../kinds.ts';
 import { clamp, TAU, wrapAngle } from '../math.ts';
@@ -21,8 +20,6 @@ export interface PatrolDef {
   behaviour: Behaviour;
   /** How likely this kind is to be the next to arrive, against the others. */
   weight: number;
-  /** How many crates one carries when she arrives: the least and the most. A crate of bulk goods takes 50 of her storage. */
-  cargo: [number, number];
 }
 
 export interface Patrol {
@@ -118,23 +115,6 @@ export function avoidLand(ship: Ship, reach = Infinity): number {
   return 0;
 }
 
-/** Give a ship a plausible cargo: a few kinds of bulk goods, and now and then a weapon. */
-function loadCargo(game: Game, s: Ship): void {
-  const [min, max] = def(s, 'patrol').cargo;
-  let crates = Math.round(min + game.rng() * (max - min));
-  const kinds = 2 + Math.floor(game.rng() * 2);
-  for (let k = kinds; k > 0 && crates > 0; k--) {
-    const item = BULK_ITEMS[Math.floor(game.rng() * BULK_ITEMS.length)];
-    const n = k === 1 ? crates : Math.max(1, Math.round((crates / k) * (0.6 + game.rng() * 0.8)));
-    crates -= addItem(s.storage, item, Math.min(n, crates));
-  }
-  if (game.rng() < 0.5) addItem(s.storage, 'cutlass', 1);
-  if (game.rng() < 0.25) addItem(s.storage, 'mace', 1);
-  if (game.rng() < 0.25) addItem(s.storage, 'pistol', 1);
-  const rarer = game.rng();
-  if (rarer < 0.5) addItem(s.storage, rarer < 0.15 ? 'musket' : rarer < 0.3 ? 'blunderbuss' : 'bow', 1);
-}
-
 /** Which kind of enemy arrives next: each as likely as its weight says. */
 function pickEnemy(game: Game): KindId {
   let total = 0;
@@ -163,12 +143,11 @@ export function openWaterNearHome(game: Game): { x: number; y: number } {
   return { x, y };
 }
 
-/** An enemy arrives, under sail and laden: one of this kind, or of whichever kind comes up, at the place given or in open water. */
+/** An enemy arrives, under sail: one of this kind, or of whichever kind comes up, at the place given or in open water. */
 export function spawnEnemy(game: Game, kind: KindId = pickEnemy(game), at: { x: number; y: number } = openWaterNearHome(game)): Ship {
   const s = createShip(game, kind, at.x, at.y);
   face(s, game.rng() * TAU - Math.PI);
   fill(s.sails);
-  loadCargo(game, s);
   s.patrol = { course: s.heading, timer: 0 };
   return s;
 }

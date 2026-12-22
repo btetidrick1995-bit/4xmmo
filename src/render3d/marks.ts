@@ -19,7 +19,6 @@ const ORDER_LINE = 'rgba(110, 190, 255, 0.75)';
 const ORDER_RING: Record<Order['do'], { colour: string; r: number }> = {
   move: { colour: ORDER_LINE, r: 3 },
   attack: { colour: 'rgba(255, 110, 90, 0.85)', r: 18 },
-  gather: { colour: 'rgba(250, 215, 110, 0.85)', r: 4 },
 };
 
 /** Draw the marks over the 3D view, before the HUD. */

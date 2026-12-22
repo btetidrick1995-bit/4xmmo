@@ -4,7 +4,6 @@ import { board, ownerOf } from './game.ts';
 import { byId, each } from './entities.ts';
 import type { With } from './entities.ts';
 import type { Game, Player, World } from './game.ts';
-import { ITEMS, storageStacks, storageUsed } from './items.ts';
 import { creatures } from './components/creature.ts';
 import type { CreatureEntity, CreatureState } from './components/creature.ts';
 import { def as componentDef, kindDef } from './kinds.ts';
@@ -25,7 +24,7 @@ import { isAboard } from './components/place.ts';
 // Descriptions and actions are plain data, and an action is carried out by
 // `act(game, ref, id)`, so a server can answer the same three questions.
 
-export type EntityKind = 'creature' | 'drop' | 'ship' | 'nature';
+export type EntityKind = 'creature' | 'ship' | 'nature';
 
 /** A selection: which thing, by kind and id. Never a live object. */
 export interface Ref {
@@ -99,30 +98,6 @@ const creature: Inspectable<CreatureEntity> = {
         { t: 'text', left: 'Health', right: `${Math.max(0, Math.ceil(hp))} / ${max}` },
         { t: 'text', left: 'Hits for', right: String(damage) },
         { t: 'text', left: 'Speed', right: `${speed.toFixed(1)} m/s` },
-        { t: 'head', text: 'CAN DROP' },
-        ...componentDef(m, 'loot').rolls.map((d): Line => ({ t: 'text', left: ITEMS[d.item].name, right: d.chance >= 1 ? 'always' : `${Math.round(d.chance * 100)}%` })),
-      ],
-    };
-  },
-  actions: () => [],
-  act: () => {},
-};
-
-// --- Floating loot ------------------------------------------------------------------------
-
-const drop: Inspectable<With<'pos' | 'stack'>> = {
-  all: (world) => [...each(world, 'pos', 'stack')],
-  hit: (_g, d, x, y, slop) => Math.hypot(d.pos.x - x, d.pos.y - y) < 1.2 + slop,
-  bounds: (_g, d) => ({ x: d.pos.x, y: d.pos.y, r: 1.6 }),
-  describe: (_g, d) => {
-    const def = ITEMS[d.stack.item];
-    return {
-      title: def.name,
-      lines: [
-        { t: 'text', left: 'Loot lying loose', tone: 'dim' },
-        { t: 'text', left: 'Quantity', right: String(d.stack.qty) },
-        { t: 'text', left: 'Space each', right: String(def.volume) },
-        { t: 'text', left: def.bulk ? 'Too big to carry: sail over it to collect' : 'Walk, swim or sail over it to collect', tone: 'dim' },
       ],
     };
   },
@@ -176,14 +151,10 @@ const ship: Inspectable<Ship> = {
       { t: 'text', left: 'Length', right: `${componentDef(s, 'hull').length} m` },
       // Every gun she has fitted, torpedo tubes among them. An empty mount is not counted.
       { t: 'text', left: 'Guns', right: String(s.guns.mounts.filter((g) => g.gun !== null).length) },
-      { t: 'text', left: 'Hold', right: mine ? `${storageUsed(s.storage)} / ${s.storage.capacity}` : String(s.storage.capacity) },
     );
     // What has been shot away, which anyone can see.
     const lost = s.breakage.broken.map((i) => spotsOf(s.kind)[i].sort);
     if (lost.length) lines.push({ t: 'text', left: 'Broken', right: [...new Set(lost)].map((sort) => `${lost.filter((l) => l === sort).length} ${sort}`).join(', '), tone: 'bad' });
-    // What you know depends on whose ship it is.
-    if (mine) for (const st of storageStacks(s.storage).slice(0, 6)) lines.push({ t: 'text', left: ITEMS[st.id].name, right: String(st.qty) });
-    else lines.push({ t: 'text', left: 'Cargo unknown until she is sunk', tone: 'dim' });
     // Her guns, which anyone can see: how many she has of each sort, in the order they first stand along her, and last how many of her mounts are empty.
     const sorts = new Map<string, number>();
     let empty = 0;
@@ -220,17 +191,12 @@ function orderText(world: World, s: Ship, order: Order): string {
       const target = byId(world, order.target);
       return target && at ? `Attacking a ${kindDef(target.kind).name.toLowerCase()} ${off}` : 'Attacking';
     }
-    case 'gather': {
-      const goods = byId(world, order.from)?.stack;
-      return at ? `Gathering ${goods ? ITEMS[goods.item].name.toLowerCase() : 'what floats near'} ${off}` : 'Gathering';
-    }
   }
 }
 
 /** Every kind of thing that can be inspected, in the order clicks are tried: what sits on top first. */
 const KINDS: [EntityKind, Inspectable<{ id: number }>][] = [
   ['creature', creature as unknown as Inspectable<{ id: number }>],
-  ['drop', drop as unknown as Inspectable<{ id: number }>],
   ['ship', ship as unknown as Inspectable<{ id: number }>],
   ['nature', nature as unknown as Inspectable<{ id: number }>],
 ];
