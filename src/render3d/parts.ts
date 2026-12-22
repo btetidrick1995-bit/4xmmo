@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 // What everything solid is made of: flat faces, plain colours, no textures.
 // The game's flat map is laid on the ground here: its x stays x, its y becomes z, and up is y.
@@ -75,4 +76,55 @@ export function seeded(seed: number): () => number {
     t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
+}
+
+/** How brightly whatever glows is glowing: 0 by day. Shared by every solid thing. */
+export const NIGHT = { value: 0 };
+
+/** What everything solid in the game is drawn with: each corner carries its own colour, and how much it glows at night. */
+export const SOLID = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true, side: THREE.DoubleSide });
+SOLID.onBeforeCompile = (s) => {
+  s.uniforms.night = NIGHT;
+  s.vertexShader = `attribute float glow; varying float vGlow;\n${s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvGlow = glow;')}`;
+  s.fragmentShader = `uniform float night; varying float vGlow;\n${s.fragmentShader.replace('#include <opaque_fragment>', 'outgoingLight += vec3(1.0, 0.77, 0.37) * vGlow * night;\n#include <opaque_fragment>')}`;
+};
+
+/** What can be seen through: smoke, and rings on the water. `fade` is how solid each one is. */
+export const SOFT = new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide });
+SOFT.onBeforeCompile = (s) => {
+  s.vertexShader = `attribute float fade; varying float vFade;\n${s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvFade = fade;')}`;
+  s.fragmentShader = `varying float vFade;\n${s.fragmentShader.replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.a *= vFade;')}`;
+};
+
+/** Pieces put together into one shape, to be drawn with SOLID. Each keeps the colour it was painted. */
+export function join(pieces: THREE.Mesh[], within: THREE.Object3D): THREE.BufferGeometry {
+  within.updateMatrixWorld(true);
+  const back = within.matrixWorld.clone().invert();
+  const all = pieces.map((m) => {
+    const from = m.geometry.index ? m.geometry.toNonIndexed() : m.geometry.clone();
+    from.applyMatrix4(back.clone().multiply(m.matrixWorld));
+    const n = from.attributes.position.count;
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', from.attributes.position);
+    from.computeVertexNormals();
+    g.setAttribute('normal', from.attributes.normal);
+    const c = (m.material as THREE.MeshLambertMaterial).color;
+    g.setAttribute('color', from.attributes.color ?? new THREE.Float32BufferAttribute(Array.from({ length: n }, () => [c.r, c.g, c.b]).flat(), 3));
+    g.setAttribute('glow', new THREE.Float32BufferAttribute(new Float32Array(n).fill(m.material === GLOW ? 1 : 0), 1));
+    return g;
+  });
+  return mergeGeometries(all)!;
+}
+
+/** The meshes in a group, and in the groups in it, but for those `skip` says to pass over with all they hold. */
+export function meshesIn(o: THREE.Object3D, skip: (o: THREE.Object3D) => boolean = () => false): THREE.Mesh[] {
+  if (skip(o)) return [];
+  return [...((o as THREE.Mesh).isMesh ? [o as THREE.Mesh] : []), ...o.children.flatMap((c) => meshesIn(c, skip))];
+}
+
+/** One plain shape, white, to be tinted when it is put down. */
+export function plain(shape: THREE.BufferGeometry): THREE.BufferGeometry {
+  const g = new THREE.Group();
+  add(g, shape, paint('#ffffff'), 0, 0, 0);
+  return join(meshesIn(g), g);
 }

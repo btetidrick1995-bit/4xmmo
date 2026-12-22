@@ -152,9 +152,14 @@ export function directionAwayFromNearestLand(x: number, y: number): { x: number;
   return land ? directionAwayFromShape(land, x, y) : { x: 0, y: 0 };
 }
 
+/** How far a point is from ground that a piece of land made by hand keeps clear for something: less than nothing on it, and Infinity where there is none. */
+export function distanceToClearedGround(x: number, y: number): number {
+  return Math.min(...PIECES.flatMap((p) => p.clear.map((shape) => distanceToShape(shape, x, y))));
+}
+
 /** Is this ground that nothing grows on of its own accord, because a piece of land made by hand keeps it for something? */
 export function keptClear(x: number, y: number): boolean {
-  return PIECES.some((p) => p.clear.some((shape) => distanceToShape(shape, x, y) < 0));
+  return distanceToClearedGround(x, y) < 0;
 }
 
 /** How far apart the shoreline is measured when looking along a line for it, in metres. */

@@ -4,10 +4,10 @@ import { AMMO, GUNS } from '../src/sim/kinds/guns.ts';
 import type { GunDef } from '../src/sim/kinds/guns.ts';
 import { SHIPS } from '../src/sim/kinds/ships.ts';
 import { Bits } from './bits.ts';
-import { paint } from './parts.ts';
-import type { Wake } from './sea.ts';
-import { buildShip } from './ships.ts';
-import type { ShipId } from './ships.ts';
+import { paint } from '../src/render3d/parts.ts';
+import type { Wake } from '../src/render3d/sea.ts';
+import { buildShip } from '../src/render3d/ships.ts';
+import type { ShipId } from '../src/render3d/ships.ts';
 
 // Firing, and what a hit breaks. A round is followed through the air and tried against the very
 // shapes the ships are drawn with, so what it strikes is what breaks:

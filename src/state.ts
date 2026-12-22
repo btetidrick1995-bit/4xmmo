@@ -86,7 +86,7 @@ export function defaults(world: World, you: number, viewport: Viewport, now: num
     me,
     toasts: [],
     muted,
-    cam: { x: me.person.pos.x, y: me.person.pos.y, zoom: zoom[mode(me)], turn: NORTH, tilt: deep ? 0.5 : null },
+    cam: { x: me.person.pos.x, y: me.person.pos.y, z: 0, zoom: zoom[mode(me)], turn: NORTH, tilt: deep ? 0.5 : null },
     zoom,
     mouse: { x: 0, y: 0 },
     pinned: null,

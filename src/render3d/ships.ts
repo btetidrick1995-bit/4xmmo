@@ -1,8 +1,8 @@
 import * as THREE from 'three';
-import { GUNS } from '../src/sim/kinds/guns.ts';
-import type { GunDef } from '../src/sim/kinds/guns.ts';
-import { SHIPS } from '../src/sim/kinds/ships.ts';
-import type { Mount } from '../src/sim/components/guns.ts';
+import { GUNS } from '../sim/kinds/guns.ts';
+import type { GunDef, GunId } from '../sim/kinds/guns.ts';
+import { SHIPS } from '../sim/kinds/ships.ts';
+import type { Mount } from '../sim/components/guns.ts';
 import { add, box, Faces, GLOW, paint, post } from './parts.ts';
 
 // Ships, built from the game's own rows: her length, her beam, where her masts stand and where
@@ -95,19 +95,33 @@ function sail(to: THREE.Object3D, colour: string, x: number, foot: number, high:
   // Sewn from eight cloths across, each of six pieces, two shades of it in larger squares.
   for (let i = 0; i < 8; i++) for (let j = 0; j < 6; j++) f.quad(at(i / 8, j / 6), at((i + 1) / 8, j / 6), at((i + 1) / 8, (j + 1) / 6), at(i / 8, (j + 1) / 6), ((i >> 1) + (j >> 1)) % 2 ? c : shade);
   const cloth = f.mesh(0.22);
-  cloth.userData.sail = true;
+  cloth.userData.sail = { x, foot, high, wide: wideFoot, colour } satisfies Sail;
   to.add(cloth);
+}
+
+/** A sail as it hangs from its mast: how far forward, the height of its foot, how deep and how wide it is. */
+export interface Sail {
+  x: number;
+  foot: number;
+  high: number;
+  wide: number;
+  colour: string;
 }
 
 /** The gun on a mount, standing on a deck at `y`, as one group that turns about the mount. */
 function gun(to: THREE.Object3D, m: Mount, y: number): void {
   if (!m.standard) return;
-  const row: GunDef = GUNS[m.standard];
-  const g = new THREE.Group();
+  const g = buildGun(m.standard);
   g.position.set(m.x, y, m.y);
   g.rotation.y = -m.face;
   g.userData.mount = m;
   to.add(g);
+}
+
+/** A gun by itself, pointing along +x. */
+export function buildGun(id: GunId): THREE.Group {
+  const row: GunDef = GUNS[id];
+  const g = new THREE.Group();
   const barrel = (r: number, high: number, z: number, length = row.length) => {
     const b = add(g, new THREE.CylinderGeometry(r * 0.8, r, length, 7), paint('#24282c'), length / 2, high, z);
     b.rotation.z = -Math.PI / 2;
@@ -117,15 +131,16 @@ function gun(to: THREE.Object3D, m: Mount, y: number): void {
     const house = post(g, '#a4adb1', 1.75, 1.25, 1.5, -0.1, 0.5, 0, 6);
     house.rotation.y = Math.PI / 6;
     barrel(0.2, 1.3, 0, row.length + 1.4);
-    return;
+    return g;
   }
   if (row.type === 'tube') {
     post(g, '#6d767c', 1.1, 1.1, 0.4, 1, 0, 0, 10);
     for (const z of [-0.4, 0.4]) barrel(0.34, 0.8, z);
-    return;
+    return g;
   }
   box(g, '#5f4128', row.length * 0.7, 0.45, 0.9, row.length * 0.4, 0, 0);
   barrel(0.16 + row.size * 0.06, 0.65, 0, row.length + 0.7);
+  return g;
 }
 
 /** A flag streaming aft from a staff. */
@@ -145,6 +160,30 @@ function mastAt(ship: THREE.Group, x: number, y: number): THREE.Group {
   return mast;
 }
 
+/** How high the deck of a ship with masts is amidships, for her beam, and how much more toward each end, `u` being parts of her length forward. */
+const deckAmidships = (beam: number) => 0.7 + beam * 0.26;
+const sheer = (u: number, high: number) => (u > 0 ? 2.6 : 3.4) * u * u * high * 0.75;
+/** The destroyer's main deck, and her forecastle. */
+const LOW = 2.4;
+const FORE = 4.3;
+
+/** How high the deck is that a person walks on, at so many metres forward of midships. */
+export function deckHeight(id: ShipId, x: number): number {
+  if (id === 'destroyer') return x > 13.5 ? FORE : LOW;
+  const { length, beam } = SHIPS[id].hull;
+  const high = deckAmidships(beam);
+  // Aft, she is walked on over her cabin.
+  return high + sheer(x / length, high) + (x < -length * 0.325 ? beam * 0.2 + 0.2 : 0);
+}
+
+/** How high the gun on a mount stands. */
+export function gunHeight(id: ShipId, m: Mount): number {
+  if (id === 'destroyer') return m.x > 13 ? FORE : LOW;
+  const { length, beam } = SHIPS[id].hull;
+  const high = deckAmidships(beam);
+  return high + sheer(m.x / length, high) + (id === 'reaver' ? 0.7 : 0.1);
+}
+
 /** Any ship with masts. Everything about her size follows from her row. */
 function sailing(id: Exclude<ShipId, 'destroyer'>): THREE.Group {
   const row = SHIPS[id];
@@ -156,11 +195,11 @@ function sailing(id: Exclude<ShipId, 'destroyer'>): THREE.Group {
     : { galleon: { side: '#7a4a2c', band: '#c29a52', foot: '#4a3226', deck: '#b8946a' }, brig: { side: '#4e6a6c', band: '#d8cfb4', foot: '#6a3a2c', deck: '#b8946a' }, sloop: { side: '#8c5538', band: '#e0d6bc', foot: '#4c3a30', deck: '#c3a077' }, cutter: { side: '#3f5566', band: '#d8cfb4', foot: '#6a3a2c', deck: '#c3a077' } }[id as Exclude<typeof id, 'reaver'>];
   const cloth = dark ? '#a8382c' : '#e9dfc6';
   const g = new THREE.Group();
-  const high = 0.7 + B * 0.26;
+  const high = deckAmidships(B);
   const rail = 0.8;
   // Her plan, as parts of her length and beam, and the rise of her deck toward each end.
   const plan: [number, number][] = [[0.5, 0.03], [0.46, 0.3], [0.38, 0.62], [0.26, 0.88], [0.1, 1], [-0.12, 1], [-0.3, 0.93], [-0.42, 0.8], [-0.5, 0.66]];
-  const rise = (u: number) => (u > 0 ? 2.6 : 3.4) * u * u * high * 0.75;
+  const rise = (u: number) => sheer(u, high);
   g.add(hull(plan.map(([u, w]) => [u * L, (w * B) / 2, high + rail + rise(u)]), B * 0.3, rail, colours));
   const deckAt = (x: number) => high + rise(x / L);
 
@@ -207,7 +246,7 @@ function sailing(id: Exclude<ShipId, 'destroyer'>): THREE.Group {
   }
   for (const m of row.guns.mounts as Mount[]) {
     if (dark) post(g, '#3a3436', 1.05, 1.3, high + rail, m.x, 0.3, Math.sign(m.y) * (B / 2 - 0.1), 8);
-    gun(g, m, deckAt(m.x) + (dark ? 0.7 : 0.1));
+    gun(g, m, gunHeight(id, m));
   }
   return g;
 }
@@ -215,8 +254,6 @@ function sailing(id: Exclude<ShipId, 'destroyer'>): THREE.Group {
 /** The destroyer: a high forecastle, a bridge, two funnels, and her turrets fore and aft. */
 function destroyer(): THREE.Group {
   const g = new THREE.Group();
-  const LOW = 2.4;
-  const FORE = 4.3;
   const rail = 0.12;
   const colours: HullPaint = { side: '#717c82', band: '#8d989d', foot: '#7a3328', deck: '#8b8478' };
   const aft: Station[] = [[13.6, 3.1, LOW], [9, 3.4, LOW], [4, 3.5, LOW], [-8, 3.5, LOW], [-15, 3.35, LOW], [-21, 3, LOW], [-25, 2.5, LOW + 0.1], [-27.2, 1.9, LOW + 0.15], [-28, 1, LOW + 0.2]];
@@ -256,7 +293,7 @@ function destroyer(): THREE.Group {
   box(g, '#a4adb1', 3.2, 1.8, 2.6, -12.4, LOW, 0);
   post(g, '#4d565c', 0.08, 0.06, 3, -27, LOW, 0, 5);
   flag(g, '#2f6fd6', -27, LOW + 3, 1.4);
-  for (const m of SHIPS.destroyer.guns.mounts as Mount[]) gun(g, m, m.x > 13 ? FORE : LOW);
+  for (const m of SHIPS.destroyer.guns.mounts as Mount[]) gun(g, m, gunHeight('destroyer', m));
   return g;
 }
 

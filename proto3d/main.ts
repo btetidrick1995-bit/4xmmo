@@ -6,11 +6,11 @@ import { SHIPS } from '../src/sim/kinds/ships.ts';
 import { Battle } from './battle.ts';
 import type { Afloat } from './battle.ts';
 import { buildIsland, islandsNear } from './land.ts';
-import { GLOW } from './parts.ts';
-import { Sea, Wake } from './sea.ts';
-import { buildShip } from './ships.ts';
-import type { ShipId } from './ships.ts';
-import { lightAt, Sky } from './sky.ts';
+import { GLOW } from '../src/render3d/parts.ts';
+import { Sea, Wake } from '../src/render3d/sea.ts';
+import { buildShip } from '../src/render3d/ships.ts';
+import type { ShipId } from '../src/render3d/ships.ts';
+import { lightAt, Sky } from '../src/render3d/sky.ts';
 
 // A look test, and nothing else: the game's ships and islands in 3D, with no server and no
 // rules. It is served at /proto3d/ and the game does not know of it.

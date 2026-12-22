@@ -8,6 +8,8 @@ export interface Camera {
   /** The place it looks at. */
   x: number;
   y: number;
+  /** How high that place is above the sea, in metres. The flat view takes no notice of it. */
+  z: number;
   /** Pixels per metre, at the place it looks at. In 3D a bigger number is a camera that is nearer. */
   zoom: number;
   /** The way it looks, in radians, as headings are: 0 is east, and a quarter turn less is north. */
@@ -37,7 +39,7 @@ export function eyeOf(cam: Camera, view: Viewport): { eye: Vec; forward: Vec; ri
   const k = view.height / 2 / Math.tan(FIELD / 2);
   const off = k / cam.zoom;
   const forward: Vec = [fx * level, fy * level, -down];
-  return { eye: [cam.x - forward[0] * off, cam.y - forward[1] * off, -forward[2] * off], forward, right: [-fy, fx, 0], up: [fx * down, fy * down, level], k };
+  return { eye: [cam.x - forward[0] * off, cam.y - forward[1] * off, cam.z - forward[2] * off], forward, right: [-fy, fx, 0], up: [fx * down, fy * down, level], k };
 }
 
 /** Where a place in the world is on the screen, in CSS pixels, and how many pixels a metre is there. Something behind the camera is given as far below the screen. */

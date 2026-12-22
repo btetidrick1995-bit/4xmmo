@@ -1,4 +1,5 @@
 import type { BuildView } from './build.ts';
+import { groundHeight } from './ground.ts';
 import { sightThrough, toWorld } from './camera.ts';
 import { crewed } from './sim/game.ts';
 import type { Player, PlayerInput, World } from './sim/game.ts';
@@ -26,7 +27,12 @@ export function mode(me: Player): 'ship' | 'deck' | 'foot' {
 export function pointerWorld(s: State): { x: number; y: number } {
   if (s.pinned) return s.pinned;
   // In 3D a ship stands up out of the water, so pointing at her side or her masts is pointing at her, and not at the sea behind.
-  return shipInSight(s) ?? toWorld(s.cam, s.viewport, s.mouse.x, s.mouse.y);
+  const at = shipInSight(s);
+  if (at) return at;
+  let p = toWorld(s.cam, s.viewport, s.mouse.x, s.mouse.y);
+  // Land stands up too, though not steeply: a few guesses at the height there come close enough.
+  if (s.cam.tilt !== null) for (let i = 0; i < 4; i++) p = toWorld(s.cam, s.viewport, s.mouse.x, s.mouse.y, Math.max(0, groundHeight(p.x, p.y)));
+  return p;
 }
 
 /** Above the height of a hull, this much of a ship's length counts as her too: her masts, or what stands on her deck. */

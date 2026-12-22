@@ -29,7 +29,7 @@ npm run test:input     # what keys and clicks lead to, with no browser
 npm run build
 ```
 
-The client always plays on a server. It connects to `ws://<this host>:8080` unless `?server=ws://host:port` names another. `&as=name` keeps a separate account in the same browser.
+The client always plays on a server. It connects to `ws://<this host>:8080` unless `?server=ws://host:port` names another. `&as=name` keeps a separate account in the same browser. `?3d` draws the world in 3D, with `&hour=19` for the time of day; a right-button drag turns that camera.
 
 ## Layout
 
@@ -53,6 +53,14 @@ src/render/     drawing
   draw/         one file per kind of thing drawn, with its own colours and constants
   draw/ships/   one file for each ship that has a drawing of her own, and the kit of parts they are made from
   hud.ts        the HUD
+src/render3d/   drawing in 3D, with three.js: used with ?3d, and to replace scene.ts and draw/
+  world.ts      the view of the world and the list of what is painted, nothing else
+  batches.ts    everything of one shape is drawn in one go, however many there are
+  ships.ts      how each ship is built; ship.ts puts one down where she is
+  things.ts     painters of people, creatures, trees, buildings, goods and shot
+  marks.ts      lines laid over the world on the HUD's canvas: aim, orders, names
+src/camera.ts   where a place is on the screen and back, for both views
+src/ground.ts   how high the ground is, for the eye alone
 src/            the client
 scripts/        sim-check.ts, server-check.ts and input-check.ts
 ```

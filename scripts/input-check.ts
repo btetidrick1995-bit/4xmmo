@@ -17,7 +17,8 @@ import type { Mount } from '../src/sim/components/guns.ts';
 import { def, KINDS } from '../src/sim/kinds.ts';
 import type { GameEvent, World } from '../src/sim/game.ts';
 import { placeGhost } from '../src/sim/components/building.ts';
-import { distanceToNearestShoreline } from '../src/sim/islands.ts';
+import { distanceToNearestShoreline, HOME } from '../src/sim/islands.ts';
+import { groundHeight, PIER_HEIGHT, standHeight } from '../src/ground.ts';
 import { defaults } from '../src/state.ts';
 import type { State } from '../src/state.ts';
 import { TOAST_MS } from '../src/toasts.ts';
@@ -281,6 +282,19 @@ const frame = (s: State, now: number, keyPresses: Press[] = [], events: GameEven
   const own = toScreen(t.cam, VIEW, g.player.pos.x, g.player.pos.y, 6);
   const past = pointerWorld({ ...t, mouse: own } as State);
   check('in 3D pointing at a ship\'s masts is pointing at her, and the ship you are aboard is looked past', Math.hypot(at.x - other.pos.x, at.y - other.pos.y) < 14 && Math.hypot(beyond.x - other.pos.x, beyond.y - other.pos.y) > 14 && Math.hypot(past.x - g.player.pos.x, past.y - g.player.pos.y) > 5, `${Math.hypot(at.x - other.pos.x, at.y - other.pos.y).toFixed(0)} m from her middle, where the sea under the mouse is ${Math.hypot(beyond.x - other.pos.x, beyond.y - other.pos.y).toFixed(0)} m past it`);
+
+  // The ground has a height, the same for whoever asks, and pointing at a hill is pointing at the place on it.
+  let hill = { x: 0, y: 0, high: 0 };
+  for (let x = -500; x <= 500; x += 20) for (let y = -500; y <= 500; y += 20) {
+    const [hx, hy] = [HOME.middle.x + x, HOME.middle.y + y];
+    if (groundHeight(hx, hy) > hill.high) hill = { x: hx, y: hy, high: groundHeight(hx, hy) };
+  }
+  const h = deep(soloGame());
+  const over = { ...h.cam, x: hill.x, y: hill.y, z: hill.high };
+  const top = pointerWorld({ ...h, cam: over, mouse: toScreen(over, VIEW, hill.x, hill.y, hill.high) } as State);
+  const { pier } = HOME;
+  const planks = standHeight(h.world, (pier.x0 + pier.x1) / 2, (pier.y0 + pier.y1) / 2);
+  check('land is above the sea and the sea bed below it, a pier is walked on over the water, and in 3D a hill is pointed at where it stands', hill.high > 4 && groundHeight(SEA.x, SEA.y) < 0 && planks === PIER_HEIGHT && Math.hypot(top.x - hill.x, top.y - hill.y) < 1.5, `the highest hill is ${hill.high.toFixed(1)} m; pointing at it misses by ${Math.hypot(top.x - hill.x, top.y - hill.y).toFixed(2)} m`);
 
   // Dragging turns the camera, and W then walks the way it looks. The flat view does neither.
   const drag: Press = { on: 'turn', dx: 100, dy: -1000 };

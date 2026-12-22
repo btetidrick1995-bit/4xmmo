@@ -32,9 +32,9 @@ export function drawSelection(f: Frame, at: { x: number; y: number; r: number })
   ctx.setLineDash([]);
 }
 
-const ORDER_LINE = 'rgba(110, 190, 255, 0.75)';
+export const ORDER_LINE = 'rgba(110, 190, 255, 0.75)';
 /** The ring that marks each kind of order: its colour, and how wide it is in metres. */
-const ORDER_RING: Record<Order['do'], { colour: string; r: number }> = {
+export const ORDER_RING: Record<Order['do'], { colour: string; r: number }> = {
   move: { colour: ORDER_LINE, r: 3 },
   attack: { colour: 'rgba(255, 110, 90, 0.85)', r: 18 },
   gather: { colour: 'rgba(250, 215, 110, 0.85)', r: 4 },

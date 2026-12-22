@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { islandInCell } from '../src/sim/islands.ts';
 import type { Island } from '../src/sim/islands.ts';
 import { blobRadius } from '../src/sim/shapes.ts';
-import { add, Faces, GLOW, paint, post, seeded } from './parts.ts';
+import { add, Faces, GLOW, paint, post, seeded } from '../src/render3d/parts.ts';
 
 // Land: the game's own islands, whose outlines are all the rules know of, given height here.
 // Cliffs rise from the water round most of each shore, low ground opens in places, and trees

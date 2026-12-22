@@ -1,4 +1,5 @@
-import { TILT_MAX, TILT_MIN } from './camera.ts';
+import { eyeOf, TILT_MAX, TILT_MIN } from './camera.ts';
+import { groundHeight, standHeight } from './ground.ts';
 import type { Viewport } from './render/frame.ts';
 import { playerById } from './sim/game.ts';
 import type { GameEvent, World } from './sim/game.ts';
@@ -12,7 +13,7 @@ import type { Hand, HoldKey, State } from './state.ts';
 import { MAX_TOASTS, TOAST_MS, textToast, toastFor } from './toasts.ts';
 import type { Toast } from './toasts.ts';
 import { dueHolds, handsFree, hasGrenade, mode, refitting } from './view.ts';
-import { isAtHelm } from './sim/components/place.ts';
+import { isAboard, isAtHelm } from './sim/components/place.ts';
 
 // Every change to the client's state is one of these. Each takes a state and returns the
 // next one; none changes the state it is given, and none sends, plays or draws anything.
@@ -215,10 +216,16 @@ export function updateCamera(s: State): State {
   const lead = isAtHelm(c) ? 0.6 : 0.25;
   const k = 1 - Math.exp(-3 * s.dt);
   const { cam } = s;
+  // In 3D it looks at the height of whoever it follows, and is kept from sinking into a hill.
+  const high = cam.tilt === null ? 0 : isAboard(c) ? def(ship, 'hull').height : standHeight(s.world, c.pos.x, c.pos.y) + 1;
+  const { eye } = eyeOf(cam, s.viewport);
+  const buried = cam.tilt !== null && eye[2] < groundHeight(eye[0], eye[1]) + 1.5;
   return {
     ...s,
     cam: {
       ...cam,
+      z: cam.z + (high - cam.z) * k,
+      tilt: buried ? Math.min(TILT_MAX, cam.tilt! + s.dt) : cam.tilt,
       x: cam.x + (focus.x + focus.vx * lead - cam.x) * k,
       y: cam.y + (focus.y + focus.vy * lead - cam.y) * k,
       zoom: cam.zoom * Math.pow(s.zoom[mode(s.me)] / cam.zoom, 1 - Math.exp(-4 * s.dt)),
