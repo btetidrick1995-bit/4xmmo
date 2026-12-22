@@ -95,7 +95,7 @@ Supporting conventions:
 
 - Each word has one meaning. The glossary is under "Terms" below.
 - `World` is what a client may be shown. `Game` is the world and what only the server needs to step it.
-- What a client is told is decided in `src/net/wire.ts`, a component at a time: a new component goes in `PUBLIC`, in `OWNER`, or in neither. What stands (anything whose kind has a footprint) is sent apart from what moves, and only when it changes.
+- What a client is told is decided in `src/net/wire.ts`, a component at a time: a new component goes in `PUBLIC`, in `OWNER`, or in neither. Only what has changed is sent (`src/net/changes.ts`), so anything in a component that counts seconds goes in `clocks` as well, or it will be sent every time.
 - A new component also gets a field on `Entity` and on `KindDef`, and a line in `checkKinds` for anything the compiler cannot check.
 - A named sort of entity is a type beside its main component: `Ship` in `hull.ts`, `Person` in `place.ts`.
 - `Player` is not an entity. It holds who someone is, their held controls, and which person and ship are theirs.

@@ -14,13 +14,13 @@ Whatever moves under its own direction goes in a straight line at what it wants,
 
 **Where to start:** the terrain plan already says how, under "Finding a route": a coarse grid of what is passable, worked out from the shapes and the footprints, and searched. 0 A.D. does this. The grid is for routes only, never for collision or drawing. Two grids are needed, one for what floats and one for what walks. Open: how often it is worked out again as things are built and felled.
 
-## 2. Every player is sent everything that stands, anywhere
+## 2. Every player is told of everything, anywhere (half paid, 2026-12-21)
 
-What stands (buildings, trees, rocks) is sent as one list, to every player, whenever any of it changes: a chunk grown, a building built, a tree hurt or felled. With a few hundred trees that is tens of kilobytes at each change.
+A client is now sent only what has changed since it was last sent anything (`src/net/changes.ts`). What stands is sent once, and a tree again only when that tree is hurt. The server no longer writes out every building as text for every player: it looks the world over once for each snapshot, whoever is listening.
 
-The server also writes out every building as text, twenty times a second, to see whether one has changed.
+What is left is that a client hears of every change, however far away.
 
-**Where to start:** send by chunk. A client is told of the chunks near it, and of a chunk again only when something in that chunk changes. The server keeps a number for each chunk that goes up when it changes, in place of comparing text. This is the same idea as "interest management" in other networked games. What moves (ships, creatures, shot) could later be limited by distance in the same way. `encode` in `src/net/wire.ts` is the one place to change that. It is not needed at 20 players, and is needed before the world is large.
+**Where to start:** tell a client of what is near it, and of what is far less often. `Ledger.tell` in `src/net/changes.ts` is the one place to do that.
 
 ## 3. Every system looked at every entity (paid, 2026-12-21)
 

@@ -1,6 +1,8 @@
 import { WebSocketServer } from 'ws';
 import type { WebSocket } from 'ws';
-import { encode, MAX_PLAYERS, PROTOCOL_VERSION, SNAPSHOT_HZ, stands, TICK_HZ, toText } from '../src/net/wire.ts';
+import { Ledger, toldNothing } from '../src/net/changes.ts';
+import type { Told } from '../src/net/changes.ts';
+import { MAX_PLAYERS, PROTOCOL_VERSION, SNAPSHOT_HZ, TICK_HZ } from '../src/net/wire.ts';
 import type { ClientMessage, ServerMessage } from '../src/net/wire.ts';
 import { queueCommand } from '../src/sim/commands.ts';
 import { addPlayer, addShip, createWorld, earn, fleet, removePlayer, stepGame } from '../src/sim/game.ts';
@@ -36,8 +38,8 @@ interface Session {
   /** Last input applied, echoed back so a client can tell how far behind it is seeing. */
   ack: number;
   events: GameEvent[];
-  /** What is built as last sent, to send it again only when it changes. */
-  standing: string;
+  /** What they have been told of the world, so that they are sent only what has changed since. */
+  told: Told;
 }
 
 export interface Server {
@@ -139,7 +141,7 @@ export async function startServer(port: number, store: Store, onCrash: () => voi
 
   const sessions = new Map<WebSocket, Session>();
   const byAccount = new Map<number, Session>();
-  const send = (ws: WebSocket, msg: ServerMessage) => ws.readyState === ws.OPEN && ws.send(toText(msg));
+  const send = (ws: WebSocket, msg: ServerMessage) => ws.readyState === ws.OPEN && ws.send(JSON.stringify(msg));
   const wss = new WebSocketServer({ port, maxPayload: 16 * 1024, perMessageDeflate: true });
 
   function leave(session: Session): void {
@@ -176,7 +178,7 @@ export async function startServer(port: number, store: Store, onCrash: () => voi
       const kind = shipNamed(n);
       if (kind) addShip(game, player, kind);
     }
-    const session: Session = { ws, account: account.id, player, ack: 0, events: [], standing: '' };
+    const session: Session = { ws, account: account.id, player, ack: 0, events: [], told: toldNothing() };
     sessions.set(ws, session);
     byAccount.set(account.id, session);
     send(ws, { t: 'welcome', v: PROTOCOL_VERSION, you: player.id, name: player.name, tickHz: TICK_HZ, snapshotHz: SNAPSHOT_HZ });
@@ -248,6 +250,7 @@ export async function startServer(port: number, store: Store, onCrash: () => voi
 
   // Fixed-step loop: catch up on however many ticks are due; snapshots go out at their own rate.
   const dt = 1 / TICK_HZ;
+  const ledger = new Ledger();
   const every = TICK_HZ / SNAPSHOT_HZ;
   let tick = 0;
   let last = performance.now();
@@ -270,13 +273,10 @@ export async function startServer(port: number, store: Store, onCrash: () => voi
       for (const e of game.events) for (const s of sessions.values()) if (e.to === undefined || e.to === s.player.id) s.events.push(e);
       game.events.length = 0;
       if (tick % every === 0) {
-        // What stands is sent again when a building changes in any way, when there is more or less standing, or when a tree or rock has been worked.
-        let worked = 0;
-        for (const e of game.entities) if (stands(e) && !e.building && e.health) worked += e.health.hp;
-        const standing = JSON.stringify([...buildings(game)]) + game.entities.filter(stands).length + '/' + worked;
+        ledger.look(game);
         for (const s of sessions.values()) {
-          send(s.ws, encode(game, s.player, tick, s.ack, s.events, standing !== s.standing));
-          s.standing = standing;
+          if (s.ws.readyState !== s.ws.OPEN) continue;
+          s.ws.send(ledger.tell(game, s.player, s.told, tick, s.ack, s.events));
           s.events = [];
         }
       }

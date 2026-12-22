@@ -1,6 +1,5 @@
 import type { Person } from '../sim/components/place.ts';
 import type { Command } from '../sim/commands.ts';
-import { each } from '../sim/entities.ts';
 import type { Component, Entity } from '../sim/entities.ts';
 import type { Game, GameEvent, Player, World } from '../sim/game.ts';
 import { createStorage } from '../sim/items.ts';
@@ -17,9 +16,10 @@ import type { Guns } from '../sim/components/guns.ts';
 // into a game it can draw. JSON text over a WebSocket.
 //
 // Client -> server:  hello, then input (the held controls) and cmd (one-off actions).
-// Server -> client:  welcome, then snap (the world as you may see it) several times a second.
+// Server -> client:  welcome, then snap (what has changed in the world as you may see it) several
+//                    times a second. changes.ts works out what has, and puts it together again.
 
-export const PROTOCOL_VERSION = 27;
+export const PROTOCOL_VERSION = 28;
 export const TICK_HZ = 60;
 export const SNAPSHOT_HZ = 20;
 export const MAX_PLAYERS = 20;
@@ -59,7 +59,7 @@ export interface Welcome {
   snapshotHz: number;
 }
 
-interface WirePlayer {
+export interface WirePlayer {
   id: number;
   name: string;
   ship: number;
@@ -70,7 +70,8 @@ interface WirePlayer {
   admin: boolean;
 }
 
-export interface Snapshot {
+/** What a client is sent: what is different from the last one it was sent. The first has everything. */
+export interface Update {
   t: 'snap';
   tick: number;
   time: number;
@@ -78,12 +79,27 @@ export interface Snapshot {
   you: number;
   /** The last input of yours the server had applied. */
   ack: number;
+  /** Everyone, if anything about anyone has changed. */
+  players?: WirePlayer[];
+  /** The entities that are new or different, each with its id and only the fields that are. A field it no longer has is null. */
+  changed: { id: number; [field: string]: unknown }[];
+  /** The entities that have left the world, by id. */
+  gone: number[];
+  /** What has happened since the last one. */
+  events: GameEvent[];
+}
+
+/** The world at one moment, as a client has put it together. */
+export interface Snapshot {
+  tick: number;
+  time: number;
+  you: number;
+  ack: number;
   players: WirePlayer[];
   /** The entities that move or come and go, each with the components this player may be shown (see PUBLIC and OWNER). */
   entities: Entity[];
-  /** What stands where it is: buildings, plans, trees and rocks. Sent only when one of them has changed; otherwise keep what you have. */
-  standing?: Entity[];
-  /** What has happened since the last snapshot. */
+  /** What stands where it is: buildings, plans, trees and rocks. It is the same list from one snapshot to the next until one of them changes. */
+  standing: Entity[];
   events: GameEvent[];
 }
 
@@ -92,7 +108,7 @@ export interface ErrorMessage {
   reason: string;
 }
 
-export type ServerMessage = Welcome | Snapshot | ErrorMessage;
+export type ServerMessage = Welcome | Update | ErrorMessage;
 
 // What a client is told of an entity is decided here and nowhere else, a component at a time.
 // A new kind needs nothing added. A new component is put in one of these lists, or in neither.
@@ -104,16 +120,59 @@ const OWNER: Component[] = ['storage', 'thrower', 'orders'];
 // A component in neither list is the server's own, and is never sent.
 // One thing is decided by kind: what is kept in a kind that anyone may open is shown to everyone.
 
-/** An entity as one player may be shown it. */
-function shown(e: Entity, who: Player): Entity {
-  const out: Entity = { id: e.id, kind: e.kind };
-  if (e.owner !== undefined) out.owner = e.owner;
-  const copy = <K extends Component>(k: K) => {
-    if (e[k] !== undefined) out[k] = e[k];
+/** Everything about an entity that anyone is ever told. */
+export const FIELDS: (Component | 'kind' | 'owner')[] = ['kind', 'owner', ...PUBLIC, ...OWNER];
+
+/** May this player be told of this component of this entity? */
+export function mayKnow(e: Entity, k: Component, who: Player): boolean {
+  if (OWNER.includes(k)) return e.owner === who.id || (k === 'storage' && kindDef(e.kind).storage?.open === true);
+  return PUBLIC.includes(k);
+}
+
+// Some of what an entity holds counts seconds: how long since it was hurt, how long until a gun
+// is loaded. Sent as it is, that would be different every time. So the moment it counts from or
+// to is sent instead, which stays the same until something happens, and the client counts for itself.
+
+/** Counting up from a moment. */
+const since = (seconds: number, time: number) => time - seconds;
+/** Counting down to a moment. Nothing left, or -1 for not counting at all, is sent as it is. */
+const until = (seconds: number, time: number) => (seconds > 0 ? time + seconds : seconds);
+const elapsed = (moment: number, time: number) => Math.max(0, time - moment);
+const left = (moment: number, time: number) => (moment > 0 ? Math.max(0, moment - time) : moment);
+
+/** Go over everything in an entity that counts seconds, putting `up` and `down` of it in its place. */
+function clocks<K extends Component>(e: Entity, k: K, up: (v: number) => number, down: (v: number) => number): Entity[K] {
+  const redone = (): Partial<Pick<Entity, Component>> => {
+    if (k === 'health' && e.health) return { health: { ...e.health, sinceHurt: up(e.health.sinceHurt) } };
+    if (k === 'flight' && e.flight) return { flight: { ...e.flight, age: up(e.flight.age) } };
+    if (k === 'stack' && e.stack) return { stack: { ...e.stack, age: up(e.stack.age) } };
+    if (k === 'fighter' && e.fighter) return { fighter: { ...e.fighter, sinceSwing: up(e.fighter.sinceSwing), swingCooldown: down(e.fighter.swingCooldown) } };
+    if (k === 'thrower' && e.thrower) return { thrower: { ...e.thrower, cooldown: down(e.thrower.cooldown) } };
+    if (k === 'guns' && e.guns) return { guns: { ...e.guns, mounts: e.guns.mounts.map((g) => ({ ...g, reload: down(g.reload), fireIn: down(g.fireIn) })) } };
+    // Afloat, she is not counting.
+    if (k === 'hull' && e.hull) return { hull: { ...e.hull, sinking: e.hull.sinking === 0 ? 0 : up(e.hull.sinking) } };
+    // A creature giving chase or going home is not counting either, whatever is left on its timer.
+    if (k === 'creature' && e.creature) return { creature: { ...e.creature, timer: e.creature.state === 'chase' || e.creature.state === 'return' ? 0 : down(e.creature.timer) } };
+    return e;
   };
-  PUBLIC.forEach(copy);
-  if (e.owner === who.id) OWNER.forEach(copy);
-  if (kindDef(e.kind).storage?.open) copy('storage');
+  return redone()[k] as Entity[K];
+}
+
+/** The components of an entity that count seconds. */
+const COUNTING: Component[] = ['health', 'flight', 'stack', 'fighter', 'thrower', 'guns', 'hull', 'creature'];
+
+/** A component as it is sent, with moments in place of counts. */
+export function resting<K extends Component>(e: Entity, k: K, time: number): Entity[K] {
+  return COUNTING.includes(k) ? clocks(e, k, (v) => since(v, time), (v) => until(v, time)) : e[k];
+}
+
+/** An entity as it was sent, with counts again in place of moments. */
+export function counting(e: Entity, time: number): Entity {
+  const out = { ...e };
+  const put = <K extends Component>(k: K) => {
+    if (e[k] !== undefined) out[k] = clocks(e, k, (v) => elapsed(v, time), (v) => left(v, time));
+  };
+  COUNTING.forEach(put);
   return out;
 }
 
@@ -122,32 +181,21 @@ export function stands(e: Entity): boolean {
   return kindDef(e.kind).footprint !== undefined;
 }
 
-/** The world as one player may see it. */
-export function encode(game: Game, who: Player, tick: number, ack: number, events: GameEvent[], withStanding: boolean): Snapshot {
-  return {
-    t: 'snap',
-    tick,
-    time: game.time,
-    you: who.id,
-    ack,
-    players: game.players.map((p) => ({ id: p.id, name: p.name, ship: p.ship.id, kills: p.kills, gold: p.gold, person: p.person.id, admin: p.admin })),
-    entities: [...each(game)].filter((e) => !stands(e)).map((e) => shown(e, who)),
-    standing: withStanding ? [...each(game)].filter(stands).map((e) => shown(e, who)) : undefined,
-    events,
-  };
+/** Everyone in the world, as everyone may see them. */
+export function playersOf(game: Game): WirePlayer[] {
+  return game.players.map((p) => ({ id: p.id, name: p.name, ship: p.ship.id, kills: p.kills, gold: p.gold, person: p.person.id, admin: p.admin }));
 }
 
 /** Numbers to the millimetre: plenty for drawing, and a good deal shorter. */
-export function toText(msg: ServerMessage): string {
-  return JSON.stringify(msg, (_k, v) => (typeof v === 'number' && !Number.isInteger(v) ? Math.round(v * 1000) / 1000 : v));
+export function rounded(value: unknown): string {
+  return JSON.stringify(value, (_k, v) => (typeof v === 'number' && !Number.isInteger(v) ? Math.round(v * 1000) / 1000 : v));
 }
 
 /**
  * Rebuild the world for a client to draw and ask questions of. Who the client is in it is `snap.you`.
- * What stands is sent only when it changes, so the caller hands in what it was last sent. The
- * harbours follow from that; a caller that already has them worked out can hand them in too.
+ * The harbours follow from what stands; a caller that already has them worked out can hand them in.
  */
-export function decode(snap: Snapshot, standing: Entity[], harbors: Harbor[] = harborsOf(standing)): World {
+export function decode(snap: Snapshot, harbors: Harbor[] = harborsOf(snap.standing)): World {
   // Nobody is told what is in a ship, or on a person, that is not theirs: it is shown with nothing in it.
   const entities = snap.entities.map((e) => (!e.storage && kindDef(e.kind).storage ? { ...e, storage: createStorage(def(e, 'storage').capacity) } : e));
   const byId = new Map(entities.map((e) => [e.id, e]));
@@ -155,7 +203,7 @@ export function decode(snap: Snapshot, standing: Entity[], harbors: Harbor[] = h
   return {
     time: snap.time,
     players,
-    entities: [...standing, ...entities],
+    entities: [...snap.standing, ...entities],
     harbors,
   };
 }

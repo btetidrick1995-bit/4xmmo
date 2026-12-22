@@ -1,6 +1,7 @@
 // Headless check of the game server: start the real thing, connect real
 // WebSocket clients, and play. Uses PostgreSQL when DATABASE_URL is set
 // (`npm run test:server:db`), otherwise a store that lives in memory.
+import { Picture } from '../src/net/changes.ts';
 import { decode, MAX_PLAYERS, PROTOCOL_VERSION } from '../src/net/wire.ts';
 import type { ServerMessage, Snapshot, Welcome } from '../src/net/wire.ts';
 import type { Command } from '../src/sim/commands.ts';
@@ -10,7 +11,6 @@ import { fit } from '../src/sim/components/guns.ts';
 import { seenBy, buildingsOf } from './solo.ts';
 import type { Viewpoint } from './solo.ts';
 import { addItem } from '../src/sim/items.ts';
-import type { Entity } from '../src/sim/entities.ts';
 import { def, kindDef } from '../src/sim/kinds.ts';
 import { HOME } from '../src/sim/islands.ts';
 import { startServer } from '../server/main.ts';
@@ -36,8 +36,9 @@ console.log(`(store: ${usingDb ? 'PostgreSQL' : 'memory'})`);
 interface Client {
   ws: WebSocket;
   welcome: Welcome | null;
+  /** The whole world as put together after each message, and how long each message was. */
   snaps: Snapshot[];
-  standing: Entity[];
+  sizes: number[];
   errors: string[];
   seq: number;
   /** The world as this client last saw it. */
@@ -48,11 +49,12 @@ interface Client {
 
 async function connect(who: string, hello: Record<string, unknown> | null = {}, port = PORT): Promise<Client> {
   const ws = new WebSocket(`ws://localhost:${port}`);
+  const picture = new Picture();
   const c: Client = {
-    ws, welcome: null, snaps: [], standing: [], errors: [], seq: 0,
+    ws, welcome: null, snaps: [], sizes: [], errors: [], seq: 0,
     game: () => {
       const snap = c.snaps[c.snaps.length - 1];
-      const world = decode(snap, c.standing);
+      const world = decode(snap);
       return seenBy(world, playerById(world, snap.you)!);
     },
     input: (i) => ws.send(JSON.stringify({ t: 'input', seq: ++c.seq, turn: 0, moveX: 0, moveY: 0, attack: false, aim: null, aimAt: null, ...i })),
@@ -62,8 +64,8 @@ async function connect(who: string, hello: Record<string, unknown> | null = {}, 
     const msg = JSON.parse(String(ev.data)) as ServerMessage;
     if (msg.t === 'welcome') c.welcome = msg;
     else if (msg.t === 'snap') {
-      if (msg.standing) c.standing = msg.standing;
-      c.snaps.push(msg);
+      c.snaps.push(picture.add(msg));
+      c.sizes.push(String(ev.data).length);
       if (c.snaps.length > 400) c.snaps.splice(0, 200);
     } else c.errors.push(msg.reason);
   };
@@ -317,7 +319,8 @@ const b = await connect('Bart');
   const g = crowd[0].game();
   const apart = g.players.every((p) => g.players.every((q) => p === q || Math.hypot(p.ship.pos.x - q.ship.pos.x, p.ship.pos.y - q.ship.pos.y) > 15));
   check(`${MAX_PLAYERS} players fit, each ship in its own place, and the next is turned away`, server.game.players.length === MAX_PLAYERS && g.players.length === MAX_PLAYERS && apart && extra.errors.includes('server full'), `${g.players.length} players; ${g.players.filter((p) => p.ship.mooring).length} in berths, the rest at anchor; latecomer: "${extra.errors[0]}"`);
-  const bytes = JSON.stringify(crowd[0].snaps[crowd[0].snaps.length - 1]).length;
+  const last = crowd[0].sizes.slice(-20);
+  const bytes = last.reduce((sum, n) => sum + n, 0) / last.length;
   console.log(`     (a snapshot with ${MAX_PLAYERS} players is ${(bytes / 1024).toFixed(1)} KB: about ${((bytes * 20 * 8) / 1e6).toFixed(1)} Mbit/s per client, uncompressed)`);
   // How long the rules take over one step, with everyone in: the budget is 16.7 ms.
   const steps = 600;

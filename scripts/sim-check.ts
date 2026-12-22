@@ -26,9 +26,12 @@ import type { Component, Entity } from '../src/sim/entities.ts';
 import { checkKinds, def, eachOf, kindDef, KINDS, MAX_HULL_CIRCLES } from '../src/sim/kinds.ts';
 import type { KindId } from '../src/sim/kinds.ts';
 import type { World } from '../src/sim/game.ts';
-import type { Game, PlayerInput } from '../src/sim/game.ts';
+import type { Game, Player, PlayerInput } from '../src/sim/game.ts';
 import { pierClosest } from '../src/sim/islands.ts';
-import { between, decode, encode, toText } from '../src/net/wire.ts';
+import { Ledger, Picture, toldNothing } from '../src/net/changes.ts';
+import { between, decode } from '../src/net/wire.ts';
+import type { Snapshot } from '../src/net/wire.ts';
+import { damageShip } from '../src/sim/components/hull.ts';
 import { BUILD_REACH, WORK_TIME, cancelJob, checkPlacement, demolishBlock, jobProgress, markDemolish, markUpgrade, placeGhost as place, upgradeBlock } from '../src/sim/components/building.ts';
 import { fireCannonball } from '../src/sim/components/cannonball.ts';
 import { fireTorpedo } from '../src/sim/components/torpedo.ts';
@@ -90,6 +93,12 @@ class CreatureView {
 }
 const viewOf = (e: CreatureEntity) => new CreatureView(e);
 /** Every creature in a world. */
+/** The world as this player's client would have it, had they just joined. */
+function seenOf(g: Game, who: Player): Snapshot {
+  const ledger = new Ledger();
+  ledger.look(g);
+  return new Picture().add(JSON.parse(ledger.tell(g, who, toldNothing(), 1, 0, [])));
+}
 const creaturesOf = (g: World) => [...creatures(g)].map(viewOf);
 /** Is it still in the world? */
 const alive = (m: CreatureView) => !m.e.removed;
@@ -1037,12 +1046,12 @@ check('out of range falls short', far.hulk.health.hp === def(far.hulk, 'health')
   check('a twin gun\'s two shells leave either side of its muzzle as it is swung', Math.abs(swung.train - 1.2) < 1e-9 && aside.length === 2 && Math.abs(aside[0] + 0.3) < 0.1 && Math.abs(aside[1] - 0.3) < 0.1 && along.every((d) => d >= 0 && d < GUNS['twin-deck-gun'].speed * STEP * 1.05), `trained ${swung.train.toFixed(2)}; shells ${aside.map((d) => d.toFixed(2)).join(' and ')} m to the side of the swung muzzle, ${along.map((d) => d.toFixed(2)).join(' and ')} m out from it`);
 
   // What a client is sent says how each gun is trained.
-  const sent = JSON.parse(toText(encode(stbd.g, stbd.g.local, 1, 0, [], false)));
-  const seen = decode(sent, []).entities.find((e) => e.id === stbd.ship.id);
+  const sent = seenOf(stbd.g, stbd.g.local);
+  const seen = decode(sent).entities.find((e) => e.id === stbd.ship.id);
   const told = stbd.turrets.map((n) => seen?.guns?.mounts[n].train ?? NaN);
   check('how a gun is trained arrives over the wire, to the thousandth of a radian', told.every((t, n) => Math.abs(t - stbd.trains[n]) <= 0.0005 + 1e-12), `sent ${told.map((t) => t.toFixed(3)).join(' and ')}, of ${stbd.trains.map((t) => t.toFixed(5)).join(' and ')}`);
   // A turret is shown on its way round between two snapshots.
-  const earlier = JSON.parse(toText(encode(lone('destroyer').g, stbd.g.local, 0, 0, [], false)));
+  const earlier = seenOf(lone('destroyer').g, stbd.g.local);
   const halfway = between({ ...earlier, entities: earlier.entities.map((e: Entity) => (e.kind === 'destroyer' ? { ...e, id: stbd.ship.id, pos: sent.entities.find((s: Entity) => s.id === stbd.ship.id).pos } : e)) }, sent, 0.5, 0).entities.find((e) => e.id === stbd.ship.id);
   check('between two snapshots a turret is shown part of the way round', told.every((t, n) => Math.abs((halfway?.guns?.mounts[stbd.turrets[n]].train ?? NaN) - t / 2) < 1e-9), `half-way: ${stbd.turrets.map((n) => halfway?.guns?.mounts[n].train).join(' and ')}`);
 
@@ -1227,8 +1236,8 @@ check('out of range falls short', far.hulk.health.hp === def(far.hulk, 'health')
     const net = armed();
     orderFire(net.ship, net.at(100).x, net.at(100).y, 'tube');
     for (let n = 0; n < 3; n++) tick(net.g, { turn: 0 }, STEP);
-    const snap = JSON.parse(JSON.stringify(encode(net.g, net.g.local, 1, 0, [], false)));
-    const seen = [...eachOf(decode(snap, []), 'torpedo', 'pos', 'motion', 'flight')];
+    const snap = seenOf(net.g, net.g.local);
+    const seen = [...eachOf(decode(snap), 'torpedo', 'pos', 'motion', 'flight')];
     check('a torpedo reaches the client as an entity with its component, and is one for the torpedo painter', seen.length === 1 && seen[0].kind === 'torpedo' && seen[0].torpedo?.damage === 120 && seen[0].torpedo?.from === net.ship.id && Math.abs(Math.hypot(seen[0].motion.vx, seen[0].motion.vy) - 25) < 0.01 && Math.abs(seen[0].flight.life - 16) < 1e-9, `the client sees ${seen.length} ${seen[0]?.kind}: damage ${seen[0]?.torpedo?.damage}, from ship ${seen[0]?.torpedo?.from}, a run of ${seen[0]?.flight.life} s`);
 
     // What a gun fires must be something that can be launched.
@@ -1909,9 +1918,9 @@ check('out of range falls short', far.hulk.health.hp === def(far.hulk, 'health')
     const net = armed(CRAB, 15);
     const cy = net.g.person.pos.y;
     run(net.g, 0.02, { turn: 0, attack: true, aim: -Math.PI / 2 });
-    const a = structuredClone(encode(net.g, net.g.local, 1, 0, [], false));
+    const a = seenOf(net.g, net.g.local);
     run(net.g, 0.05);
-    const b = structuredClone(encode(net.g, net.g.local, 2, 0, [], false));
+    const b = seenOf(net.g, net.g.local);
     const mid = shotsIn(between(a, b, 0.5, -0.025))[0];
     const fresh = shotsIn(between({ ...a, entities: [] }, a, 0, -0.05))[0];
     check('a ball in flight is drawn half-way between two snapshots, and never behind the muzzle', Math.abs(mid.y - (shotsIn(a)[0].y + shotsIn(b)[0].y) / 2) < 1e-9 && Math.abs(mid.age - (shotsIn(a)[0].age + shotsIn(b)[0].age) / 2) < 1e-9 && fresh.age >= 0 && cy - fresh.y >= 1.2 - 1e-9, `half-way: ${(cy - mid.y).toFixed(2)} m out (snapshots at ${(cy - shotsIn(a)[0].y).toFixed(2)} and ${(cy - shotsIn(b)[0].y).toFixed(2)}); newly loosed and wound back 50 ms: ${(cy - fresh.y).toFixed(2)} m out`);
@@ -2496,8 +2505,8 @@ check('out of range falls short', far.hulk.health.hp === def(far.hulk, 'health')
   check('she can board any ship of hers, and the one she boards is the one she sails', stranger === null && offered === 'board' && took && speed(sloop.motion) > 3 && sloop.heading !== h0 && speed(brig.motion) < 0.2 && Math.hypot(brig.pos.x - brigAt.x, brig.pos.y - brigAt.y) < 1, `beside a stranger: ${stranger}; beside her sloop: ${offered}; sloop at ${speed(sloop.motion).toFixed(1)} m/s, brig at ${speed(brig.motion).toFixed(2)} m/s`);
 
   // She is told what is in every hold of hers, and each ship says whose it is.
-  const sent = JSON.parse(JSON.stringify(encode(g, me, 1, 0, [], true)));
-  const seenWorld = decode(sent, sent.standing);
+  const sent = seenOf(g, me);
+  const seenWorld = decode(sent);
   const seen = seenBy(seenWorld, playerById(seenWorld, me.id)!);
   const far = inspect(g, { kind: 'ship', id: brig.id }, g.local)!;
   check('both ships are hers on the wire and in the detail view, cargo and all', seen.local.ship.id === sloop.id && seen.ships.filter((s) => s.owner === me.id).length === 2 && seen.ships.find((s) => s.id === brig.id)!.storage.items.timber === 5 && seen.player.storage.items.rum === 2 && far.info.title.startsWith('Your ship') && far.info.lines.some((l) => l.t === 'text' && l.left === 'Timber') && far.info.lines.some((l) => l.t === 'text' && l.right === 'Nobody aboard'), `${far.info.title}; brig's timber as seen over the wire: ${seen.ships.find((s) => s.id === brig.id)!.storage.items.timber}`);
@@ -2600,16 +2609,16 @@ check('out of range falls short', far.hulk.health.hp === def(far.hulk, 'health')
   const net = atSea();
   throwGrenade(net.g, net.me, net.hulk.pos.x, net.hulk.pos.y);
   run(net.g, 0.2);
-  const s1 = structuredClone(encode(net.g, net.me, 1, 0, [], false));
+  const s1 = seenOf(net.g, net.me);
   run(net.g, 0.05);
-  const s2 = structuredClone(encode(net.g, net.me, 2, 0, [], false));
+  const s2 = seenOf(net.g, net.me);
   const mid = grenadesIn(between(s1, s2, 0.5, -0.025))[0];
   const fresh = grenadesIn(between({ ...s1, entities: [] }, s1, 0, -5))[0];
   const [g1, g2] = [grenadesIn(s1)[0], grenadesIn(s2)[0]];
   // Where it left the hand: back along its path by as long as it has been in the air.
   const hand = { x: g1.x - g1.vx * g1.age, y: g1.y - g1.vy * g1.age };
   const out = (g: { x: number; y: number }) => Math.hypot(g.x - hand.x, g.y - hand.y);
-  const seen = grenadesIn(decode(s2, [])).length;
+  const seen = grenadesIn(decode(s2)).length;
   check('a grenade in flight reaches the client and is drawn half-way between two snapshots', seen === 1 && Math.abs(mid.x - (g1.x + g2.x) / 2) < 1e-9 && Math.abs(fresh.age) < 1e-9 && out(fresh) < 1e-9, `client sees ${seen}; half-way at ${out(mid).toFixed(2)} m out (snapshots at ${out(g1).toFixed(2)} and ${out(g2).toFixed(2)}); wound back too far: ${out(fresh).toFixed(2)} m out`);
 
   // Coming aboard, the grenades stay in your pockets.
@@ -2621,16 +2630,75 @@ check('out of range falls short', far.hulk.health.hp === def(far.hulk, 'health')
 check('every kind is well formed', checkKinds().length === 0, checkKinds().join('; ') || 'nothing wrong');
 
 // --- Entities on the wire -----------------------------------------------------------
+// A client that has only ever been sent changes ends up with the same world as one that joins now and is sent everything.
+{
+  const g = soloGame(1, SPAWN);
+  const other = addPlayer(g, 'Other', 'galleon');
+  const foe = spawnEnemy(g, 'brig');
+  const ledger = new Ledger();
+  const clients = [g.local, other].map((who) => ({ who, told: toldNothing(), picture: new Picture(), last: null as Snapshot | null, bytes: 0 }));
+  const wrong: string[] = [];
+  let compared = 0;
+  for (let i = 0; i < 40 / STEP; i++) {
+    const secs = i * STEP;
+    // Something of everything: sailing, broadsides, things dropped, someone leaving a ship, a ship lost.
+    g.player.sails.notch = 2;
+    if (i % 90 === 0) orderFire(other.ship, foe.pos.x, foe.pos.y);
+    if (i % 200 === 0) dropItems(g, g.player.pos.x + 30, g.player.pos.y, 'timber', 3, 4);
+    if (Math.abs(secs - 10) < STEP / 2) damageShip(g, foe, 500, other);
+    if (Math.abs(secs - 20) < STEP / 2) throwGrenade(g, g.local, g.person.pos.x + 10, g.person.pos.y);
+    if (Math.abs(secs - 25) < STEP / 2) removePlayer(g, other);
+    tick(g, { turn: i % 400 < 200 ? 0.5 : -0.5 }, STEP);
+    if (i % 3) continue;
+    ledger.look(g);
+    for (const c of clients) {
+      if (!g.players.includes(c.who)) continue;
+      const text = ledger.tell(g, c.who, c.told, i, 0, []);
+      c.bytes += text.length;
+      c.last = c.picture.add(JSON.parse(text));
+      if (i % 60) continue;
+      const fresh = seenOf(g, c.who);
+      compared++;
+      const flat = (snap: Snapshot) => new Map([...snap.standing.map((e) => ({ ...e, health: e.health?.hp })), ...snap.entities].map((e) => [e.id, JSON.stringify(Object.entries(e).sort(([a], [b]) => (a < b ? -1 : 1)))]));
+      const [had, has] = [flat(c.last), flat(fresh)];
+      for (const [id, text] of has) if (had.get(id) !== text) wrong.push(`${c.who.name} at ${secs.toFixed(0)} s: ${had.get(id) ?? 'nothing'} for ${text}`);
+      if (had.size !== has.size) wrong.push(`${c.who.name} at ${secs.toFixed(0)} s has ${had.size} for ${has.size}`);
+    }
+  }
+  check('a client sent only what changes has the same world as one that has just joined', wrong.length === 0 && compared > 40, wrong.length ? `${wrong.length} differences, the first: ${wrong[0].slice(0, 700)}` : `compared ${compared} times over 40 s`);
+}
+
+// A crowded sea on the wire: a hundred ships under way cost each client little, and lying still they cost next to nothing.
+{
+  const g = soloGame(1, SPAWN);
+  g.maxEnemies = 0;
+  const added = Array.from({ length: 100 }, (_, i) => {
+    const s = spawnEnemy(g, 'galleon');
+    s.pos.x = 3000 + (i % 10) * 150;
+    s.pos.y = 3000 + Math.floor(i / 10) * 150;
+    return s;
+  });
+  const ledger = new Ledger();
+  const told = toldNothing();
+  const average = (n: number) => { let sum = 0; for (let i = 0; i < n * 3; i++) { tick(g, { turn: 0 }, STEP); if (i % 3 === 2) { ledger.look(g); sum += ledger.tell(g, g.local, told, i, 0, []).length; } } return sum / n / 1024; };
+  average(5);
+  const sailing = average(20);
+  for (const s of added) { s.patrol = undefined; s.sails.notch = 0; s.sails.set = 0; s.sails.rudder = 0; s.sails.turning = 0; s.motion.vx = 0; s.motion.vy = 0; }
+  average(60);
+  const still = average(20);
+  check('a hundred ships under way are sent in little, and lying still in next to nothing', sailing < 20 && still < 5, `${sailing.toFixed(1)} KB a snapshot under way, ${still.toFixed(1)} KB lying still`);
+}
+
 {
   const g = soloGame(1, SPAWN);
   dropItems(g, g.player.pos.x + 50, g.player.pos.y, 'timber', 3, 4);
-  const s1 = structuredClone(encode(g, g.local, 1, 0, [], false));
+  const s1 = seenOf(g, g.local);
   for (let i = 0; i < 3; i++) tick(g, { turn: 0 }, STEP);
-  const s2 = structuredClone(encode(g, g.local, 2, 0, [], false));
+  const s2 = seenOf(g, g.local);
   const drop = (snap: { entities: Entity[] }) => snap.entities.filter((e) => e.kind === 'drop');
   const [e1, e2] = [drop(s1)[0], drop(s2)[0]];
   const mid = drop(between(s1, s2, 0.5, -0.025))[0];
-  const seen = drop(decode(s2, []));
+  const seen = drop(decode(s2));
   const moved = Math.hypot(e2.pos!.x - e1.pos!.x, e2.pos!.y - e1.pos!.y);
   const halfway = Math.abs(mid.pos!.x - (e1.pos!.x + e2.pos!.x) / 2) < 1e-9 && Math.abs(mid.pos!.y - (e1.pos!.y + e2.pos!.y) / 2) < 1e-9;
   check('loose goods reach the client as an entity, and are drawn half-way between two snapshots', seen.length === 1 && seen[0].kind === 'drop' && seen[0].stack?.qty === 3 && moved > 0 && halfway, `client sees ${seen.length} ${seen[0]?.kind} of ${seen[0]?.stack?.qty} ${seen[0]?.stack?.item}; it drifted ${moved.toFixed(3)} m between the two`);
@@ -2639,12 +2707,12 @@ check('every kind is well formed', checkKinds().length === 0, checkKinds().join(
 // A ship crosses the wire as an entity. What she carries is told only to whoever she belongs to, and how she patrols to nobody.
 {
   const g = soloGame(1, SPAWN);
-  const snap = structuredClone(encode(g, g.local, 1, 0, [], true));
+  const snap = seenOf(g, g.local);
   const sent = snap.entities.filter((e) => e.hull);
   const mine = sent.filter((e) => e.owner === g.local.id);
   const others = sent.filter((e) => e.owner === undefined);
   const laden = g.ships.filter((s) => s.owner === undefined && storageUsed(s.storage) > 0).length;
-  const seen = seenBy(decode(snap, snap.standing!), g.local);
+  const seen = seenBy(decode(snap), g.local);
   const shown = seen.ships.filter((s) => s.owner === undefined);
   check('a ship is sent as an entity, and only her owner is told what she carries', sent.length === g.ships.length && mine.length === 1 && !!mine[0].storage && others.length === ENEMY_KINDS.length && laden === others.length && others.every((e) => !e.storage && !e.patrol && !!e.sails && !!e.guns) && shown.every((s) => storageUsed(s.storage) === 0 && s.storage.capacity > 0), `${sent.length} ships sent; ${others.filter((e) => e.storage).length} of ${others.length} enemy holds told; ${others.filter((e) => e.patrol).length} patrols told`);
 }
@@ -2655,11 +2723,11 @@ check('every kind is well formed', checkKinds().length === 0, checkKinds().join(
   const other = addPlayer(g, 'Other');
   addItem(other.person.storage, 'cutlass', 1);
   tick(g, { turn: 0 }, STEP);
-  const snap = structuredClone(encode(g, g.local, 1, 0, [], true));
+  const snap = seenOf(g, g.local);
   const people = snap.entities.filter((e) => e.place);
   const mine = people.find((e) => e.owner === g.local.id);
   const theirs = people.find((e) => e.owner === other.id);
-  const seen = decode(snap, snap.standing!);
+  const seen = decode(snap);
   const them = playerById(seen, other.id)!.person;
   check('a person is sent as an entity, and only they are told what they carry', people.length === 2 && (mine?.storage?.items.grenade ?? 0) === STARTING_GRENADES && !!mine?.thrower && !!theirs && !theirs.storage && !theirs.thrower && theirs.fighter?.wielding === 'cutlass' && them.id === other.person.id && storageUsed(them.storage) === 0 && them.place.at === 'ashore', `${people.length} people sent; the other's pack told: ${!!theirs?.storage}; seen holding a ${theirs?.fighter?.wielding}`);
 }
@@ -2696,8 +2764,8 @@ check('every kind is well formed', checkKinds().length === 0, checkKinds().join(
   applyCommand(g, me, { c: 'order', unit: sloop.id, order: { do: 'move', ...b }, queue: true });
   const given = sloop.orders!.length;
   const told = inspect(g, { kind: 'ship', id: sloop.id }, me)!;
-  const snap = structuredClone(encode(g, me, 1, 0, [], false));
-  const seenByOther = structuredClone(encode(g, other, 1, 0, [], false));
+  const snap = seenOf(g, me);
+  const seenByOther = seenOf(g, other);
   let atA = false;
   for (let i = 0; i < 240 / STEP && sloop.orders!.length > 0; i++) { tick(g, { turn: 0 }, STEP); if (sloop.orders!.length === 1 && !atA) atA = far(a) < ARRIVE + 1; }
   run(10);
@@ -3031,13 +3099,22 @@ check('every kind is well formed', checkKinds().length === 0, checkKinds().join(
   applyCommand(g, g.local, { c: 'act', ref: { kind: 'nature', id: tree.id }, id: 'fell' });
   check('a tree or a rock can be picked and looked at', picked?.kind === 'nature' && picked.id === tree.id && looked?.info.title === 'Tree' && looked.actions.length === 0 && rockSeen?.info.title === 'Rock' && Math.abs(rockSeen.info.x - rock.pos.x) < 1e-9 && pickAt(g, tree.pos.x + 6, tree.pos.y)?.id !== tree.id, `picked ${picked?.kind} "${looked?.info.title}": ${looked?.info.lines.map((l) => ('left' in l ? l.left + (l.right ? ' ' + l.right : '') : '')).join('; ')}`);
 
-  // A client is told of them with the buildings, when they change, and not in every snapshot.
-  const first = encode(g, g.local, 1, 0, [], true);
-  const later = encode(g, g.local, 2, 0, [], false);
+  // A client is told of them once, and hears no more of them until one changes.
+  const ledger = new Ledger();
+  const told = toldNothing();
+  const picture = new Picture();
+  const hear = () => { ledger.look(g); const text = ledger.tell(g, g.local, told, 1, 0, []); return { text, snap: picture.add(JSON.parse(text)) }; };
+  const first = hear().snap;
+  const later = hear();
   const moving = first.entities.filter((e) => e.kind === 'tree' || e.kind === 'rock').length;
-  const standing = first.standing!.filter((e) => e.kind === 'tree' || e.kind === 'rock').length;
-  const seen = decode(JSON.parse(JSON.stringify(first)), first.standing!);
-  check('what stands is sent apart from what moves, and only when it has changed', moving === 0 && standing === of('tree').length + of('rock').length && standing >= trees.length + rocks.length && later.standing === undefined && seen.entities.filter((e) => e.kind === 'tree').length === of('tree').length && distanceToNearestObstacle(seen, tree.pos.x, tree.pos.y, 'ground') < 0, `${moving} among what moves, ${standing} among what stands; a later snapshot carries ${later.standing?.length ?? 'none'}; the client finds the tree in its way: ${distanceToNearestObstacle(seen, tree.pos.x, tree.pos.y, 'ground') < 0}`);
+  const standing = first.standing.filter((e) => e.kind === 'tree' || e.kind === 'rock').length;
+  const seen = decode(first);
+  const quiet = later.snap.standing === first.standing && !later.text.includes(`"id":${tree.id},`);
+  tree.health!.hp -= 1;
+  const hurtTree = hear();
+  const retold = hurtTree.text.includes(`"id":${tree.id},`) && !hurtTree.text.includes(`"id":${rock.id},`) && hurtTree.snap.standing.find((e) => e.id === tree.id)?.health?.hp === tree.health!.hp;
+  tree.health!.hp += 1;
+  check('what stands is kept apart from what moves, and is sent again only when it has changed', moving === 0 && standing === of('tree').length + of('rock').length && standing >= trees.length + rocks.length && quiet && retold && seen.entities.filter((e) => e.kind === 'tree').length === of('tree').length && distanceToNearestObstacle(seen, tree.pos.x, tree.pos.y, 'ground') < 0, `${moving} among what moves, ${standing} standing; nothing new, not sent: ${quiet}; one tree hurt, only it sent: ${retold}`);
 }
 
 // An admin can put themselves anywhere, or the ship they are steering anywhere at sea.
