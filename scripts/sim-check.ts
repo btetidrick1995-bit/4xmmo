@@ -2635,10 +2635,13 @@ check('every kind is well formed', checkKinds().length === 0, checkKinds().join(
   const g = soloGame(1, SPAWN);
   const other = addPlayer(g, 'Other', 'galleon');
   const foe = spawnEnemy(g, 'brig');
+  // Some far enough off to be told of less often.
+  for (const [n, d] of [950, 1500, 2100, 3000].entries()) { const s = spawnEnemy(g, 'sloop'); s.pos.x = g.player.pos.x + d; s.pos.y = g.player.pos.y - 200 * n; }
   const ledger = new Ledger();
   const clients = [g.local, other].map((who) => ({ who, told: toldNothing(), picture: new Picture(), last: null as Snapshot | null, bytes: 0 }));
   const wrong: string[] = [];
   let compared = 0;
+  let far = 0;
   for (let i = 0; i < 40 / STEP; i++) {
     const secs = i * STEP;
     // Something of everything: sailing, broadsides, things dropped, someone leaving a ship, a ship lost.
@@ -2661,11 +2664,20 @@ check('every kind is well formed', checkKinds().length === 0, checkKinds().join(
       compared++;
       const flat = (snap: Snapshot) => new Map([...snap.standing.map((e) => ({ ...e, health: e.health?.hp })), ...snap.entities].map((e) => [e.id, JSON.stringify(Object.entries(e).sort(([a], [b]) => (a < b ? -1 : 1)))]));
       const [had, has] = [flat(c.last), flat(fresh)];
-      for (const [id, text] of has) if (had.get(id) !== text) wrong.push(`${c.who.name} at ${secs.toFixed(0)} s: ${had.get(id) ?? 'nothing'} for ${text}`);
+      const where = (id: number) => { const e = byId(g, id)!; return Math.hypot(e.pos!.x - c.who.person.pos.x, e.pos!.y - c.who.person.pos.y); };
+      const told = new Map([...c.last.entities, ...c.last.standing].map((e) => [e.id, e.pos!]));
+      for (const [id, text] of has) {
+        // Far off, a client may be a little behind, but only a little.
+        if (where(id) >= 900) {
+          far++;
+          const [a, b] = [told.get(id), byId(g, id)!.pos!];
+          if (!a || Math.hypot(a.x - b.x, a.y - b.y) > 6) wrong.push(`${c.who.name} at ${secs.toFixed(0)} s: ${id} is ${a ? Math.hypot(a.x - b.x, a.y - b.y).toFixed(1) : '?'} m out`);
+        } else if (had.get(id) !== text) wrong.push(`${c.who.name} at ${secs.toFixed(0)} s: ${had.get(id) ?? 'nothing'} for ${text}`);
+      }
       if (had.size !== has.size) wrong.push(`${c.who.name} at ${secs.toFixed(0)} s has ${had.size} for ${has.size}`);
     }
   }
-  check('a client sent only what changes has the same world as one that has just joined', wrong.length === 0 && compared > 40, wrong.length ? `${wrong.length} differences, the first: ${wrong[0].slice(0, 700)}` : `compared ${compared} times over 40 s`);
+  check('a client sent only what changes has the same world as one that has just joined', wrong.length === 0 && compared > 40, wrong.length ? `${wrong.length} differences, the first: ${wrong[0].slice(0, 700)}` : `compared ${compared} times over 40 s; ${far} times something was over 900 m off, and never more than 6 m from where it should be`);
 }
 
 // A crowded sea on the wire: a hundred ships under way cost each client little, and lying still they cost next to nothing.
@@ -2674,19 +2686,27 @@ check('every kind is well formed', checkKinds().length === 0, checkKinds().join(
   g.maxEnemies = 0;
   const added = Array.from({ length: 100 }, (_, i) => {
     const s = spawnEnemy(g, 'galleon');
-    s.pos.x = 3000 + (i % 10) * 150;
-    s.pos.y = 3000 + Math.floor(i / 10) * 150;
+    s.pos.x = 3000 + (i % 10) * 120;
+    s.pos.y = 3000 + Math.floor(i / 10) * 120;
     return s;
   });
+  // Seen from the middle of them, and then from five kilometres off.
+  const { x, y } = g.player.pos;
+  const from = (px: number, py: number) => { g.player.mooring = undefined; g.player.pos.x = px; g.player.pos.y = py; standAtHelm(g.person, g.player); };
+  from(3600, 3600);
   const ledger = new Ledger();
   const told = toldNothing();
   const average = (n: number) => { let sum = 0; for (let i = 0; i < n * 3; i++) { tick(g, { turn: 0 }, STEP); if (i % 3 === 2) { ledger.look(g); sum += ledger.tell(g, g.local, told, i, 0, []).length; } } return sum / n / 1024; };
   average(5);
   const sailing = average(20);
+  from(x - 5000, y);
+  average(5);
+  const distant = average(20);
+  from(3600, 3600);
   for (const s of added) { s.patrol = undefined; s.sails.notch = 0; s.sails.set = 0; s.sails.rudder = 0; s.sails.turning = 0; s.motion.vx = 0; s.motion.vy = 0; }
   average(60);
   const still = average(20);
-  check('a hundred ships under way are sent in little, and lying still in next to nothing', sailing < 20 && still < 5, `${sailing.toFixed(1)} KB a snapshot under way, ${still.toFixed(1)} KB lying still`);
+  check('a hundred ships under way are sent in little, and far off or lying still in next to nothing', sailing < 12 && distant < sailing / 5 && still < 2, `${sailing.toFixed(1)} KB a snapshot under way, ${distant.toFixed(1)} KB from far off, ${still.toFixed(1)} KB lying still`);
 }
 
 {

@@ -10,7 +10,8 @@ import type { Harbor } from '../sim/islands.ts';
 import { def, kindDef } from '../sim/kinds.ts';
 import { GUNS } from '../sim/kinds/guns.ts';
 import type { GunDef } from '../sim/kinds/guns.ts';
-import type { Guns } from '../sim/components/guns.ts';
+import type { Gun, Guns } from '../sim/components/guns.ts';
+import type { Sails } from '../sim/components/sails.ts';
 
 // What travels between the server and a client, and how a client turns it back
 // into a game it can draw. JSON text over a WebSocket.
@@ -19,7 +20,7 @@ import type { Guns } from '../sim/components/guns.ts';
 // Server -> client:  welcome, then snap (what has changed in the world as you may see it) several
 //                    times a second. changes.ts works out what has, and puts it together again.
 
-export const PROTOCOL_VERSION = 28;
+export const PROTOCOL_VERSION = 29;
 export const TICK_HZ = 60;
 export const SNAPSHOT_HZ = 20;
 export const MAX_PLAYERS = 20;
@@ -70,6 +71,23 @@ export interface WirePlayer {
   admin: boolean;
 }
 
+/** Where something is and how it moves: x, y, heading, and its speed along x and y. Null is one it does not have. */
+export type Movement = [x: number, y: number, heading: number | null, vx: number | null, vy: number | null];
+
+/** What is new about one entity: only what is different is here. A component it no longer has is null. */
+export interface Change {
+  id: number;
+  move?: Movement;
+  /** Only the values of her sails that are different. */
+  sails?: Partial<Sails>;
+  /** Only the guns that are different, by the number of the mount. Whatever else her guns hold comes as `guns`. */
+  mounts?: { [mount: string]: Gun };
+  /** From now on this is told of once in so many snapshots, and is to be carried on between them. */
+  every?: number;
+  /** Any other field, whole. */
+  [field: string]: unknown;
+}
+
 /** What a client is sent: what is different from the last one it was sent. The first has everything. */
 export interface Update {
   t: 'snap';
@@ -81,8 +99,8 @@ export interface Update {
   ack: number;
   /** Everyone, if anything about anyone has changed. */
   players?: WirePlayer[];
-  /** The entities that are new or different, each with its id and only the fields that are. A field it no longer has is null. */
-  changed: { id: number; [field: string]: unknown }[];
+  /** The entities that are new or different. */
+  changed: Change[];
   /** The entities that have left the world, by id. */
   gone: number[];
   /** What has happened since the last one. */
@@ -120,8 +138,8 @@ const OWNER: Component[] = ['storage', 'thrower', 'orders'];
 // A component in neither list is the server's own, and is never sent.
 // One thing is decided by kind: what is kept in a kind that anyone may open is shown to everyone.
 
-/** Everything about an entity that anyone is ever told. */
-export const FIELDS: (Component | 'kind' | 'owner')[] = ['kind', 'owner', ...PUBLIC, ...OWNER];
+/** The components that anyone is ever told of, but for where an entity is and how it moves, which is sent as one: see `Movement`. */
+export const FIELDS: Component[] = [...PUBLIC, ...OWNER].filter((k) => k !== 'pos' && k !== 'heading' && k !== 'motion');
 
 /** May this player be told of this component of this entity? */
 export function mayKnow(e: Entity, k: Component, who: Player): boolean {

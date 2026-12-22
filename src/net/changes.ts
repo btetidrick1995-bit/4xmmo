@@ -1,32 +1,65 @@
 import type { Component, Entity } from '../sim/entities.ts';
 import type { Game, GameEvent, Player } from '../sim/game.ts';
+import type { Guns } from '../sim/components/guns.ts';
 import { counting, FIELDS, mayKnow, playersOf, resting, rounded, stands } from './wire.ts';
-import type { Snapshot, Update, WirePlayer } from './wire.ts';
+import type { Change, Movement, Snapshot, Update, WirePlayer } from './wire.ts';
 
 // Sending only what has changed. The server keeps one ledger of what every entity last looked
 // like, and when each part of it last changed. For each client it keeps only when that client was
 // last told of each entity, so what to send is whatever has changed since. The client keeps the
 // whole picture and lays each message over it. Messages arrive in order or not at all (it is one
 // WebSocket), so nothing has to be acknowledged or sent twice.
+//
+// What is far from a player is told to them less often. They are told so (`every`), and between
+// times their client carries it on the way it was going.
 
-type Field = Component | 'kind' | 'owner';
+/** How often a client is told of an entity this far from its player, in metres: once in so many snapshots. The last row is for everything further off. */
+const RATES: { within: number; every: number }[] = [
+  { within: 900, every: 1 },
+  { within: 2000, every: 4 },
+  { within: Infinity, every: 20 },
+];
+/** Something that only makes a noise or a splash is not told to anyone further off than this. */
+const NOTICED_WITHIN = 2000;
+const FLEETING: GameEvent['type'][] = ['fire', 'splash', 'impact', 'swing', 'shoot', 'shot-spent', 'throw', 'explode', 'creature-hit', 'chop', 'felled'];
+
+type Field = Component | 'kind' | 'owner' | 'move';
+
+/** A piece of an entity as it is sent, and the number of the snapshot it last changed at. 'null' is a piece it no longer has. */
+interface Piece {
+  text: string;
+  changed: number;
+}
 
 /** One entity in the ledger. */
 interface Row {
   entity: Entity;
-  /** Each field as it is sent, and the number of the snapshot it last changed at. 'null' is a field it no longer has. */
-  fields: Map<Field, { text: string; changed: number }>;
-  /** The latest of those. */
+  fields: Map<Field, Piece>;
+  /** Her sails, by the name of each value, and her guns, by the number of the mount: these are sent a piece at a time. */
+  sails: Map<string, Piece>;
+  mounts: Map<string, Piece>;
+  /** The latest that any of it changed. */
   changed: number;
 }
 
-/** When a client was last told of each entity, by id, and what it was last told of the players. */
+/** What a client has been told: of each entity, by id, when it last was and how often it was to be; and of the players. */
 export interface Told {
-  entities: Map<number, number>;
+  entities: Map<number, { at: number; every: number }>;
   players: string;
 }
 
 export const toldNothing = (): Told => ({ entities: new Map(), players: '' });
+
+const hundredth = (v: number) => Math.round(v * 100) / 100;
+
+/** Is it moving, so that a client would carry it on? */
+const underWay = (e: Entity) => e.motion !== undefined && (e.motion.vx !== 0 || e.motion.vy !== 0);
+
+/** Where it is and how it is moving, as five numbers: to the centimetre, and the thousandth of a radian. */
+function movement(e: Entity): Movement | undefined {
+  if (!e.pos) return undefined;
+  return [hundredth(e.pos.x), hundredth(e.pos.y), e.heading === undefined ? null : Math.round(e.heading * 1000) / 1000, e.motion ? hundredth(e.motion.vx) : null, e.motion ? hundredth(e.motion.vy) : null];
+}
 
 /** What the server last saw of everything, kept once for all its clients. */
 export class Ledger {
@@ -43,10 +76,23 @@ export class Ledger {
       if (e.removed) continue;
       here.add(e.id);
       let row = this.rows.get(e.id);
-      if (!row) this.rows.set(e.id, (row = { entity: e, fields: new Map(), changed: 0 }));
+      if (!row) this.rows.set(e.id, (row = { entity: e, fields: new Map(), sails: new Map(), mounts: new Map(), changed: 0 }));
       row.entity = e;
       const owner = row.fields.get('owner')?.text;
-      for (const k of FIELDS) this.note(row, k, k === 'kind' || k === 'owner' ? e[k] : resting(e, k, game.time));
+      this.note(row, row.fields, 'kind', e.kind);
+      this.note(row, row.fields, 'owner', e.owner);
+      this.note(row, row.fields, 'move', movement(e));
+      for (const k of FIELDS) {
+        const value = resting(e, k, game.time);
+        if (k === 'sails' && e.sails) {
+          const { rudder, set, turning, ...rest } = e.sails;
+          for (const [name, v] of Object.entries({ rudder: hundredth(rudder), set: hundredth(set), turning, ...rest })) this.note(row, row.sails, name, v);
+        } else if (k === 'guns' && value) {
+          const { mounts, ...rest } = value as Guns;
+          this.note(row, row.fields, k, rest);
+          mounts.forEach((g, n) => this.note(row, row.mounts, String(n), g));
+        } else this.note(row, row.fields, k, value);
+      }
       // Whoever it belongs to now may be told things that the last owner was told and they were not.
       if (owner !== row.fields.get('owner')?.text) for (const f of row.fields.values()) f.changed = this.now;
     }
@@ -54,28 +100,51 @@ export class Ledger {
     this.players = rounded(playersOf(game));
   }
 
-  private note(row: Row, k: Field, value: unknown): void {
-    const was = row.fields.get(k);
+  private note<K>(row: Row, pieces: Map<K, Piece>, k: K, value: unknown): void {
+    const was = pieces.get(k);
     if (value === undefined && !was) return;
     const text = value === undefined ? 'null' : rounded(value);
     if (was?.text === text) return;
-    row.fields.set(k, { text, changed: this.now });
+    pieces.set(k, { text, changed: this.now });
     row.changed = this.now;
+  }
+
+  /** What has changed of an entity since this snapshot, or all there is of it if that is undefined, as this player may be told it. */
+  private since(row: Row, who: Player, last: number | undefined): string {
+    const isNew = (p: Piece) => (last === undefined ? p.text !== 'null' : p.changed > last);
+    const news = (pieces: Map<string, Piece>) => [...pieces].filter(([, p]) => isNew(p)).map(([k, p]) => `"${k}":${p.text}`).join();
+    let text = '';
+    for (const [k, p] of row.fields) {
+      if (!isNew(p)) continue;
+      if (k !== 'kind' && k !== 'owner' && k !== 'move' && !mayKnow(row.entity, k, who)) continue;
+      text += `,"${k}":${p.text}`;
+    }
+    const sails = news(row.sails);
+    const mounts = news(row.mounts);
+    if (sails) text += `,"sails":{${sails}}`;
+    if (mounts) text += `,"mounts":{${mounts}}`;
+    return text;
   }
 
   /** The message that brings one client up to date, as text, and a note in `told` that it has been. */
   tell(game: Game, who: Player, told: Told, tick: number, ack: number, events: GameEvent[]): string {
+    const from = who.person.pos;
     const changed: string[] = [];
     for (const [id, row] of this.rows) {
       const last = told.entities.get(id);
-      if (last !== undefined && row.changed <= last) continue;
-      let text = '';
-      for (const [k, f] of row.fields) {
-        if (last === undefined ? f.text === 'null' : f.changed <= last) continue;
-        if (k !== 'kind' && k !== 'owner' && !mayKnow(row.entity, k, who)) continue;
-        text += `,"${k}":${f.text}`;
+      const { pos, owner } = row.entity;
+      const far = pos ? Math.hypot(pos.x - from.x, pos.y - from.y) : 0;
+      const every = owner === who.id ? 1 : RATES.find((r) => far < r.within)!.every;
+      // One that keeps to its rate waits its turn. The ids spread the turns out, so that they do not all come at once.
+      if (last?.every === every) {
+        if ((this.now + id) % every !== 0) continue;
+        if (row.changed <= last.at && !(every > 1 && underWay(row.entity))) continue;
       }
-      told.entities.set(id, this.now);
+      let text = this.since(row, who, last?.at);
+      // A client that has been carrying it on is always told where it really is.
+      if (last && (last.every > 1 || every > 1) && !text.includes(',"move":')) text += `,"move":${row.fields.get('move')?.text ?? 'null'}`;
+      if ((last?.every ?? 1) !== every) text += `,"every":${every}`;
+      told.entities.set(id, { at: this.now, every });
       if (text) changed.push(`{"id":${id}${text}}`);
     }
     const gone: number[] = [];
@@ -86,42 +155,73 @@ export class Ledger {
     }
     const players = this.players === told.players ? '' : `,"players":${this.players}`;
     told.players = this.players;
-    return `{"t":"snap","tick":${tick},"time":${rounded(game.time)},"you":${who.id},"ack":${ack}${players},"changed":[${changed.join()}],"gone":[${gone.join()}],"events":${rounded(events)}}`;
+    const noticed = events.filter((e) => !FLEETING.includes(e.type) || !('x' in e) || Math.hypot(e.x - from.x, e.y - from.y) < NOTICED_WITHIN);
+    return `{"t":"snap","tick":${tick},"time":${rounded(game.time)},"you":${who.id},"ack":${ack}${players},"changed":[${changed.join()}],"gone":[${gone.join()}],"events":${rounded(noticed)}}`;
   }
+}
+
+/** An entity as a client holds it: as it was last told of it, when that was, and how often it is told. */
+interface Held {
+  entity: Entity;
+  time: number;
+  every: number;
+}
+
+/** An entity with a change laid over it. */
+function changedBy(was: Entity | undefined, change: Change): Entity {
+  const { move, mounts, sails, every: _, ...fields } = change;
+  const next = { ...was, ...fields } as Entity & Record<string, unknown>;
+  for (const k of Object.keys(fields)) if (next[k] === null) delete next[k];
+  if (move) {
+    const [x, y, heading, vx, vy] = move;
+    next.pos = { x, y };
+    if (heading !== null) next.heading = heading;
+    if (vx !== null && vy !== null) next.motion = { vx, vy };
+  }
+  if (sails) next.sails = { ...was?.sails, ...sails } as Entity['sails'];
+  // What came with the guns is everything but the mounts, so those are put back from before.
+  if (next.guns && (mounts || fields.guns)) next.guns = { ...next.guns, mounts: Object.assign([...(was?.guns?.mounts ?? [])], mounts) };
+  return next;
 }
 
 /** A client's picture of the world, built up from what it has been told. */
 export class Picture {
-  private entities = new Map<number, Entity>();
+  private held = new Map<number, Held>();
   private players: WirePlayer[] = [];
   private standing: Entity[] = [];
-  private moving: Entity[] = [];
+  private moving: Held[] = [];
 
   /** Lay a message over the picture. What comes back is the whole of it, and is not changed by the messages after it. */
   add(update: Update): Snapshot {
     let anyStanding = false;
     const touch = (e: Entity) => { if (stands(e)) anyStanding = true; };
     for (const change of update.changed) {
-      const was = this.entities.get(change.id);
-      const next = { ...was, ...change } as Entity & Record<string, unknown>;
-      for (const k of Object.keys(change)) if (next[k] === null) delete next[k];
-      this.entities.set(change.id, next);
-      touch(next);
+      const was = this.held.get(change.id);
+      const entity = changedBy(was?.entity, change);
+      this.held.set(change.id, { entity, time: update.time, every: change.every ?? was?.every ?? 1 });
+      touch(entity);
     }
     for (const id of update.gone) {
-      const was = this.entities.get(id);
-      if (was) touch(was);
-      this.entities.delete(id);
+      const was = this.held.get(id);
+      if (was) touch(was.entity);
+      this.held.delete(id);
     }
     if (update.players) this.players = update.players;
     if (update.changed.length || update.gone.length) {
       // Oldest first, as the server has them, whatever order they were heard of in.
-      const all = [...this.entities.values()].sort((a, b) => a.id - b.id);
-      this.moving = all.filter((e) => !stands(e));
+      const all = [...this.held.values()].sort((a, b) => a.entity.id - b.entity.id);
+      this.moving = all.filter((h) => !stands(h.entity));
       // The same list as before unless something in it has changed, so that whoever works things out from it can tell.
-      if (anyStanding) this.standing = all.filter(stands).map((e) => counting(e, update.time));
+      if (anyStanding) this.standing = all.filter((h) => stands(h.entity)).map((h) => counting(h.entity, update.time));
     }
     const { tick, time, you, ack, events } = update;
-    return { tick, time, you, ack, events, players: this.players, standing: this.standing, entities: this.moving.map((e) => counting(e, time)) };
+    return { tick, time, you, ack, events, players: this.players, standing: this.standing, entities: this.moving.map((h) => counting(carried(h, time), time)) };
   }
+}
+
+/** Where it will have got to by now, for one that is told of seldom: on in a straight line. One that is told of every time is where it was said to be. */
+function carried({ entity, time, every }: Held, now: number): Entity {
+  const { pos, motion } = entity;
+  if (every === 1 || !pos || !motion || now === time) return entity;
+  return { ...entity, pos: { x: pos.x + motion.vx * (now - time), y: pos.y + motion.vy * (now - time) } };
 }

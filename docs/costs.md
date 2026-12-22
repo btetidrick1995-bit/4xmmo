@@ -14,13 +14,13 @@ Whatever moves under its own direction goes in a straight line at what it wants,
 
 **Where to start:** the terrain plan already says how, under "Finding a route": a coarse grid of what is passable, worked out from the shapes and the footprints, and searched. 0 A.D. does this. The grid is for routes only, never for collision or drawing. Two grids are needed, one for what floats and one for what walks. Open: how often it is worked out again as things are built and felled.
 
-## 2. Every player is told of everything, anywhere (half paid, 2026-12-21)
+## 2. Every player was told of everything, anywhere (paid, 2026-12-21)
 
-A client is now sent only what has changed since it was last sent anything (`src/net/changes.ts`). What stands is sent once, and a tree again only when that tree is hurt. The server no longer writes out every building as text for every player: it looks the world over once for each snapshot, whoever is listening.
+A client is now sent only what has changed since it was last told (`src/net/changes.ts`), and what is far from its player less often (`RATES` in that file). Between times it carries a far ship on the way she was going. What stands is sent once, and a tree again only when that tree is hurt. The server looks the world over once for each snapshot, whoever is listening.
 
-What is left is that a client hears of every change, however far away.
+With 20 players and 100 other ships all firing, a client is sent about 64 KB a second in a battle 800 m across, and 19 KB a second in one spread over 6 km.
 
-**Where to start:** tell a client of what is near it, and of what is far less often. `Ledger.tell` in `src/net/changes.ts` is the one place to do that.
+What is left is that nothing is ever kept from a client altogether: it holds the whole world, and someone who reads their own network traffic can see every ship. That matters once hiding does.
 
 ## 3. Every system looked at every entity (paid, 2026-12-21)
 
