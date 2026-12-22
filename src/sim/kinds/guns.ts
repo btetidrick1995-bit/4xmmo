@@ -31,7 +31,7 @@ export const AMMO = {
   shell: {
     name: 'Shell',
     family: 'cannonball',
-    cannonball: { damage: 9 },
+    cannonball: { damage: 18 },
   },
   /** What a torpedo tube launches. It runs through the water, where the others fly. */
   torpedo: {
