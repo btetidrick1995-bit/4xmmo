@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>HUD demo</title>
+    <link rel="stylesheet" href="/src/hud.css" />
+    <style>
+      /* Only the page round the HUD is styled here. The HUD itself is styled in src/hud.css. */
+      body { margin: 0; padding: 24px; background: #0b1a24; color: #f1f6f8; font: 14px system-ui, sans-serif; }
+      h2 { margin: 32px 0 10px; font-size: 14px; font-weight: 600; }
+      /* The transform makes what is fixed to the screen in the game keep to this box instead. */
+      .view { position: relative; transform: translateZ(0); overflow: hidden; height: 180px; border-radius: 8px; background: url(./sea.jpg) center 70% / cover; }
+      .swatches { display: flex; flex-wrap: wrap; gap: 20px; align-items: center; }
+      .swatches i { display: inline-block; width: 18px; height: 18px; border-radius: 4px; margin-right: 8px; vertical-align: middle; border: 1px solid #ffffff30; }
+    </style>
+  </head>
+  <body>
+    <a href="./ship.html" style="color: #ffc857">The refit screen</a>
+    <div id="fixed"></div>
+    <h2>Colours and sizes, from the top of src/hud.css</h2>
+    <div id="swatches" class="swatches"></div>
+    <script type="module" src="./demo.ts"></script>
+  </body>
+</html>

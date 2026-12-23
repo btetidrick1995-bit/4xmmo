@@ -1,0 +1,58 @@
+/* What is on the screen over the world. Every colour and size the HUD uses is named here once. */
+:root {
+  --text: #f1f6f8;
+  --quiet: rgba(241, 246, 248, 0.45);
+  --empty: rgba(8, 24, 36, 0.5);
+  --accent: #ffc857;
+  --good: #8fe38a;
+  --bad: #ff7a6b;
+  --brass: #d8a94a;
+  --brass-dark: #7d5518;
+  --wood: #4a2c18;
+  --wood-dark: #2a170c;
+  --paper: #ecd9ae;
+  --paper-dark: #c9a86c;
+  --ink: #3a2413;
+  --gain: #4d7a2c;
+  --loss: #a8352a;
+  --display: 'Palatino Linotype', Palatino, 'Book Antiqua', Georgia, serif;
+  --small: 12px;
+  --size: 14px;
+  --large: 19px;
+}
+
+/* The strip along the bottom: the guns a click can fire, and under them the hull and the sails. */
+.strip {
+  position: fixed; left: 50%; bottom: 22px; transform: translateX(-50%);
+  display: grid; justify-items: center; gap: 12px;
+  font: 600 var(--size) system-ui, sans-serif; color: var(--text); white-space: nowrap;
+  filter: drop-shadow(0 1px 2px rgba(8, 24, 36, 0.7));
+  pointer-events: none; user-select: none;
+}
+.strip[hidden] { display: none; }
+.strip .guns { display: flex; gap: 28px; }
+.strip .slot { display: flex; align-items: center; gap: 8px; color: var(--quiet); padding-bottom: 5px; border-bottom: 2px solid transparent; }
+.strip .slot.chosen { color: var(--text); border-color: var(--accent); }
+.strip .pips { display: flex; gap: 4px; }
+.strip .pip { width: 8px; height: 8px; border-radius: 50%; box-sizing: border-box; border: 1.5px solid currentColor; }
+.strip .pip.ready { background: currentColor; }
+.strip .ship { display: flex; align-items: center; gap: 16px; }
+.strip .hull { width: 260px; height: 8px; border-radius: 4px; background: var(--empty); overflow: hidden; }
+.strip .hull i { display: block; height: 100%; background: var(--text); }
+.strip .hull.low i { background: var(--bad); }
+.strip .sails { display: flex; gap: 4px; }
+.strip .sail { width: 9px; height: 18px; border-radius: 2px; box-sizing: border-box; border: 1.5px solid transparent; background: var(--empty); display: flex; align-items: flex-end; }
+.strip .sail.ordered { border-color: var(--text); }
+.strip .sail i { display: block; width: 100%; background: var(--text); }
+.strip .aground { color: var(--bad); }
+
+/* The messages, over the strip, or at the top of the refit screen while that is open. */
+.messages {
+  position: fixed; left: 50%; bottom: 104px; transform: translateX(-50%); display: grid; justify-items: center; gap: 6px;
+  font: 600 var(--size) system-ui, sans-serif; color: var(--text); white-space: nowrap; text-shadow: 0 1px 3px rgba(8, 24, 36, 0.9);
+  pointer-events: none; user-select: none;
+}
+.refit:not([hidden]) ~ .messages { bottom: auto; top: 20px; }
+.messages .good { color: var(--good); }
+.messages .warn { color: var(--accent); }
+.messages .bad { color: var(--bad); }

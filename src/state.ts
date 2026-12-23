@@ -1,21 +1,36 @@
-import type { Camera, Viewport } from './render/frame.ts';
+import { NORTH } from './camera.ts';
+import type { Camera } from './camera.ts';
+import type { Viewport } from './render/frame.ts';
 import { playerById } from './sim/game.ts';
 import type { Player, World } from './sim/game.ts';
-import type { Ref } from './sim/inspect.ts';
-import type { Container } from './sim/components/storage.ts';
 import type { KindId } from './sim/kinds.ts';
 import type { Toast } from './toasts.ts';
-import { mode } from './view.ts';
+import type { Card, TopicKey } from './upgrades.ts';
 
 // Everything the client holds, as one plain value. It is made when the world first arrives (see main.ts).
 // It is never changed: each step of a frame returns a new one (see update.ts), built by actions.ts.
 // It holds no connection, sound or canvas; those belong to main.ts.
 
-/** What the player has in hand, which decides what a click on the world does: fight, build, or throw. */
-export type Hand = 'weapon' | 'hammer' | 'grenade';
+/** Which of a ship's guns a click fires: her guns, her turrets among them, or her torpedo tubes. */
+export type Firing = 'gun' | 'tube';
 
-/** The keys that do one thing on a tap and another when held. */
-export type HoldKey = 'KeyF';
+/** What is open on the refit screen. */
+export interface Refit {
+  /** The menu of ships is up. Otherwise it is the page for one of them. */
+  menu: boolean;
+  /** The kind of ship whose page it is, or null for the one the player is sailing. */
+  looking: KindId | null;
+  /** The label on her that is open. */
+  topic: TopicKey | null;
+  /** The mount of the gun that is chosen by itself, counted as her kind lists them. */
+  gun: number | null;
+  /** Which way she is seen from: 0 is straight out to starboard, and more is toward her bow. */
+  turn: number;
+  /** What has been asked for and not yet heard of from the server. */
+  buying: Card | null;
+  /** What was last bought, and when. */
+  prize: { card: Card; at: number } | null;
+}
 
 export interface State {
   /** The size of the view in CSS pixels, and how many device pixels each of them is. */
@@ -27,7 +42,7 @@ export interface State {
 
   /** The server's latest picture of the world. The client only reads it. */
   readonly world: World;
-  /** Who this client is in that world: their ship, their body, their name. Found afresh in each picture. */
+  /** Who this client is in that world: their ship, their name. Found afresh in each picture. */
   readonly me: Player;
 
   /** The messages on screen, oldest first. */
@@ -36,44 +51,25 @@ export interface State {
   readonly muted: boolean;
 
   readonly cam: Readonly<Camera>;
-  /** Sailing, walking the deck and walking ashore want different scales, so each remembers its own zoom. */
-  readonly zoom: Readonly<{ ship: number; deck: number; foot: number }>;
+  /** The zoom the player has asked for. The camera eases to it. */
+  readonly zoom: number;
   /** The mouse, in CSS pixels from the canvas corner. */
   readonly mouse: Readonly<{ x: number; y: number }>;
-  /** A world point the cursor is held at whatever the mouse does (debug). */
-  readonly pinned: Readonly<{ x: number; y: number }> | null;
-  /** Whether what the rules take each ship for is drawn over her (debug): her hull, her guns and her wheel. */
-  readonly marks: boolean;
 
-  // What the player has open. None of it is in the world: the server never hears of it except through the commands it leads to.
-  /** The chest or storehouse whose contents are on screen. */
-  readonly container: Container | null;
-  /** The thing whose detail view is open. */
-  readonly selected: Ref | null;
+  // None of the rest is in the world: the server never hears of it except through the commands it leads to.
+  /** What the refit screen has open. Null while it is shut. */
+  readonly refit: Readonly<Refit> | null;
 
-  /** What is in hand. */
-  readonly hand: Hand;
-  /** What the hammer builds: the piece last chosen for it. */
-  readonly piece: KindId;
-  /** The way a piece that turns will face when set out, in radians. */
-  readonly pieceRot: number;
-  /** The hammer's list of pieces is open, to choose one from. */
-  readonly menu: boolean;
-
-  // What the player is in the middle of doing.
-  /** When each held key went down. */
-  readonly holds: ReadonlyMap<HoldKey, number>;
-  /** The left button is down on the world: keep swinging. */
-  readonly attacking: boolean;
+  /** Which of her guns a click fires. */
+  readonly firing: Firing;
   /** Every key that is down. */
   readonly keys: ReadonlySet<string>;
 }
 
-/** The client's state at its first sight of the world: looking straight at the character, with nothing open. */
-/** `you` is this client's player id, as the server gave it. */
+/** The client's state at its first sight of the world: looking straight at the player's ship, with nothing open. `you` is this client's player id, as the server gave it. */
 export function defaults(world: World, you: number, viewport: Viewport, now: number, muted: boolean): State {
   const me = playerById(world, you)!;
-  const zoom = { ship: 2.6, deck: 9, foot: 14 };
+  const zoom = 7;
   return {
     viewport,
     now,
@@ -82,19 +78,11 @@ export function defaults(world: World, you: number, viewport: Viewport, now: num
     me,
     toasts: [],
     muted,
-    cam: { x: me.person.pos.x, y: me.person.pos.y, zoom: zoom[mode(me)] },
+    cam: { x: me.ship.pos.x, y: me.ship.pos.y, z: 0, zoom, turn: NORTH, tilt: 0.5 },
     zoom,
     mouse: { x: 0, y: 0 },
-    pinned: null,
-    marks: false,
-    container: null,
-    selected: null,
-    holds: new Map(),
-    hand: 'weapon',
-    piece: 'chest',
-    pieceRot: 0,
-    menu: false,
-    attacking: false,
+    refit: null,
+    firing: 'gun',
     keys: new Set(),
   };
 }

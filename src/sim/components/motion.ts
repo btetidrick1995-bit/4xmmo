@@ -1,5 +1,5 @@
 // Motion: how fast an entity is moving, in metres a second. What moves it, and what slows
-// it, is for other components to say (see drift.ts and sails.ts).
+// it, is for other components to say (see sails.ts).
 
 export interface Motion {
   vx: number;

@@ -1,14 +1,13 @@
 import { Sound } from './audio/sound.ts';
-import type { Button } from './buttons.ts';
 import { debugJoin, debugStart } from './debug.ts';
 import { listen } from './events.ts';
 import type { Press } from './events.ts';
-import { showHelp } from './help.ts';
 import type { Output } from './outputs.ts';
 import { fitCanvas } from './render/frame.ts';
-import { drawHud } from './render/hud.ts';
-import { drawScene } from './render/scene.ts';
-import { createScenery, updateScenery } from './render/scenery.ts';
+import { showMessages } from './render/messages.ts';
+import type { World3D } from './render3d/world.ts';
+import type { Yard } from './render3d/yard.ts';
+import { showStrip } from './render/strip.ts';
 import { drawWaiting } from './render/waiting.ts';
 import { connect } from './session.ts';
 import type { GameEvent, Player } from './sim/game.ts';
@@ -17,7 +16,6 @@ import type { State } from './state.ts';
 import { update } from './update.ts';
 import type { FrameInput } from './update.ts';
 import { readInput } from './view.ts';
-import { isAboard } from './sim/components/place.ts';
 
 // The client's shell: the only code that reads the clock, the server and the page, and the only
 // code that sends, plays or draws. Each frame it gathers what came in, has update.ts work out
@@ -27,19 +25,25 @@ import { isAboard } from './sim/components/place.ts';
 const params = new URLSearchParams(location.search);
 const canvas = document.getElementById('game') as HTMLCanvasElement;
 const ctx = canvas.getContext('2d')!;
-const help = document.getElementById('help')!;
+const strip = document.getElementById('strip')!;
+const refit = document.getElementById('refit')!;
+const messages = document.getElementById('messages')!;
 const connection = connect(params);
 const sound = new Sound();
-const scenery = createScenery();
 /** What the player has done since the last frame. */
 const queue: Press[] = [];
 debugStart(params);
-listen(canvas, queue, sound);
+/** The view of the world, once its code has been fetched: it is most of the download, so there is something to look at meanwhile. It draws under the canvas, which holds only the ring at the cursor. ?hour=19 sets the time of day. */
+let view: World3D | null = null;
+void import('./render3d/world.ts').then((m) => { view = new m.World3D(canvas, Number(params.get('hour') ?? 10)); });
+/** The ship on the refit screen. It is made when the screen is first opened. */
+let yard: Yard | null = null;
+let makeYard: (() => Yard) | null = null;
+void import('./render3d/yard.ts').then((m) => { makeYard = () => new m.Yard(refit); });
+listen(canvas, refit, queue, sound);
 
 /** The client's state. There is none until the server sends its first picture of the world. */
 let state: State | null = null;
-/** Where the HUD drew its buttons last frame. */
-let buttons: Button[] = [];
 
 /** Carry out one output. */
 function run(output: Output): void {
@@ -48,10 +52,9 @@ function run(output: Output): void {
   else if (sound.muted !== output.mute) sound.toggleMute();
 }
 
-/** Play what has just happened in the world, and the sea. You hear from your ship while aboard her, and from yourself otherwise. */
+/** Play what has just happened in the world, and the sea. You hear from your ship. */
 function playSounds(me: Player, events: GameEvent[]): void {
-  const ears = isAboard(me.person) ? me.ship.pos : me.person.pos;
-  for (const e of events) sound.event(e, ears);
+  for (const e of events) sound.event(e, me.ship.pos);
   sound.ambient(me);
 }
 
@@ -60,12 +63,12 @@ function frame(now: number): void {
 
   // In: everything from outside, read once. Until the server has sent a picture of the world, or once it has gone, wait.
   const viewport = fitCanvas(canvas);
-  const world = connection.status === 'playing' ? connection.view(now) : null;
-  if (!world) {
+  const world = connection.status === 'playing' && view ? connection.view(now) : null;
+  if (!world || !view) {
     queue.length = 0;
     return drawWaiting(ctx, viewport.width, viewport.height, viewport.dpr, connection.status === 'closed' ? connection.reason : null);
   }
-  const input: FrameInput = { now, world, you: connection.you, events: connection.events.splice(0), keyPresses: queue.splice(0), viewport, buttons };
+  const input: FrameInput = { now, world, you: connection.you, events: connection.events.splice(0), keyPresses: queue.splice(0), viewport };
 
   // Pure: the next state, and what should be done about it.
   state ??= debugJoin(defaults(world, connection.you, viewport, now, sound.muted), params);
@@ -76,9 +79,11 @@ function frame(now: number): void {
   for (const output of outputs) run(output);
   connection.input(readInput(state), now);
   playSounds(state.me, input.events);
-  updateScenery(scenery, world, input.events, state.dt);
-  drawScene(ctx, state, scenery);
-  buttons = drawHud(ctx, state);
-  showHelp(help, state);
+  // The refit screen covers the world, so only one of them is drawn.
+  if (state.refit) yard ??= makeYard?.() ?? null;
+  yard?.show(state);
+  if (!state.refit || !yard) view.draw(ctx, state, input.events);
+  showMessages(messages, state);
+  showStrip(strip, state);
 }
 requestAnimationFrame(frame);

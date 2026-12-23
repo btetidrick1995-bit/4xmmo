@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Refit screen demo</title>
+    <link rel="stylesheet" href="/src/hud.css" />
+    <link rel="stylesheet" href="/src/refit.css" />
+    <style>
+      /* Only what is not in the game is styled here. The refit screen is styled in src/refit.css. */
+      body { margin: 0; background: #0b1a24; }
+      .controls { position: fixed; left: 12px; bottom: 12px; z-index: 1; display: grid; gap: 6px; padding: 10px; border-radius: 6px; background: #0b1a24cc; color: #f1f6f8; font: 12px system-ui, sans-serif; }
+      .controls input { width: 70px; }
+      .controls a { color: #ffc857; }
+    </style>
+  </head>
+  <body>
+    <div id="refit" class="refit" hidden><canvas></canvas><div class="marks"></div><div class="labels"></div><div class="foot"></div><div class="ships"></div><div class="purse"></div><div class="won"></div></div>
+    <div id="messages" class="messages"></div>
+    <div class="controls">
+      <label>Ship <select id="kind"></select></label>
+      <label>Gold <input id="gold" type="number" min="0" step="100" value="2000" /></label>
+      <button id="hit">Shoot at her</button>
+      <a href="./">The rest of the HUD</a>
+    </div>
+    <script type="module" src="./ship.ts"></script>
+  </body>
+</html>

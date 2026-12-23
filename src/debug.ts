@@ -1,16 +1,8 @@
-import { fixZoom, openContainer, pickPiece, pinPointer, select, showMarks, showMenu, takeInHand } from './actions.ts';
-import { BUILDABLE } from './sim/components/building.ts';
-import type { KindId } from './sim/kinds.ts';
+import { fixZoom, showRefit } from './actions.ts';
 import { soundCheck } from './audio/sound.ts';
 import type { State } from './state.ts';
-import { pick } from './view.ts';
 
 // Switches in the page's address for looking at one thing without playing up to it.
-
-/** A world point from a parameter, written x,y. */
-function point(param: string | null): number[] {
-  return (param || '').split(',').map(Number);
-}
 
 /** What needs no world. */
 export function debugStart(params: URLSearchParams): void {
@@ -31,27 +23,7 @@ export function debugStart(params: URLSearchParams): void {
 export function debugJoin(s: State, params: URLSearchParams): State {
   // &zoom=1 sets the starting zoom.
   if (params.has('zoom')) s = fixZoom(s, Number(params.get('zoom')));
-  // &marks=1 draws over each ship what the rules take her for: the circles of her hull, her guns and how far each swings, and her wheel.
-  if (params.has('marks')) s = showMarks(s);
-  // &open=1 opens the container the player stands at.
-  if (params.has('open')) s = openContainer(s);
-  // &select=x,y opens the detail view on whatever is at that world point.
-  if (params.has('select')) {
-    const [x, y] = point(params.get('select'));
-    s = select(s, pick(s, x, y));
-  }
-  // &build=<piece> starts with the hammer in hand, set to build that piece. With it or &grenade, &cursor=x,y puts the cursor at a world point.
-  if (params.has('build')) {
-    s = takeInHand(s, 'hammer');
-    if (BUILDABLE.includes(params.get('build') as KindId)) s = pickPiece(s, params.get('build') as KindId);
-  }
-  // &menu=1 opens the hammer's list of pieces.
-  if (params.has('menu')) s = showMenu(s, true);
-  // &grenade=1 starts with a grenade in hand.
-  if (params.has('grenade')) s = takeInHand(s, 'grenade');
-  if (params.has('cursor') && (params.has('build') || params.has('grenade'))) {
-    const [x, y] = point(params.get('cursor'));
-    s = pinPointer(s, x, y);
-  }
+  // &refit=1 opens the refit screen, as R does.
+  if (params.has('refit')) s = showRefit(s, true);
   return s;
 }

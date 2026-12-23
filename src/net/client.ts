@@ -1,8 +1,6 @@
 import type { Command } from '../sim/commands.ts';
 import type { GameEvent, PlayerInput, World } from '../sim/game.ts';
-import { harborsOf } from '../sim/components/pier.ts';
-import type { Entity } from '../sim/entities.ts';
-import type { Harbor } from '../sim/islands.ts';
+import { Picture } from './changes.ts';
 import { between, decode, PROTOCOL_VERSION, SNAPSHOT_HZ } from './wire.ts';
 import type { InputMessage, ServerMessage, Snapshot } from './wire.ts';
 
@@ -11,6 +9,8 @@ import type { InputMessage, ServerMessage, Snapshot } from './wire.ts';
 // drawn smoothly between them. It never decides anything about the world.
 
 const INTERVAL = 1000 / SNAPSHOT_HZ;
+/** To the nearest tenth of a metre, which is near enough to point a turret by. */
+const tenth = (v: number) => Math.round(v * 10) / 10;
 
 export class Connection {
   /** 'connecting' until the first picture arrives; 'closed' carries the reason. */
@@ -26,9 +26,8 @@ export class Connection {
   private prev: Snapshot | null = null;
   private next: Snapshot | null = null;
   private arrived = 0;
-  /** What is built, as last sent: it comes only when it has changed. */
-  private standing: Entity[] = [];
-  private harbors: Harbor[] = harborsOf([]);
+  /** The world as put together from everything sent so far. */
+  private picture = new Picture();
   private seq = 0;
   private sent = '';
   private sentAt = 0;
@@ -52,15 +51,10 @@ export class Connection {
       const now = performance.now();
       if (this.next) this.gap = now - this.arrived;
       this.prev = this.next;
-      this.next = msg;
+      this.next = this.picture.add(msg);
       this.arrived = now;
       this.you = msg.you;
       this.events.push(...msg.events);
-      if (msg.standing) {
-        this.standing = msg.standing;
-        // The harbours follow from what is built, so they are worked out only when that changes.
-        this.harbors = harborsOf(this.standing);
-      }
       if (this.status === 'connecting') this.status = 'playing';
     }
   }
@@ -68,18 +62,18 @@ export class Connection {
   /** The world to draw right now: part-way from the picture before last to the last one. */
   view(now: number): World | null {
     if (!this.next) return null;
-    if (!this.prev) return decode(this.next, this.standing, this.harbors);
+    if (!this.prev) return decode(this.next);
     const t = Math.min(1, (now - this.arrived) / INTERVAL);
-    return decode(between(this.prev, this.next, t, ((t - 1) * INTERVAL) / 1000), this.standing, this.harbors);
+    return decode(between(this.prev, this.next, t, ((t - 1) * INTERVAL) / 1000));
   }
 
   /** Tell the server the controls: at once when they change, and a few times a second regardless. */
   input(input: PlayerInput, now: number): void {
     if (this.ws.readyState !== WebSocket.OPEN) return;
-    const body = { turn: input.turn, moveX: input.moveX ?? 0, moveY: input.moveY ?? 0, attack: input.attack ?? false, aim: input.aim ?? null };
+    const body = { turn: input.turn, aimAt: input.aimAt ? { x: tenth(input.aimAt.x), y: tenth(input.aimAt.y) } : null };
     const text = JSON.stringify(body);
-    // While aiming, the angle changes every frame: 30 a second is plenty.
-    const wait = text === this.sent ? 250 : body.attack ? 33 : 0;
+    // With turrets, the aim changes every frame: 30 a second is plenty.
+    const wait = text === this.sent ? 250 : body.aimAt ? 33 : 0;
     if (now - this.sentAt < wait) return;
     this.sent = text;
     this.sentAt = now;

@@ -1,7 +1,6 @@
 import { closeStale, news, takeWorld, tick, updateCamera } from './actions.ts';
-import type { Button } from './buttons.ts';
 import type { Press } from './events.ts';
-import { handle, handleHeldKeys } from './handle.ts';
+import { handle } from './handle.ts';
 import type { Output, Step } from './outputs.ts';
 import type { Viewport } from './render/frame.ts';
 import type { GameEvent, World } from './sim/game.ts';
@@ -23,8 +22,6 @@ export interface FrameInput {
   /** What the player has done with the keyboard and the mouse since the last frame, in order. */
   keyPresses: Press[];
   viewport: Viewport;
-  /** Where the HUD drew its buttons last frame, for a click to land on. */
-  buttons: readonly Button[];
 }
 
 /** The state after this frame, and the outputs it gives. */
@@ -39,10 +36,9 @@ export function update(s: State, input: FrameInput): Step {
   // The frame's order: each line starts from what the one before it came to.
   s = tick(s, input.now, input.viewport);
   s = takeWorld(s, input.world, input.you);
-  for (const press of input.keyPresses) s = take(handle(s, press, input.buttons));
+  for (const press of input.keyPresses) s = take(handle(s, press));
   s = news(s, input.events);
   s = closeStale(s);
-  s = take(handleHeldKeys(s));
   s = updateCamera(s);
   return { state: s, outputs };
 }

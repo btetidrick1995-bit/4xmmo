@@ -7,18 +7,15 @@
     <style>
       html, body { margin: 0; height: 100%; overflow: hidden; background: #174a66; }
       canvas { display: block; width: 100vw; height: 100vh; }
-      #help {
-        position: fixed; left: 50%; bottom: 14px; transform: translateX(-50%);
-        font: 13px system-ui, sans-serif; color: #e8f3f8; white-space: nowrap;
-        background: rgba(8, 24, 36, 0.55); padding: 7px 14px; border-radius: 8px;
-        pointer-events: none; user-select: none;
-      }
-      #help b { color: #fff; font-weight: 600; }
     </style>
+    <link rel="stylesheet" href="/src/hud.css" />
+    <link rel="stylesheet" href="/src/refit.css" />
   </head>
   <body>
     <canvas id="game"></canvas>
-    <div id="help" hidden></div>
+    <div id="strip" class="strip" hidden></div>
+    <div id="refit" class="refit" hidden><canvas></canvas><div class="marks"></div><div class="labels"></div><div class="foot"></div><div class="ships"></div><div class="purse"></div><div class="won"></div></div>
+    <div id="messages" class="messages"></div>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

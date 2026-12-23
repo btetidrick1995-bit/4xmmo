@@ -1,20 +1,19 @@
 import { create, each } from '../entities.ts';
 import type { With } from '../entities.ts';
+import { BOUNTY, earn } from '../game.ts';
 import type { Game, Player, World } from '../game.ts';
 import { directionAwayFromNearestLand, distanceToNearestShoreline } from '../islands.ts';
-import { directionAwayFromNearestObstacle, distanceToNearestObstacle } from './footprint.ts';
-import { createStorage } from '../items.ts';
 import { clamp } from '../math.ts';
 import { def, kindDef } from '../kinds.ts';
 import type { KindId } from '../kinds.ts';
 import { loaded } from './guns.ts';
-import { hurt, unhurt } from './health.ts';
+import { hurt, mend, unhurt } from './health.ts';
 import { idle } from './intent.ts';
-import { isMoored } from './mooring.ts';
 import { push, slow } from './motion.ts';
 import { shift } from './pos.ts';
-import { furled, lower, orderSail } from './sails.ts';
-import { spill } from './stack.ts';
+import { furled, lower, orderSail, standardParts } from './sails.ts';
+
+import { unbroken } from './breakage.ts';
 
 // Hull: the body of a ship, and the room she takes up on the water. What she runs into, what
 // can hit her, and her going down when she has taken all she can, are here.
@@ -23,13 +22,17 @@ export interface HullDef {
   /** Length and beam, in metres. */
   length: number;
   beam: number;
+  /** How high her side stands out of the water, in metres. Shot that is higher than this as it crosses her goes over. Her guns fire from here. */
+  height: number;
   /**
    * What she takes up, as circles in her own frame: [metres forward of midships, metres to
-   * starboard, radius]. Shot, bombs and clicks ask about these. Left out, her hull is an oval
+   * starboard, radius]. Shot and clicks ask about these. Left out, her hull is an oval
    * of her length and beam. A ship with something that sticks out, such as a gun bastion or a
    * ram, gives the circles that cover it.
    */
   circles?: [number, number, number][];
+  /** What a player pays for one, in gold. Left out for a kind that is not for sale. */
+  price?: number;
 }
 
 /** A hull as its questions need it: the circles, and how far from midships anything of her reaches. */
@@ -61,21 +64,21 @@ export function hullShape(d: HullDef): HullShape {
 }
 
 export interface Hull {
-  /** Touching land or a pier this tick. */
+  /** Touching land this tick. */
   aground: boolean;
   /** 0 while afloat; seconds since she started going down otherwise. */
   sinking: number;
 }
 
 /** A ship: an entity with a hull, and everything every ship has along with one. */
-export type Ship = With<'pos' | 'heading' | 'motion' | 'health' | 'storage' | 'hull' | 'sails' | 'guns'>;
+export type Ship = With<'pos' | 'heading' | 'motion' | 'health' | 'hull' | 'sails' | 'guns' | 'breakage'>;
 
 /** Seconds a ship takes to go down. After that she is gone. */
 export const SINK_TIME = 5;
 
 /** Every ship in the world, whoever's she is, oldest first. */
 export function ships(world: World): Ship[] {
-  return [...each(world, 'pos', 'heading', 'motion', 'health', 'storage', 'hull', 'sails', 'guns')];
+  return [...each(world, 'pos', 'heading', 'motion', 'health', 'hull', 'sails', 'guns', 'breakage')];
 }
 
 /** Put a new ship of a kind into the world: heading north, stopped, whole and empty. `owner` is the player she belongs to, if anyone. */
@@ -87,14 +90,46 @@ export function createShip(game: World & { nextId: number }, kind: KindId, x: nu
     heading: -Math.PI / 2,
     motion: { vx: 0, vy: 0 },
     health: unhurt(d.health!),
-    storage: createStorage(d.storage!.capacity),
     hull: { aground: false, sinking: 0 },
-    sails: furled(),
+    sails: furled(d.sails!),
     guns: loaded(d.guns!),
+    breakage: unbroken(kind),
     intent: idle(),
-    // Only a ship that is someone's can be given orders.
-    ...(owner === undefined ? {} : { orders: [] }),
   }) as Ship;
+}
+
+/** A ship of a kind that is in no world: one that is laid up, or only to be looked at. */
+export function shipApart(kind: KindId, id = 0, owner?: number): Ship {
+  return createShip({ time: 0, players: [], entities: [], nextId: id }, kind, 0, 0, owner);
+}
+
+/** Why a player cannot buy a ship of a kind, or '' if they can. She takes the place of the one they are sailing, wherever that is, so not while it is sinking. */
+export function buyBlock(kind: KindId, by: Player): string {
+  const { price } = kindDef(kind).hull ?? {};
+  if (price === undefined) return 'Not for sale';
+  if ([by.ship, ...by.laidUp].some((s) => s.kind === kind)) return 'You have one already';
+  if (by.ship.hull.sinking > 0) return 'Your ship is sinking';
+  if (by.gold < price) return 'Not enough gold';
+  return '';
+}
+
+/**
+ * Change a ship for one of another kind, where she lies. She is the same entity: she keeps her
+ * id, her owner, her place, her heading, her way and the sail she has set.
+ * Everything her kind decides is the new kind's: she is unhurt,
+ * she carries its standard guns, loaded, its standard sailcloth and rudder, and nothing fitted to
+ * her before. `buyShip` calls this, once she has been laid up as she was.
+ *
+ * Her hull may now lie over land or another ship: the systems that ground ships and
+ * part them push her clear over the ticks that follow.
+ */
+export function rebuild(ship: Ship, to: KindId): void {
+  const d = kindDef(to);
+  ship.kind = to;
+  mend(ship.health, d.health!);
+  ship.guns = loaded(d.guns!);
+  ship.breakage = unbroken(to);
+  standardParts(ship.sails, d.sails!);
 }
 
 /**
@@ -164,15 +199,16 @@ export function hullMetBetween(s: Ship, x0: number, y0: number, x1: number, y1: 
 }
 
 /**
- * A ship takes damage. If that is the end of her she starts to sink and her cargo spills
- * into the sea, and `by`, the player whose doing it was, if anyone's, is credited with her.
+ * A ship takes damage. If that is the end of her she starts to sink, and `by`, the player whose doing it was, if anyone's, is credited with her and paid the bounty.
  */
 export function damageShip(game: Game, s: Ship, damage: number, by: Player | null): void {
-  if (s.hull.sinking > 0 || !hurt(s.health, damage)) return;
+  if (!hurt(s.health, damage)) return;
   s.hull.sinking = 1e-6;
   game.events.push({ type: 'sunk', x: s.pos.x, y: s.pos.y });
-  spill(game, s.storage, s.pos.x, s.pos.y, def(s, 'hull').length * 0.35);
-  if (by) by.kills++;
+  if (by) {
+    by.kills++;
+    earn(by, BOUNTY);
+  }
 }
 
 /** Every ship that is going down goes down a little further: her sails come in and she loses her way. */
@@ -192,11 +228,6 @@ export function raise(hull: Hull): void {
   hull.aground = false;
 }
 
-/** She is off the bottom: for a ship held in her berth, where the grounding system does not look at her. */
-export function refloat(hull: Hull): void {
-  hull.aground = false;
-}
-
 /** Where each circle of a ship's hull is in the world: [x, y, radius]. */
 function circlesInWorld(s: Ship): [number, number, number][] {
   const fx = Math.cos(s.heading);
@@ -204,45 +235,24 @@ function circlesInWorld(s: Ship): [number, number, number][] {
   return hullShape(def(s, 'hull')).circles.map(([cx, cy, r]) => [s.pos.x + fx * cx - fy * cy, s.pos.y + fy * cx + fx * cy, r]);
 }
 
-/** The least speed into something that hurts a ship, in metres a second. She can rub along a shore or a pier below it. */
-const SAFE_IMPACT = 2.5;
-/** What each metre a second above that takes off her hull. */
-const HURT_PER_IMPACT = 2.5;
-
-/** What driving into something at this speed, straight into it, takes off a ship. None for a gentle knock. */
-function impactDamage(impact: number): number {
-  return impact > SAFE_IMPACT ? Math.ceil((impact - SAFE_IMPACT) * HURT_PER_IMPACT) : 0;
-}
-
-/**
- * She has driven into something at `impact` metres a second straight into it, at the point
- * given. If that is hard enough to hurt her, she loses hull and the knock is reported.
- */
-function ram(game: Game, s: Ship, impact: number, x: number, y: number): void {
-  const damage = impactDamage(impact);
-  if (damage === 0 || s.hull.sinking > 0) return;
-  game.events.push({ type: 'collision', x, y, ship: s.id, speed: impact });
-  damageShip(game, s, damage, null);
-}
-
 /**
  * Keep ships from sailing through each other. Two that are further apart than their hulls
  * reach are passed over at once. For the rest, the two circles that overlap most say which way
  * to part them and by how much.
  */
-export function separateShips(game: Game): void {
-  const all = ships(game);
+export function separateShips(world: World): void {
+  const all = ships(world);
+  // Looked up once for each ship, not once for each pair: with 300 ships there are 45,000 pairs.
+  const reach = all.map((s) => hullShape(def(s, 'hull')).reach);
   for (let i = 0; i < all.length; i++) {
+    const a = all[i];
     for (let j = i + 1; j < all.length; j++) {
-      const a = all[i];
       const b = all[j];
-      const apartAtMost = hullShape(def(a, 'hull')).reach + hullShape(def(b, 'hull')).reach;
+      const apartAtMost = reach[i] + reach[j];
       if ((b.pos.x - a.pos.x) ** 2 + (b.pos.y - a.pos.y) ** 2 >= apartAtMost * apartAtMost) continue;
       let deepest = 0;
       let nx = 0;
       let ny = 0;
-      let reachX = 0;
-      let reachY = 0;
       const ofB = circlesInWorld(b);
       for (const [ax, ay, ar] of circlesInWorld(a)) {
         for (const [bx, by, br] of ofB) {
@@ -254,8 +264,6 @@ export function separateShips(game: Game): void {
           deepest = overlap;
           nx = dx / d;
           ny = dy / d;
-          reachX = (ax + bx) / 2;
-          reachY = (ay + by) / 2;
         }
       }
       if (deepest <= 0) continue;
@@ -266,81 +274,47 @@ export function separateShips(game: Game): void {
       if (closing > 0) {
         push(a.motion, -nx * closing * 0.5, -ny * closing * 0.5);
         push(b.motion, nx * closing * 0.5, ny * closing * 0.5);
-        ram(game, a, closing, reachX, reachY);
-        ram(game, b, closing, reachX, reachY);
       }
     }
   }
 }
 
-/**
- * She has touched something at this point of her hull: out of it by `depth` along the way out,
- * no speed into it, and less speed along it. Gives the speed she was making into it.
- */
-function ground(s: Ship, nx: number, ny: number, depth: number, dt: number): number {
+/** She has touched something at this point of her hull: out of it by `depth` along the way out, no speed into it, and less speed along it. */
+function ground(s: Ship, nx: number, ny: number, depth: number, dt: number): void {
   shift(s.pos, nx * depth, ny * depth);
   const vn = s.motion.vx * nx + s.motion.vy * ny;
   if (vn < 0) push(s.motion, -vn * nx, -vn * ny);
   // Scraping along the bottom bleeds speed.
   slow(s.motion, Math.max(0, 1 - 2 * dt));
   s.hull.aground = true;
-  return Math.max(0, -vn);
 }
 
-/** Every ship that is free to move is pushed out of whatever land or obstacle she has run into. */
-export function stepGrounding(game: Game, dt: number): void {
-  for (const s of ships(game)) if (!isMoored(s)) collideShip(s, game, dt);
+/** Every ship is pushed out of whatever land she has run into. */
+export function stepGrounding(world: World, dt: number): void {
+  for (const s of ships(world)) collideShip(s, dt);
 }
 
 /** How much of each circle of a hull is below the water: she grounds when that much of it meets the shore, not when her rail does. */
 const DRAUGHT = 0.8;
 
 /**
- * Push the ship out of any land or obstacle she has run into, and say whether she is aground.
- * Out at sea, with nothing within the reach of her hull, that is two questions and no more.
- * The hardest knock she takes this step hurts her once, however many of her circles touched.
+ * Push the ship out of any land she has run into, and say whether she is aground.
+ * Out at sea, with nothing within the reach of her hull, that is one question and no more.
  */
-export function collideShip(s: Ship, game: Game, dt: number): void {
+export function collideShip(s: Ship, dt: number): void {
   s.hull.aground = false;
   const { reach } = hullShape(def(s, 'hull'));
-  const nearShore = distanceToNearestShoreline(s.pos.x, s.pos.y) < reach;
-  const nearObstacle = distanceToNearestObstacle(game, s.pos.x, s.pos.y, 'water', reach) < reach;
-  if (!nearShore && !nearObstacle) return;
+  if (distanceToNearestShoreline(s.pos.x, s.pos.y) >= reach) return;
 
   // Each circle is taken where the ship now is, since grounding the one before may have moved her.
   const x0 = s.pos.x;
   const y0 = s.pos.y;
-  let impact = 0;
-  let reachX = 0;
-  let reachY = 0;
   for (const [cx, cy, r] of circlesInWorld(s)) {
     const px = cx + s.pos.x - x0;
     const py = cy + s.pos.y - y0;
-    if (nearShore) {
-      const depth = r * DRAUGHT - distanceToNearestShoreline(px, py);
-      if (depth > 0) {
-        const out = directionAwayFromNearestLand(px, py);
-        const into = ground(s, out.x, out.y, depth, dt);
-        if (into > impact) {
-          impact = into;
-          reachX = px;
-          reachY = py;
-        }
-        continue;
-      }
-    }
-    if (nearObstacle) {
-      const depth = r * DRAUGHT - distanceToNearestObstacle(game, px, py, 'water');
-      if (depth > 0) {
-        const out = directionAwayFromNearestObstacle(game, px, py, 'water');
-        const into = ground(s, out.x, out.y, depth, dt);
-        if (into > impact) {
-          impact = into;
-          reachX = px;
-          reachY = py;
-        }
-      }
-    }
+    const depth = r * DRAUGHT - distanceToNearestShoreline(px, py);
+    if (depth <= 0) continue;
+    const out = directionAwayFromNearestLand(px, py);
+    ground(s, out.x, out.y, depth, dt);
   }
-  if (impact > 0) ram(game, s, impact, reachX, reachY);
 }

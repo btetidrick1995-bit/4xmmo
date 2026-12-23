@@ -1,7 +1,5 @@
-import type { Game, World } from '../game.ts';
-import { directionAwayFromNearestLand, firstPointWithin, HOME } from '../islands.ts';
-import { nearLand } from './footprint.ts';
-import { addItem, BULK_ITEMS } from '../items.ts';
+import type { Game } from '../game.ts';
+import { directionAwayFromNearestLand, firstPointWithin, HOME, nearLand } from '../islands.ts';
 import { def, KINDS, kindDef } from '../kinds.ts';
 import type { KindId } from '../kinds.ts';
 import { clamp, TAU, wrapAngle } from '../math.ts';
@@ -22,8 +20,6 @@ export interface PatrolDef {
   behaviour: Behaviour;
   /** How likely this kind is to be the next to arrive, against the others. */
   weight: number;
-  /** How many crates one carries when she arrives: the least and the most. A crate of bulk goods takes 50 of her storage. */
-  cargo: [number, number];
 }
 
 export interface Patrol {
@@ -46,12 +42,11 @@ const ENEMY_OFFSHORE_SPREAD = 150;
 /** The kinds of ship that sail themselves: every kind that says how one patrols. */
 export const ENEMY_KINDS = (Object.keys(KINDS) as KindId[]).filter((kind) => kindDef(kind).patrol);
 
-/** The player's ship nearest to this one, if any player has one. */
-function nearestPlayerShip(world: World, s: Ship): Ship | null {
+/** Of the ships that belong to players, the nearest to this one, if there are any. */
+function nearestOf(owned: Ship[], s: Ship): Ship | null {
   let best: Ship | null = null;
   let bestD = Infinity;
-  for (const o of ships(world)) {
-    if (o.owner === undefined) continue;
+  for (const o of owned) {
     const d = Math.hypot(o.pos.x - s.pos.x, o.pos.y - s.pos.y);
     if (d < bestD) {
       bestD = d;
@@ -63,14 +58,16 @@ function nearestPlayerShip(world: World, s: Ship): Ship | null {
 
 /** Every ship on patrol, while she floats, decides where to hold her wheel. */
 export function stepPatrols(game: Game, dt: number): void {
-  for (const s of ships(game)) {
-    if (s.patrol && s.intent && s.hull.sinking === 0) s.intent.turn = patrolTurn(game, s, s.patrol, dt);
+  const all = ships(game);
+  const owned = all.filter((s) => s.owner !== undefined);
+  for (const s of all) {
+    if (s.patrol && s.intent && s.hull.sinking === 0) s.intent.turn = patrolTurn(game, s, s.patrol, owned, dt);
   }
 }
 
 /** Where a ship on patrol puts her wheel for this step, -1..1. She sets her own sail as she goes. With no player's ship in the world she holds the wheel amidships. */
-function patrolTurn(game: Game, ship: Ship, patrol: Patrol, dt: number): number {
-  const near = nearestPlayerShip(game, ship);
+function patrolTurn(game: Game, ship: Ship, patrol: Patrol, owned: Ship[], dt: number): number {
+  const near = nearestOf(owned, ship);
   if (!near) return 0;
   const behaviour = def(ship, 'patrol').behaviour;
   const dx = near.pos.x - ship.pos.x;
@@ -91,7 +88,7 @@ function patrolTurn(game: Game, ship: Ship, patrol: Patrol, dt: number): number 
   }
 
   // Land ahead? Turn away from it, and keep the new course for a while.
-  const turn = avoidLand(ship, game);
+  const turn = avoidLand(ship);
   if (turn !== 0) {
     patrol.course = ship.heading + turn * 0.8;
     patrol.timer = Math.max(patrol.timer, 6);
@@ -101,38 +98,20 @@ function patrolTurn(game: Game, ship: Ship, patrol: Patrol, dt: number): number 
   return clamp(wrapAngle(patrol.course - ship.heading) * 2, -1, 1);
 }
 
-/** Which way to put the wheel over to miss land ahead, or 0 if the way is clear. Land further off than `reach` is not looked for. */
-export function avoidLand(ship: Ship, world: World, reach = Infinity): number {
+/** Which way to put the wheel over to miss land ahead, or 0 if the way is clear. */
+function avoidLand(ship: Ship): number {
   const fx = Math.cos(ship.heading);
   const fy = Math.sin(ship.heading);
   for (const d of [0, 60, 130]) {
-    if (d > reach) break;
     const x = ship.pos.x + fx * d;
     const y = ship.pos.y + fy * d;
-    if (!nearLand(world, x, y, 35)) continue;
+    if (!nearLand(x, y, 35)) continue;
     // Turn the way that leads away from the land there.
     const away = directionAwayFromNearestLand(x, y);
     const toStarboard = fy * away.x - fx * away.y > 0;
     return toStarboard ? -1 : 1;
   }
   return 0;
-}
-
-/** Give a ship a plausible cargo: a few kinds of bulk goods, and now and then a weapon. */
-function loadCargo(game: Game, s: Ship): void {
-  const [min, max] = def(s, 'patrol').cargo;
-  let crates = Math.round(min + game.rng() * (max - min));
-  const kinds = 2 + Math.floor(game.rng() * 2);
-  for (let k = kinds; k > 0 && crates > 0; k--) {
-    const item = BULK_ITEMS[Math.floor(game.rng() * BULK_ITEMS.length)];
-    const n = k === 1 ? crates : Math.max(1, Math.round((crates / k) * (0.6 + game.rng() * 0.8)));
-    crates -= addItem(s.storage, item, Math.min(n, crates));
-  }
-  if (game.rng() < 0.5) addItem(s.storage, 'cutlass', 1);
-  if (game.rng() < 0.25) addItem(s.storage, 'mace', 1);
-  if (game.rng() < 0.25) addItem(s.storage, 'pistol', 1);
-  const rarer = game.rng();
-  if (rarer < 0.5) addItem(s.storage, rarer < 0.15 ? 'musket' : rarer < 0.3 ? 'blunderbuss' : 'bow', 1);
 }
 
 /** Which kind of enemy arrives next: each as likely as its weight says. */
@@ -147,8 +126,8 @@ function pickEnemy(game: Game): KindId {
   return ENEMY_KINDS[0];
 }
 
-/** An enemy arrives, under sail and laden: one of this kind, or of whichever kind comes up. */
-export function spawnEnemy(game: Game, kind: KindId = pickEnemy(game)): Ship {
+/** A place in the water around the home island, clear of every ship already there. */
+export function openWaterNearHome(game: Game): { x: number; y: number } {
   // In the water around the home island, wherever a player is, so the starting waters are never empty.
   const others = ships(game);
   let { x, y } = HOME.middle;
@@ -160,10 +139,14 @@ export function spawnEnemy(game: Game, kind: KindId = pickEnemy(game)): Ship {
     ({ x, y } = firstPointWithin(HOME.middle.x + Math.cos(a) * far, HOME.middle.y + Math.sin(a) * far, a + Math.PI, off));
     if (others.every((o) => Math.hypot(o.pos.x - x, o.pos.y - y) > 80)) break;
   }
-  const s = createShip(game, kind, x, y);
+  return { x, y };
+}
+
+/** An enemy arrives, under sail: one of this kind, or of whichever kind comes up, at the place given or in open water. */
+export function spawnEnemy(game: Game, kind: KindId = pickEnemy(game), at: { x: number; y: number } = openWaterNearHome(game)): Ship {
+  const s = createShip(game, kind, at.x, at.y);
   face(s, game.rng() * TAU - Math.PI);
   fill(s.sails);
-  loadCargo(game, s);
   s.patrol = { course: s.heading, timer: 0 };
   return s;
 }

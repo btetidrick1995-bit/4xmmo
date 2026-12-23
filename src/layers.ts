@@ -1,11 +1,9 @@
-import { attack, closeContainer, openContainer, select, showMenu, startHold, takeInHand, turnPiece } from './actions.ts';
+import { chooseFiring, openMenu, showRefit, shutTopic } from './actions.ts';
 import { step } from './outputs.ts';
 import type { Output, Step } from './outputs.ts';
-import { action as keyAction } from './sim/game.ts';
-import { nearContainer } from './sim/components/storage.ts';
-import type { Hand, State } from './state.ts';
-import { handsFree, hasGrenade, pick, planAt, pointerWorld } from './view.ts';
-import { isAboard, isAtHelm } from './sim/components/place.ts';
+import type { Firing, State } from './state.ts';
+import { SAIL_NOTCHES } from './sim/components/sails.ts';
+import { pointerWorld, tubeFitted } from './view.ts';
 
 // What is in front of the player, the one on top first. A key or a click goes to the first that takes it.
 
@@ -13,8 +11,8 @@ import { isAboard, isAtHelm } from './sim/components/place.ts';
 export interface Layer {
   active(s: State): boolean;
   key?(s: State, code: string): Step | null;
-  /** A left click. `shift` is whether Shift was held. */
-  click?(s: State, shift: boolean): Step | null;
+  /** A left click. */
+  click?(s: State): Step | null;
 }
 
 /** Offer something to each active layer, the one on top first, until one takes it. If none does, nothing happens. */
@@ -26,105 +24,67 @@ export function offer(s: State, take: (layer: Layer) => Step | null | undefined)
   return step(s);
 }
 
-const containerLayer: Layer = {
-  active: (s) => s.container !== null,
-  key: (s, code) => (code === 'Escape' ? step(closeContainer(s)) : null),
-  // With a container open the mouse works the panel, not what is in hand.
+/** The number keys choose which of her guns a click fires. */
+const FIRING_KEYS: Record<string, Firing> = { Digit1: 'gun', Digit2: 'tube' };
+
+// With the refit screen up, Escape shuts the label that is open, then goes back to the menu of
+// ships, and then puts the screen away, which R does at once. She can still be steered and her sails
+// set behind it, but nothing is fired, since where it would go cannot be seen.
+const refitLayer: Layer = {
+  active: (s) => s.refit !== null,
+  key(s, code) {
+    if (code === 'Space' || FIRING_KEYS[code]) return step(s);
+    if (code !== 'KeyR' && code !== 'Escape') return null;
+    const { topic, menu } = s.refit!;
+    const next = code === 'KeyR' || menu ? showRefit(s, false) : topic ? shutTopic(s) : openMenu(s);
+    return step(next, { play: 'click' });
+  },
   click: (s) => step(s),
 };
 
-const detailLayer: Layer = {
-  active: (s) => s.selected !== null,
-  key: (s, code) => (code === 'Escape' ? step(select(s, null)) : null),
-};
+/** Order one notch more sail, or one less. The sails are heard only if there is a notch to go. */
+function sail(s: State, d: 1 | -1): Step {
+  const { notch } = s.me.ship.sails;
+  const heard: Output[] = (d === 1 ? notch < SAIL_NOTCHES : notch > 0) ? [{ play: 'sail' }] : [];
+  return step(s, ...heard, { send: { c: 'sail', d } });
+}
 
-// With the hammer in hand, a click sets out the chosen piece where the mouse is. A right click (see handle.ts)
-// opens the list of pieces. R turns a piece that can face any way. Escape puts the hammer away.
-const hammerLayer: Layer = {
-  active: (s) => s.hand === 'hammer',
-  key(s, code) {
-    // R turns the piece, for one that can face any way.
-    if (code === 'KeyR') return step(turnPiece(s), { play: 'click' });
-    if (code !== 'Escape') return null;
-    // Escape puts the list away if it is open, and the hammer if not.
-    return step(s.menu ? showMenu(s, false) : takeInHand(s, 'weapon'), { play: 'click' });
-  },
-  click(s) {
-    // A click beside the open list only puts it away.
-    if (s.menu) return step(showMenu(s, false));
-    const { x, y } = pointerWorld(s);
-    // The same test the rules will make, so the sound says whether it will take.
-    return step(s, { play: planAt(s.world, s.me, s.piece, x, y, s.pieceRot).ok ? 'place' : 'error' }, { send: { c: 'place', kind: s.piece, x, y, rot: s.pieceRot } });
-  },
-};
-
-// With a grenade in hand, a click throws it to where the mouse is, and the next one is in hand
-// until they run out. Escape puts it away.
-const grenadeLayer: Layer = {
-  active: (s) => s.hand === 'grenade',
-  key: (s, code) => (code === 'Escape' ? step(takeInHand(s, 'weapon'), { play: 'click' }) : null),
-  click(s) {
-    // The arm is still recovering from the last one.
-    if (s.me.person.thrower.cooldown > 0) return step(s, { play: 'error' });
-    const { x, y } = pointerWorld(s);
-    return step(s, { send: { c: 'throw', x, y } });
-  },
-};
-
-// At the helm, a click fires the guns at the point under the mouse: every gun of the ship's
-// that is loaded and can bear on it. With Shift held it selects, as it does anywhere else.
-const helmLayer: Layer = {
-  active: (s) => isAtHelm(s.me.person),
-  click(s, shift) {
-    if (shift) return null;
-    const { x, y } = pointerWorld(s);
-    return step(s, { send: { c: 'fire', x, y } });
-  },
-};
-
-/** The number keys choose what is in hand. */
-const HAND_KEYS: Record<string, Hand> = { Digit1: 'weapon', Digit2: 'hammer', Digit3: 'grenade' };
-
-// Tap F for the context action. Hold it at the helm to dock or cast off when a
-// harbour allows, and otherwise to jump overboard from anywhere aboard.
-const worldLayer: Layer = {
+// A click fires at the point under the mouse, from every gun of the sort chosen
+// that is loaded and can bear on it: 1 is her guns and 2 her torpedo tubes.
+// R opens the refit screen, where her guns and the ship herself are changed. Space launches her torpedoes at the same
+// point whichever is chosen, and does nothing on a ship with no tube fitted.
+const sailingLayer: Layer = {
   active: () => true,
   key(s, code) {
-    const { world, me } = s;
-    const hand = HAND_KEYS[code];
-    if (hand) {
-      // Only with hands free, and a grenade only if there is one.
-      const can = handsFree(s) && (hand !== 'grenade' || hasGrenade(s));
-      return step(can ? takeInHand(s, hand) : s, { play: can ? 'click' : 'error' });
+    const firing = FIRING_KEYS[code];
+    if (firing) {
+      const can = firing === 'gun' || tubeFitted(s);
+      return step(can ? chooseFiring(s, firing) : s, { play: can ? 'click' : 'error' });
     }
-    const sail: Output[] = [];
     switch (code) {
       case 'KeyW':
       case 'ArrowUp':
-        if (isAtHelm(me.person) && !me.ship.mooring && me.ship.sails.notch < 3) sail.push({ play: 'sail' });
-        return step(s, ...sail, { send: { c: 'sail', d: 1 } });
+        return sail(s, 1);
       case 'KeyS':
       case 'ArrowDown':
-        if (isAtHelm(me.person) && me.ship.sails.notch > 0) sail.push({ play: 'sail' });
-        return step(s, ...sail, { send: { c: 'sail', d: -1 } });
-      case 'KeyF':
-        // Aboard, F waits to see if it is a tap or a hold. In the water there is
-        // nothing to hold for, so it acts at once.
-        if (isAboard(me.person)) return step(startHold(s, 'KeyF'));
-        if (s.container) return step(closeContainer(s));
-        if (nearContainer(world, me) && !keyAction(world, me)) return step(openContainer(s), { play: 'open' });
-        return step(s, { send: { c: 'interact' } });
+        return sail(s, -1);
+      case 'Space': {
+        if (!tubeFitted(s)) return null;
+        const { x, y } = pointerWorld(s);
+        return step(s, { send: { c: 'fire', x, y, type: 'tube' } });
+      }
+      case 'KeyR': {
+        const opened = showRefit(s, true);
+        // A ship that is sinking cannot be refitted, and the sound says so.
+        return step(opened, { play: opened.refit ? 'open' : 'error' });
+      }
     }
-    return step(s);
+    return null;
   },
-  // A click on something selects it. On empty ground it is a punch (and puts the details away),
-  // and on a creature it is both: you swing at it and see how it is doing.
   click(s) {
     const { x, y } = pointerWorld(s);
-    const ref = pick(s, x, y);
-    const selected = select(s, ref);
-    return step(!ref || ref.kind === 'creature' ? attack(selected) : selected, ...(ref ? [{ play: 'click' } as const] : []));
+    return step(s, { send: s.firing === 'tube' ? { c: 'fire', x, y, type: 'tube' } : { c: 'fire', x, y } });
   },
 };
 
-const LAYERS = [containerLayer, detailLayer, hammerLayer, grenadeLayer, helmLayer, worldLayer];
+const LAYERS = [refitLayer, sailingLayer];
